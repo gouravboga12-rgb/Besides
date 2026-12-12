@@ -42,12 +42,14 @@ import { ScrollView } from 'react-native';
 import { MOCK_DECK_REELS } from '../services/mockData';
 import {
   cancelFollowRequestApi,
+  deleteVideoReply,
   fetchLiveFeed,
   fetchVideoReplies,
   followUser,
   getSyncSocket,
   toggleLikeVideo,
   unfollowUser,
+  updateVideoReply,
 } from '../services/api';
 
 const TOPIC_CATEGORIES = ['All', 'Travel', 'Tech', 'Food', 'Music', 'Fitness', 'Fashion', 'Comedy'];
@@ -824,10 +826,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </View>
           </View>
 
-        {/* Floating Mini Preview Deck (Scrolls WITH this reel item!) */}
-        {!isDeckMode && !selectedVideoForReply && !isVideoCommentsOpen && !selectedVideoForComments && (
-          renderMiniPreviewDeck(index)
-        )}
+        {/* Floating Mini Preview Deck (Only shown when this reel has real video replies) */}
+        {!isDeckMode &&
+          !selectedVideoForReply &&
+          !isVideoCommentsOpen &&
+          !selectedVideoForComments &&
+          currentVideoReplies.length > 0 &&
+          renderMiniPreviewDeck(index)}
       </View>
     );
   };
@@ -839,81 +844,49 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   // 2) Swipe/Slide: Dragging horizontally slides through cards one-by-one!
   // =========================================================================
   const renderMiniPreviewDeck = (reelIndex?: number) => {
+    if (currentVideoReplies.length === 0) return null;
+    const replyList = currentVideoReplies;
+    const safeIdx = miniDeckIndex % replyList.length;
+    const activeReply = replyList[safeIdx];
     return (
       <View style={styles.floatingMiniPreviewDeck} {...miniPanResponder.panHandlers}>
-        {/* Stacked Cards behind to the LEFT (cards with index < miniDeckIndex) */}
-        {miniDeckIndex > 2 && (
-          <View style={styles.miniStackLeft3} pointerEvents="none">
-            <Image
-              source={{ uri: videos[miniDeckIndex - 3]?.thumbnailUrl }}
-              style={styles.miniStackImg}
-            />
-            <View style={styles.miniStackTintDarker} />
-          </View>
-        )}
-        {miniDeckIndex > 1 && (
-          <View style={styles.miniStackLeft2} pointerEvents="none">
-            <Image
-              source={{ uri: videos[miniDeckIndex - 2]?.thumbnailUrl }}
-              style={styles.miniStackImg}
-            />
-            <View style={styles.miniStackTintDark} />
-          </View>
-        )}
-        {miniDeckIndex > 0 && (
+        {/* Stacked Cards behind to the LEFT */}
+        {safeIdx > 0 && (
           <View style={styles.miniStackLeft1} pointerEvents="none">
             <Image
-              source={{ uri: videos[miniDeckIndex - 1]?.thumbnailUrl }}
+              source={{ uri: replyList[safeIdx - 1]?.thumbnailUrl || replyList[safeIdx - 1]?.user?.avatarUrl }}
               style={styles.miniStackImg}
             />
             <View style={styles.miniStackTint} />
           </View>
         )}
 
-        {/* LEFT SIDE CLICK TO SHUFFLE PREVIOUS CARD */}
+        {/* LEFT SIDE CLICK TO SHUFFLE PREVIOUS REPLY */}
         <TouchableOpacity
           style={styles.miniStackLeftTouchZone}
-          onPress={() => setMiniDeckIndex((prev) => getNextDifferentMiniIndex(prev, -1))}
+          onPress={() => setMiniDeckIndex((prev) => (prev - 1 + replyList.length) % replyList.length)}
           activeOpacity={0.7}
         />
 
-        {/* Stacked Cards behind to the RIGHT (cards with index > miniDeckIndex) */}
-        {miniDeckIndex < videos.length - 3 && (
-          <View style={styles.miniStackRight3} pointerEvents="none">
-            <Image
-              source={{ uri: videos[miniDeckIndex + 3]?.thumbnailUrl }}
-              style={styles.miniStackImg}
-            />
-            <View style={styles.miniStackTintDarker} />
-          </View>
-        )}
-        {miniDeckIndex < videos.length - 2 && (
-          <View style={styles.miniStackRight2} pointerEvents="none">
-            <Image
-              source={{ uri: videos[miniDeckIndex + 2]?.thumbnailUrl }}
-              style={styles.miniStackImg}
-            />
-            <View style={styles.miniStackTintDark} />
-          </View>
-        )}
-        {miniDeckIndex < videos.length - 1 && (
+        {/* Stacked Cards behind to the RIGHT */}
+        {safeIdx < replyList.length - 1 && (
           <View style={styles.miniStackRight1} pointerEvents="none">
             <Image
-              source={{ uri: videos[miniDeckIndex + 1]?.thumbnailUrl }}
+              source={{ uri: replyList[safeIdx + 1]?.thumbnailUrl || replyList[safeIdx + 1]?.user?.avatarUrl }}
               style={styles.miniStackImg}
             />
             <View style={styles.miniStackTint} />
           </View>
         )}
 
-        {/* RIGHT SIDE CLICK TO SHUFFLE NEXT CARD */}
+        {/* RIGHT SIDE CLICK TO SHUFFLE NEXT REPLY */}
         <TouchableOpacity
           style={styles.miniStackRightTouchZone}
-          onPress={() => setMiniDeckIndex((prev) => getNextDifferentMiniIndex(prev, 1))}
+          onPress={() => setMiniDeckIndex((prev) => (prev + 1) % replyList.length)}
           activeOpacity={0.7}
         />
 
-        {/* ACTIVE SMALL CARD (Clicking opens Pop-Up Card, Swiping slides cards one-by-one!) */}
+        {/* ACTIVE SMALL CARD */}
         <Animated.View
           style={[
             styles.miniCardMain,
@@ -924,32 +897,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         >
           <TouchableOpacity
             style={StyleSheet.absoluteFillObject}
-            onPress={handleOpenDeckFromMini}
+            onPress={() => handleOpenDeckFromComments(safeIdx)}
             activeOpacity={0.88}
           >
             <Image
-              source={{ uri: videos[miniDeckIndex]?.thumbnailUrl }}
+              source={{ uri: activeReply?.thumbnailUrl || activeReply?.user?.avatarUrl }}
               style={styles.deckThumbnail}
             />
 
-            {/* Subtle bottom vignette gradient for avatar contrast */}
             <LinearGradient
               colors={['transparent', 'rgba(0,0,0,0.55)']}
               style={StyleSheet.absoluteFillObject}
               pointerEvents="none"
             />
 
-            {/* Mini Creator Avatar Badge with Green Ring at Bottom-Left */}
             <View style={styles.deckAvatarBadge} pointerEvents="none">
               <Image
-                source={{ uri: videos[miniDeckIndex]?.user?.avatarUrl }}
+                source={{ uri: activeReply?.user?.avatarUrl }}
                 style={styles.deckAvatarImg}
               />
             </View>
           </TouchableOpacity>
         </Animated.View>
 
-        {/* Top Floating Badge: 📹 index/15 (Clicking opens the Pop-Up Reels Card!) */}
+        {/* Top Floating Badge */}
         <Animated.View
           style={[
             styles.deckBadge,
@@ -960,14 +931,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         >
           <TouchableOpacity
             style={{ flexDirection: 'row', alignItems: 'center' }}
-            onPress={handleOpenDeckFromMini}
+            onPress={() => handleOpenDeckFromComments(safeIdx)}
             activeOpacity={0.8}
           >
             <VideoIcon size={12} color="#22C55E" fill="#22C55E" style={{ marginRight: 3.5 }} />
             <Text style={styles.deckBadgeText}>
-              {currentVideoReplies.length > 0
-                ? `${currentVideoReplies.length} ${currentVideoReplies.length === 1 ? 'reply' : 'replies'}`
-                : `${miniDeckIndex + 1}/${Math.max(1, videos.length)}`}
+              {`${safeIdx + 1}/${replyList.length}`}
             </Text>
           </TouchableOpacity>
         </Animated.View>
@@ -1598,6 +1567,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         visible={isVideoCommentsOpen}
         parentVideo={videos[currentIndex]}
         replies={currentVideoReplies}
+        currentUserId={authUser?.id}
         currentViewingIndex={isDeckMode ? deckActiveIndex : -1}
         onClose={() => setIsVideoCommentsOpen(false)}
         onSelectReply={(index) => {
@@ -1607,6 +1577,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onOpenRecordReply={() => {
           setIsVideoCommentsOpen(false);
           setSelectedVideoForReply(videos[currentIndex]);
+        }}
+        onEditReply={async (replyId, nextCaption) => {
+          const vidId = videos[currentIndex]?.id;
+          if (!vidId) return;
+          const res = await updateVideoReply(vidId, replyId, nextCaption);
+          if (res?.success) {
+            setCurrentVideoReplies((prev) =>
+              prev.map((r) => (r.id === replyId ? { ...r, caption: res.reply?.caption ?? nextCaption } : r))
+            );
+            showToastNotice('Updated video reply');
+          }
+        }}
+        onDeleteReply={async (replyId) => {
+          const vidId = videos[currentIndex]?.id;
+          if (!vidId) return;
+          const res = await deleteVideoReply(vidId, replyId);
+          if (res?.success) {
+            setCurrentVideoReplies((prev) => prev.filter((r) => r.id !== replyId));
+            setVideos((prev) =>
+              prev.map((v) =>
+                v.id === vidId
+                  ? { ...v, commentCount: res.commentCount ?? Math.max(0, (v.commentCount || 1) - 1) }
+                  : v
+              )
+            );
+            showToastNotice('Deleted video reply');
+          }
         }}
       />
 

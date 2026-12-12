@@ -289,10 +289,10 @@ export const ensureDemoCreators = async () => {
             mediaType: 'video',
             status: 'published',
             duration: 15,
-            likeCount: c.likeCount,
+            likeCount: 0,
             commentCount: 0,
-            shareCount: c.shareCount,
-            viewCount: c.likeCount * 4,
+            shareCount: 0,
+            viewCount: 0,
           },
         });
         createdAny = true;

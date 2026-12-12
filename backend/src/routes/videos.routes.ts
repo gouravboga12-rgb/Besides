@@ -510,6 +510,89 @@ router.post(
   }
 );
 
+// Edit a video reply's caption (owner-only)
+router.patch(
+  '/:videoId/replies/:replyId',
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const userId = req.userId!;
+      const { videoId, replyId } = req.params;
+      const caption = String(req.body?.caption || '').trim();
+      if (!caption) {
+        return res.status(400).json({ success: false, message: 'Caption cannot be empty' });
+      }
+
+      const reply = await prisma.videoReply.findUnique({
+        where: { id: replyId },
+        include: { comment: { select: { id: true, videoId: true } } },
+      });
+      if (!reply || reply.comment.videoId !== videoId) {
+        return res.status(404).json({ success: false, message: 'Video reply not found' });
+      }
+      if (reply.userId !== userId) {
+        return res.status(403).json({ success: false, message: 'You can only edit your own video reply' });
+      }
+
+      const updatedComment = await prisma.comment.update({
+        where: { id: reply.commentId },
+        data: { content: caption.slice(0, 300) },
+      });
+
+      return res.json({
+        success: true,
+        reply: {
+          id: reply.id,
+          videoId,
+          commentId: reply.commentId,
+          caption: updatedComment.content,
+        },
+      });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: 'Failed to update video reply' });
+    }
+  }
+);
+
+// Delete a video reply (owner-only)
+router.delete(
+  '/:videoId/replies/:replyId',
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const userId = req.userId!;
+      const { videoId, replyId } = req.params;
+
+      const reply = await prisma.videoReply.findUnique({
+        where: { id: replyId },
+        include: { comment: { select: { id: true, videoId: true } } },
+      });
+      if (!reply || reply.comment.videoId !== videoId) {
+        return res.status(404).json({ success: false, message: 'Video reply not found' });
+      }
+      if (reply.userId !== userId) {
+        return res.status(403).json({ success: false, message: 'You can only delete your own video reply' });
+      }
+
+      const result = await prisma.$transaction(async (tx) => {
+        await tx.videoReply.delete({ where: { id: replyId } });
+        const remaining = await tx.videoReply.count({ where: { commentId: reply.commentId } });
+        if (remaining === 0) {
+          await tx.comment.delete({ where: { id: reply.commentId } }).catch(() => {});
+        }
+        const vid = await tx.video.findUnique({ where: { id: videoId }, select: { commentCount: true } });
+        const nextCount = Math.max(0, (vid?.commentCount || 1) - 1);
+        await tx.video.update({ where: { id: videoId }, data: { commentCount: nextCount } });
+        return { commentCount: nextCount };
+      });
+
+      return res.json({ success: true, commentCount: result.commentCount });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: 'Failed to delete video reply' });
+    }
+  }
+);
+
 // Report a Video or Post
 router.post('/:id/report', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {

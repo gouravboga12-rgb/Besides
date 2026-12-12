@@ -248,7 +248,7 @@ export const ReelsScreen: React.FC<ReelsScreenProps> = ({ onOpenChat, onOpenProf
                 ? item.likeCount > 999
                   ? `${(item.likeCount / 1000).toFixed(1)}K`
                   : item.likeCount
-                : item.likeCount || '15.3K'}
+                : item.likeCount ?? 0}
             </Text>
           </TouchableOpacity>
 
@@ -264,7 +264,7 @@ export const ReelsScreen: React.FC<ReelsScreenProps> = ({ onOpenChat, onOpenProf
               fill="rgba(0,0,0,0.3)"
               strokeWidth={1.8}
             />
-            <Text style={styles.actionText}>{item.commentCount || 880}</Text>
+            <Text style={styles.actionText}>{item.commentCount ?? 0}</Text>
           </TouchableOpacity>
 
           {/* Share Icon */}
@@ -274,7 +274,7 @@ export const ReelsScreen: React.FC<ReelsScreenProps> = ({ onOpenChat, onOpenProf
             activeOpacity={0.7}
           >
             <Share2 size={26} color="#FFFFFF" strokeWidth={1.8} />
-            <Text style={styles.actionText}>{item.shareCount || 1200}</Text>
+            <Text style={styles.actionText}>{item.shareCount ?? 0}</Text>
           </TouchableOpacity>
         </View>
 

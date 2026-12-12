@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   FlatList,
   Dimensions,
   Platform,
+  TextInput,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -15,6 +16,9 @@ import {
   Play,
   Heart,
   Video as VideoIcon,
+  Pencil,
+  Trash2,
+  Check,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 
@@ -37,22 +41,30 @@ interface VideoCommentsModalProps {
   visible: boolean;
   parentVideo: any;
   replies: VideoReplyItem[];
+  currentUserId?: string;
   currentViewingIndex?: number;
   onClose: () => void;
   onSelectReply: (index: number) => void;
   onOpenRecordReply?: () => void;
+  onEditReply?: (replyId: string, caption: string) => Promise<void> | void;
+  onDeleteReply?: (replyId: string) => Promise<void> | void;
 }
 
 export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
   visible,
   parentVideo,
   replies,
+  currentUserId,
   currentViewingIndex = -1,
   onClose,
   onSelectReply,
   onOpenRecordReply,
+  onEditReply,
+  onDeleteReply,
 }) => {
   const { colors } = useTheme();
+  const [editingReplyId, setEditingReplyId] = useState<string | null>(null);
+  const [editCaption, setEditCaption] = useState('');
 
   if (!visible) return null;
 
@@ -89,6 +101,50 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
         <View style={styles.playBadge}>
           <Play size={10} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 1 }} />
         </View>
+
+        {/* Owner-only Edit & Delete controls */}
+        {currentUserId && item.user?.id === currentUserId && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 6,
+              left: 6,
+              flexDirection: 'row',
+              gap: 4,
+              zIndex: 10,
+            }}
+          >
+            <TouchableOpacity
+              onPress={() => {
+                setEditingReplyId(item.id);
+                setEditCaption(item.caption || '');
+              }}
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: 11,
+                backgroundColor: 'rgba(15, 11, 30, 0.82)',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Pencil size={11} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => onDeleteReply?.(item.id)}
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: 11,
+                backgroundColor: 'rgba(239, 68, 68, 0.88)',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Trash2 size={11} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Viewing Indicator if this item is currently active in deck */}
         {isViewing && (
@@ -197,6 +253,70 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
             </TouchableOpacity>
           </View>
         </View>
+
+        {/* Inline Edit Caption Bar (Owner-only) */}
+        {editingReplyId && (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+              backgroundColor: 'rgba(255,255,255,0.06)',
+              borderBottomWidth: 1,
+              borderBottomColor: 'rgba(255,255,255,0.08)',
+              gap: 8,
+            }}
+          >
+            <TextInput
+              value={editCaption}
+              onChangeText={setEditCaption}
+              placeholder="Edit reply caption..."
+              placeholderTextColor="#64748B"
+              style={{
+                flex: 1,
+                color: '#FFFFFF',
+                fontSize: 13,
+                backgroundColor: '#161129',
+                borderRadius: 10,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+              }}
+            />
+            <TouchableOpacity
+              onPress={async () => {
+                const trimmed = editCaption.trim();
+                if (trimmed && editingReplyId) {
+                  await onEditReply?.(editingReplyId, trimmed);
+                }
+                setEditingReplyId(null);
+              }}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 15,
+                backgroundColor: '#10B981',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Check size={15} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setEditingReplyId(null)}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 15,
+                backgroundColor: 'rgba(255,255,255,0.1)',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <X size={15} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* 3-Column Video Comments Grid */}
         {replies.length === 0 ? (

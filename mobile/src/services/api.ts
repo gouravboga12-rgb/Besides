@@ -149,6 +149,21 @@ export const postVideoReply = async (videoId: string, formData: FormData) => {
   return res.data;
 };
 
+export const updateVideoReply = async (videoId: string, replyId: string, caption: string) => {
+  const res = await api.patch(
+    `/videos/${encodeURIComponent(videoId)}/replies/${encodeURIComponent(replyId)}`,
+    { caption }
+  );
+  return res.data;
+};
+
+export const deleteVideoReply = async (videoId: string, replyId: string) => {
+  const res = await api.delete(
+    `/videos/${encodeURIComponent(videoId)}/replies/${encodeURIComponent(replyId)}`
+  );
+  return res.data;
+};
+
 export const fetchLiveStories = async () => {
   const res = await api.get(`/stories`, {
     params: { _t: Date.now() },
