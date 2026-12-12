@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Modal,
   View,
   Text,
   TouchableOpacity,
@@ -9,6 +8,7 @@ import {
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
+import { MobileModal } from './MobileModal';
 import { X, ChevronRight } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 
@@ -41,7 +41,7 @@ export const AccountChooserModal: React.FC<AccountChooserModalProps> = ({
   const { colors } = useTheme();
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <MobileModal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
           <View style={styles.header}>
@@ -90,7 +90,7 @@ export const AccountChooserModal: React.FC<AccountChooserModalProps> = ({
           )}
         </View>
       </View>
-    </Modal>
+    </MobileModal>
   );
 };
 

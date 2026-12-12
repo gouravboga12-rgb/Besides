@@ -7,10 +7,10 @@ import {
   Image,
   ScrollView,
   TextInput,
-  Modal,
   Switch,
   ActivityIndicator,
 } from 'react-native';
+import { MobileModal } from '../components/MobileModal';
 import {
   Search,
   Edit3,
@@ -522,7 +522,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       </ScrollView>
 
       {/* "Your Note" Composer Modal */}
-      <Modal visible={showNoteModal} transparent animationType="fade" onRequestClose={() => setShowNoteModal(false)}>
+      <MobileModal visible={showNoteModal} transparent animationType="fade" onRequestClose={() => setShowNoteModal(false)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>Share a Note</Text>
@@ -551,10 +551,10 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             </View>
           </View>
         </View>
-      </Modal>
+      </MobileModal>
 
       {/* New Chat / Group Creator Modal */}
-      <Modal
+      <MobileModal
         visible={showComposeModal}
         transparent
         animationType="slide"
@@ -753,7 +753,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             )}
           </View>
         </View>
-      </Modal>
+      </MobileModal>
     </View>
   );
 };

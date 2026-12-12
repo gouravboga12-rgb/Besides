@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Modal,
   View,
   Text,
   TextInput,
@@ -10,6 +9,7 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
+import { MobileModal } from './MobileModal';
 import { X, Search, Send, Check } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { chatApi, ChatUserSummary } from '../services/chatApi';
@@ -93,7 +93,7 @@ export const ShareReelModal: React.FC<ShareReelModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <MobileModal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
           <View style={styles.header}>
@@ -204,7 +204,7 @@ export const ShareReelModal: React.FC<ShareReelModalProps> = ({
           )}
         </View>
       </View>
-    </Modal>
+    </MobileModal>
   );
 };
 
@@ -251,6 +251,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     fontSize: 13.5,
   },
   list: {

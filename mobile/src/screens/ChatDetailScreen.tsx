@@ -9,10 +9,10 @@ import {
   TextInput,
   KeyboardAvoidingView,
   Platform,
-  Modal,
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
+import { MobileModal } from '../components/MobileModal';
 import {
   ArrowLeft,
   Send,
@@ -910,7 +910,7 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
       </View>
 
       {/* Message Action Modal (Reply / Copy / Edit / Delete) */}
-      <Modal
+      <MobileModal
         visible={Boolean(actionMsg)}
         transparent
         animationType="fade"
@@ -960,10 +960,10 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
             )}
           </View>
         </TouchableOpacity>
-      </Modal>
+      </MobileModal>
 
       {/* Conversation / Group Settings Modal */}
-      <Modal visible={showInfoModal} transparent animationType="slide" onRequestClose={() => setShowInfoModal(false)}>
+      <MobileModal visible={showInfoModal} transparent animationType="slide" onRequestClose={() => setShowInfoModal(false)}>
         <View style={styles.infoBackdrop}>
           <View style={[styles.infoSheet, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
             <View style={styles.infoHeader}>
@@ -1071,7 +1071,7 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
             ) : null}
           </View>
         </View>
-      </Modal>
+      </MobileModal>
     </KeyboardAvoidingView>
   );
 };
@@ -1129,15 +1129,16 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderTopWidth: 1,
   },
-  mediaButton: { padding: 7 },
+  mediaButton: { padding: 5 },
   input: {
     flex: 1,
+    minWidth: 0,
     height: 40,
     borderRadius: 20,
     borderWidth: 1,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     fontSize: 13.5,
-    marginHorizontal: 6,
+    marginHorizontal: 4,
   },
   sendButton: {
     width: 38,

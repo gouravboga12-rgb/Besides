@@ -7,12 +7,12 @@ import {
   Image,
   ScrollView,
   Dimensions,
-  Modal,
   TextInput,
   Share,
   Platform,
   Animated,
 } from 'react-native';
+import { MobileModal } from '../components/MobileModal';
 import {
   Settings,
   Camera,
@@ -836,7 +836,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       </ScrollView>
 
       {/* 7. EDIT PROFILE MODAL */}
-      <Modal
+      <MobileModal
         visible={showEditModal}
         transparent
         animationType="fade"
@@ -924,7 +924,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </MobileModal>
     </View>
   );
 };

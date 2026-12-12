@@ -5,10 +5,10 @@ import {
   Image,
   TouchableOpacity,
   StyleSheet,
-  Modal,
   Linking,
   Platform,
 } from 'react-native';
+import { MobileModal } from './MobileModal';
 import { Video, ResizeMode, Audio } from 'expo-av';
 import {
   Play,
@@ -104,14 +104,14 @@ export const ChatMediaAttachment: React.FC<ChatMediaAttachmentProps> = ({
           />
         </TouchableOpacity>
 
-        <Modal visible={zoomOpen} transparent animationType="fade" onRequestClose={() => setZoomOpen(false)}>
+        <MobileModal visible={zoomOpen} transparent animationType="fade" onRequestClose={() => setZoomOpen(false)}>
           <View style={styles.zoomBackdrop}>
             <TouchableOpacity style={styles.zoomClose} onPress={() => setZoomOpen(false)}>
               <X size={24} color="#FFFFFF" />
             </TouchableOpacity>
             <Image source={{ uri: signedUrl }} style={styles.zoomImage} resizeMode="contain" />
           </View>
-        </Modal>
+        </MobileModal>
       </>
     );
   }

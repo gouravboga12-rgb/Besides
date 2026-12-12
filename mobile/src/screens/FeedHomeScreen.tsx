@@ -7,8 +7,8 @@ import {
   Image,
   TouchableOpacity,
   Dimensions,
-  Modal,
 } from 'react-native';
+import { MobileModal } from '../components/MobileModal';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   Plus,
@@ -628,7 +628,7 @@ export const FeedHomeScreen: React.FC<FeedHomeScreenProps> = ({
 
       {/* Full-Screen Story Viewer Modal */}
       {activeStory && (
-        <Modal visible={true} transparent animationType="fade" onRequestClose={() => setActiveStory(null)}>
+        <MobileModal visible={true} transparent animationType="fade" onRequestClose={() => setActiveStory(null)}>
           <View style={{ flex: 1, backgroundColor: '#000000', justifyContent: 'center', alignItems: 'center' }}>
             <Image
               source={{ uri: activeStory.mediaUrl || activeStory.avatarUrl }}
@@ -669,7 +669,7 @@ export const FeedHomeScreen: React.FC<FeedHomeScreenProps> = ({
               </TouchableOpacity>
             </View>
           </View>
-        </Modal>
+        </MobileModal>
       )}
 
       <ShareReelModal

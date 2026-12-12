@@ -6,9 +6,9 @@ import {
   TouchableOpacity,
   Switch,
   ScrollView,
-  Modal,
   Image,
 } from 'react-native';
+import { MobileModal } from '../components/MobileModal';
 import {
   ArrowLeft,
   User,
@@ -290,7 +290,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
       </ScrollView>
 
       {/* Blocked Users Modal */}
-      <Modal
+      <MobileModal
         visible={showBlockedModal}
         transparent
         animationType="slide"
@@ -336,7 +336,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
             )}
           </View>
         </View>
-      </Modal>
+      </MobileModal>
     </View>
   );
 };

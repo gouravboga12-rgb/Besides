@@ -87,16 +87,20 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     return 2000;
   };
 
-  useEffect(() => {
+  const requestLiveLocation = () => {
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
         },
         () => {},
-        { timeout: 5000 }
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
       );
     }
+  };
+
+  useEffect(() => {
+    requestLiveLocation();
   }, []);
 
   useEffect(() => {
@@ -303,6 +307,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     setIsLocationEnabled(true);
     setIsDiscoverable(true);
     setSegmentTab('map');
+    requestLiveLocation();
+    api.post('/maps/visibility', { enabled: true }).catch(() => {});
   };
 
   // Only reveal nearby people if location discovery is enabled and discoverable!
@@ -1073,7 +1079,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                     {/* Location Row */}
                     <View style={styles.previewLocationRow}>
                       <MapPin size={13} color={colors.primary} style={{ marginRight: 6 }} />
-                      <Text style={styles.previewLocationText}>Madrid</Text>
+                      <Text style={styles.previewLocationText}>
+                        {selectedUser.shortDistance || 'Nearby radar'}
+                      </Text>
                     </View>
 
                     {/* Action Buttons: Follow + Message */}
