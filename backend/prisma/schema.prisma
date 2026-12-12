@@ -334,10 +334,11 @@ model UserChatSettings {
   userId                   String   @unique
   showOnlineStatus         Boolean  @default(true)
   showLastSeen             Boolean  @default(true)
-  readReceiptsEnabled      Boolean  @default(true)
-  allowMessageRequests     Boolean  @default(true)
-  showMessagePreviewInPush Boolean  @default(true)
-  lastSeenAt               DateTime @default(now())
+  readReceiptsEnabled        Boolean  @default(true)
+  allowMessageRequests       Boolean  @default(true)
+  showMessagePreviewInPush   Boolean  @default(true)
+  followNotificationsEnabled Boolean  @default(true)
+  lastSeenAt                 DateTime @default(now())
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
 

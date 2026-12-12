@@ -439,12 +439,24 @@ export const FollowersListModal: React.FC<FollowersListModalProps> = ({
                       <TouchableOpacity
                         onPress={() => handleRejectReq(r.id)}
                         style={[styles.reqIconBtn, { backgroundColor: '#EF4444' }]}
+                        accessibilityLabel="Reject follow request"
                       >
                         <X size={14} color="#FFF" />
                       </TouchableOpacity>
                       <TouchableOpacity
+                        onPress={() => setRequests((prev) => prev.filter((item) => item.id !== r.id))}
+                        style={[
+                          styles.reqIconBtn,
+                          { width: 'auto', paddingHorizontal: 8, backgroundColor: 'rgba(255,255,255,0.08)' },
+                        ]}
+                        accessibilityLabel="Ignore follow request"
+                      >
+                        <Text style={{ color: colors.textSecondary, fontSize: 11, fontWeight: '600' }}>Ignore</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
                         onPress={() => handleBlockRequester(r)}
                         style={[styles.reqIconBtn, { backgroundColor: 'rgba(255,255,255,0.12)' }]}
+                        accessibilityLabel="Block requester"
                       >
                         <Ban size={13} color="#FCA5A5" />
                       </TouchableOpacity>

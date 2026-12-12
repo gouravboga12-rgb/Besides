@@ -23,7 +23,13 @@ import {
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { MOCK_VIDEOS } from '../services/mockData';
-import { fetchLiveFeed, followUser, getSyncSocket, unfollowUser } from '../services/api';
+import {
+  cancelFollowRequestApi,
+  fetchLiveFeed,
+  followUser,
+  getSyncSocket,
+  unfollowUser,
+} from '../services/api';
 import { CommentsModal } from './CommentsModal';
 
 interface ReelsScreenProps {
@@ -57,6 +63,8 @@ export const ReelsScreen: React.FC<ReelsScreenProps> = ({ onOpenChat, onOpenProf
             shareCount: v.shareCount || 0,
             isLiked: Boolean(v.isLiked),
             isFollowing: Boolean(v.isFollowing),
+            relationshipStatus: v.relationshipStatus || (v.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
+            requestId: v.requestId ?? null,
             user: {
               id: v.user?.id || 'official',
               username: v.user?.username || 'besides',
@@ -108,18 +116,51 @@ export const ReelsScreen: React.FC<ReelsScreenProps> = ({ onOpenChat, onOpenProf
     });
   };
 
-  const toggleFollow = (userId: string, index: number) => {
-    const wasFollowing = Boolean(videos[index]?.isFollowing);
-    setVideos((prev) => {
-      const updated = [...prev];
-      updated[index] = {
-        ...updated[index],
-        isFollowing: !wasFollowing,
-      };
-      return updated;
-    });
-    if (userId && userId !== 'official') {
-      (wasFollowing ? unfollowUser(userId) : followUser(userId)).catch(() => {});
+  const toggleFollow = async (userId: string, index: number) => {
+    const cur = videos[index];
+    if (!cur || !userId || userId === 'official' || cur.relationshipStatus === 'SELF') return;
+    const st = cur.relationshipStatus || (cur.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING');
+    try {
+      if (st === 'FOLLOWING' || st === 'MUTUAL') {
+        const res = await unfollowUser(userId);
+        setVideos((prev) =>
+          prev.map((v, i) =>
+            i === index
+              ? {
+                  ...v,
+                  isFollowing: false,
+                  relationshipStatus: res?.relationshipStatus || 'NOT_FOLLOWING',
+                  requestId: null,
+                }
+              : v
+          )
+        );
+      } else if (st === 'REQUESTED' && cur.requestId) {
+        await cancelFollowRequestApi(cur.requestId);
+        setVideos((prev) =>
+          prev.map((v, i) =>
+            i === index
+              ? { ...v, isFollowing: false, relationshipStatus: 'NOT_FOLLOWING', requestId: null }
+              : v
+          )
+        );
+      } else {
+        const res = await followUser(userId);
+        setVideos((prev) =>
+          prev.map((v, i) =>
+            i === index
+              ? {
+                  ...v,
+                  isFollowing: Boolean(res?.isFollowing),
+                  relationshipStatus: res?.relationshipStatus || (res?.isFollowing ? 'FOLLOWING' : 'REQUESTED'),
+                  requestId: res?.requestId ?? null,
+                }
+              : v
+          )
+        );
+      }
+    } catch {
+      // Keep UI unchanged on failure
     }
   };
 
@@ -172,19 +213,22 @@ export const ReelsScreen: React.FC<ReelsScreenProps> = ({ onOpenChat, onOpenProf
             activeOpacity={0.85}
           >
             <Image source={{ uri: item.user.avatarUrl }} style={styles.actionAvatar} />
-            <TouchableOpacity
-              style={[
-                styles.followBadge,
-                item.isFollowing && { backgroundColor: '#10B981' },
-              ]}
-              onPress={() => toggleFollow(item.user.id, index)}
-            >
-              {item.isFollowing ? (
-                <Check size={10} color="#FFFFFF" strokeWidth={3} />
-              ) : (
-                <Plus size={10} color="#FFFFFF" strokeWidth={3} />
-              )}
-            </TouchableOpacity>
+            {item.relationshipStatus !== 'SELF' && (
+              <TouchableOpacity
+                style={[
+                  styles.followBadge,
+                  item.isFollowing && { backgroundColor: '#10B981' },
+                  item.relationshipStatus === 'REQUESTED' && { backgroundColor: '#F59E0B' },
+                ]}
+                onPress={() => toggleFollow(item.user.id, index)}
+              >
+                {item.isFollowing ? (
+                  <Check size={10} color="#FFFFFF" strokeWidth={3} />
+                ) : (
+                  <Plus size={10} color="#FFFFFF" strokeWidth={3} />
+                )}
+              </TouchableOpacity>
+            )}
           </TouchableOpacity>
 
           {/* Like Heart */}
@@ -238,17 +282,27 @@ export const ReelsScreen: React.FC<ReelsScreenProps> = ({ onOpenChat, onOpenProf
         <View style={styles.bottomDetailsContainer}>
           <View style={styles.creatorRow}>
             <Text style={styles.usernameText}>@{item.user.username}</Text>
-            <TouchableOpacity
-              style={[
-                styles.inlineFollowButton,
-                item.isFollowing && { backgroundColor: 'rgba(255,255,255,0.2)' },
-              ]}
-              onPress={() => toggleFollow(item.user.id, index)}
-            >
-              <Text style={styles.inlineFollowText}>
-                {item.isFollowing ? 'Following' : 'Follow'}
-              </Text>
-            </TouchableOpacity>
+            {item.relationshipStatus !== 'SELF' && (
+              <TouchableOpacity
+                style={[
+                  styles.inlineFollowButton,
+                  (item.isFollowing || item.relationshipStatus === 'REQUESTED') && {
+                    backgroundColor: 'rgba(255,255,255,0.2)',
+                  },
+                ]}
+                onPress={() => toggleFollow(item.user.id, index)}
+              >
+                <Text style={styles.inlineFollowText}>
+                  {item.isFollowing
+                    ? 'Following'
+                    : item.relationshipStatus === 'REQUESTED'
+                    ? 'Requested'
+                    : item.relationshipStatus === 'FOLLOWED_BY'
+                    ? 'Follow Back'
+                    : 'Follow'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           <Text style={styles.captionText} numberOfLines={2}>

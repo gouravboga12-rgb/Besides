@@ -54,6 +54,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
   const [readReceiptsEnabled, setReadReceiptsEnabled] = useState(true);
   const [allowMessageRequests, setAllowMessageRequests] = useState(true);
   const [showMessagePreviewInPush, setShowMessagePreviewInPush] = useState(true);
+  const [followNotificationsEnabled, setFollowNotificationsEnabled] = useState(true);
 
   // Blocked Users Modal
   const [showBlockedModal, setShowBlockedModal] = useState(false);
@@ -69,6 +70,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
         setReadReceiptsEnabled(s.readReceiptsEnabled ?? true);
         setAllowMessageRequests(s.allowMessageRequests ?? true);
         setShowMessagePreviewInPush(s.showMessagePreviewInPush ?? true);
+        setFollowNotificationsEnabled(s.followNotificationsEnabled ?? true);
       })
       .catch(() => {});
   }, []);
@@ -253,6 +255,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
             onValueChange={(val) => {
               setShowMessagePreviewInPush(val);
               updateChatPref({ showMessagePreviewInPush: val });
+            }}
+            trackColor={{ false: colors.surfaceLight, true: colors.primary }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+
+        <View style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}>
+          <View style={styles.iconLabelRow}>
+            <Bell size={18} color={colors.text} style={styles.rowIcon} />
+            <Text style={[styles.rowLabel, { color: colors.text }]}>Follow & Request Alerts</Text>
+          </View>
+          <Switch
+            value={followNotificationsEnabled}
+            onValueChange={(val) => {
+              setFollowNotificationsEnabled(val);
+              updateChatPref({ followNotificationsEnabled: val });
             }}
             trackColor={{ false: colors.surfaceLight, true: colors.primary }}
             thumbColor="#FFFFFF"

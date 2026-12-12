@@ -161,8 +161,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             countLabel: `${idx + 1}/${live.length}`,
             isLiked: Boolean(v.isLiked),
             isFollowing: Boolean(v.isFollowing),
-            relationshipStatus: v.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING',
-            requestId: null,
+            relationshipStatus: v.relationshipStatus || (v.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
+            requestId: v.requestId ?? null,
             isDemo: false,
           }));
           setVideos([...mapped, ...randomizedFallback.filter((m) => !mapped.some((r: any) => r.id === m.id))]);
@@ -724,7 +724,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <View style={{ backgroundColor: 'rgba(255,255,255,0.16)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 12 }}>
                   <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>Demo</Text>
                 </View>
-              ) : (
+              ) : item.relationshipStatus === 'SELF' ? null : (
                 <TouchableOpacity
                   onPress={() => toggleFollow(index)}
                   activeOpacity={0.85}
@@ -746,7 +746,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       </View>
                     ) : (
                       <Text style={styles.followButtonText}>
-                        {item.relationshipStatus === 'REQUESTED' ? 'Requested' : 'Follow'}
+                        {item.relationshipStatus === 'REQUESTED'
+                          ? 'Requested'
+                          : item.relationshipStatus === 'FOLLOWED_BY'
+                          ? 'Follow Back'
+                          : 'Follow'}
                       </Text>
                     )}
                   </LinearGradient>

@@ -229,6 +229,14 @@ const emitDeduplicatedFollowNotification = async (
   }
 ) => {
   try {
+    const recipientPrefs = await prisma.userChatSettings.findUnique({
+      where: { userId: params.userId },
+      select: { followNotificationsEnabled: true },
+    });
+    if (recipientPrefs && recipientPrefs.followNotificationsEnabled === false) {
+      return;
+    }
+
     const existing = await prisma.notification.findFirst({
       where: {
         userId: params.userId,

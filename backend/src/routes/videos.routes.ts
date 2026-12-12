@@ -7,7 +7,7 @@ import {
 } from '../middleware/auth';
 import { upload } from '../utils/upload';
 import { uploadFileToStorage, createPresignedUploadUrl } from '../utils/s3';
-import { getBlockedUserIds } from '../services/follow.service';
+import { getBatchRelationshipMap, getBlockedUserIds } from '../services/follow.service';
 
 const router = Router();
 
@@ -109,6 +109,11 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
       likedVideoIds = new Set(userLikes.map((l) => l.videoId));
     }
 
+    const relationshipMap = await getBatchRelationshipMap(
+      currentUserId,
+      videos.map((v) => v.userId)
+    );
+
     const formatted = videos.map((v) => {
       const ageHours = Math.max(0, (Date.now() - new Date(v.createdAt).getTime()) / (1000 * 60 * 60));
       const freshnessBoost = Math.max(0, 100 - ageHours * 1.5);
@@ -119,6 +124,7 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
       const randomJitter = randomize ? Math.random() * 25 : 0;
       const recommendationScore =
         featuredBoost + followBoost + freshnessBoost + engagementScore + randomJitter;
+      const rel = relationshipMap.get(v.userId);
 
       return {
         id: v.id,
@@ -137,7 +143,9 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
         user: v.user,
         hashtags: v.hashtags.map((h) => h.hashtag.name),
         isLiked: likedVideoIds.has(v.id),
-        isFollowing: followingUserIds.has(v.userId),
+        isFollowing: rel?.isFollowing ?? followingUserIds.has(v.userId),
+        relationshipStatus: rel?.status ?? (followingUserIds.has(v.userId) ? 'FOLLOWING' : 'NOT_FOLLOWING'),
+        requestId: rel?.requestId ?? null,
         recommendationScore,
       };
     });

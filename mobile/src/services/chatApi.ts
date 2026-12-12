@@ -235,6 +235,7 @@ export const chatApi = {
     readReceiptsEnabled?: boolean;
     allowMessageRequests?: boolean;
     showMessagePreviewInPush?: boolean;
+    followNotificationsEnabled?: boolean;
   }) => {
     const res = await api.put('/chat/settings', settings);
     return res.data?.settings;

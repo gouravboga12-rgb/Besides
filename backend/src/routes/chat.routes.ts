@@ -142,6 +142,7 @@ router.put('/settings', authenticateToken, async (req: AuthenticatedRequest, res
       readReceiptsEnabled,
       allowMessageRequests,
       showMessagePreviewInPush,
+      followNotificationsEnabled,
     } = req.body || {};
 
     const settings = await prisma.userChatSettings.upsert({
@@ -154,6 +155,9 @@ router.put('/settings', authenticateToken, async (req: AuthenticatedRequest, res
         ...(showMessagePreviewInPush !== undefined
           ? { showMessagePreviewInPush: Boolean(showMessagePreviewInPush) }
           : {}),
+        ...(followNotificationsEnabled !== undefined
+          ? { followNotificationsEnabled: Boolean(followNotificationsEnabled) }
+          : {}),
       },
       create: {
         userId,
@@ -163,6 +167,8 @@ router.put('/settings', authenticateToken, async (req: AuthenticatedRequest, res
         allowMessageRequests: allowMessageRequests !== undefined ? Boolean(allowMessageRequests) : true,
         showMessagePreviewInPush:
           showMessagePreviewInPush !== undefined ? Boolean(showMessagePreviewInPush) : true,
+        followNotificationsEnabled:
+          followNotificationsEnabled !== undefined ? Boolean(followNotificationsEnabled) : true,
       },
     });
     return res.json({ success: true, settings });
