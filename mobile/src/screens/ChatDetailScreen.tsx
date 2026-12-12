@@ -701,6 +701,43 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
         </View>
       ) : null}
 
+      {convInfo?.isOutgoingRequest ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: 'rgba(245, 158, 11, 0.14)',
+            borderBottomWidth: 1,
+            borderBottomColor: 'rgba(245, 158, 11, 0.3)',
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+          }}
+        >
+          <Text style={{ color: '#FDE68A', fontSize: 12, fontWeight: '600', flex: 1 }}>
+            Message request pending acceptance
+          </Text>
+          <TouchableOpacity
+            onPress={async () => {
+              try {
+                await chatApi.cancelOutgoingRequest(convInfo.id);
+                onBack();
+              } catch (err: any) {
+                setErrorBanner(err?.response?.data?.message || 'Could not cancel request');
+              }
+            }}
+            style={{
+              backgroundColor: 'rgba(239, 68, 68, 0.2)',
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 8,
+            }}
+          >
+            <Text style={{ color: '#FCA5A5', fontSize: 11.5, fontWeight: '700' }}>Cancel Request</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
       {/* Messages Thread */}
       <FlatList
         ref={flatListRef}
@@ -732,7 +769,7 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
             <TouchableOpacity
               onLongPress={() => !isDeleted && setActionMsg(item)}
               onPress={() => {
-                if (!isDeleted && item.messageType === 'text') setActionMsg(item);
+                if (!isDeleted) setActionMsg(item);
               }}
               activeOpacity={0.9}
               style={[
@@ -776,7 +813,13 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
 
                 {/* Media or Shared Reel */}
                 {!isDeleted && (
-                  <ChatMediaAttachment message={item} isSelf={isSelf} onOpenReel={onOpenReel} />
+                  <ChatMediaAttachment
+                    message={item}
+                    isSelf={isSelf}
+                    onOpenReel={onOpenReel}
+                    canDelete={isSelf || isGroupAdmin}
+                    onDelete={() => handleDeleteMsg(item)}
+                  />
                 )}
 
                 {/* Text Content */}
@@ -815,6 +858,14 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
                       <Check size={12} color={colors.textMuted} />
                     )}
                   </View>
+                ) : null}
+                {!isDeleted && item.messageType !== 'text' ? (
+                  <TouchableOpacity
+                    onPress={() => setActionMsg(item)}
+                    style={{ marginLeft: 6, paddingHorizontal: 4, paddingVertical: 1 }}
+                  >
+                    <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '800' }}>⋯</Text>
+                  </TouchableOpacity>
                 ) : null}
               </View>
             </TouchableOpacity>

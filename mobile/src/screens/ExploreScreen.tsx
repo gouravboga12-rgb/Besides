@@ -38,7 +38,8 @@ import {
   UserPlus,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import api, { cancelFollowRequestApi, followUser, unfollowUser } from '../services/api';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -59,6 +60,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onOpenSearch,
 }) => {
   const { colors } = useTheme();
+  const { user: authUser } = useAuth();
 
   // Top header toggle: 'following' | 'for_you'
   const [headerFeedTab, setHeaderFeedTab] = useState<'following' | 'for_you'>('for_you');
@@ -74,11 +76,20 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [isDiscoverable, setIsDiscoverable] = useState(true);
   const [showDiscoverySettings, setShowDiscoverySettings] = useState(false);
   const [mapLayer, setMapLayer] = useState<'satellite' | 'streets'>('satellite');
-  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>({
-    lat: 17.4435,
-    lng: 78.3772,
-  });
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>(() => ({
+    lat: authUser?.userLocation?.latitude ?? 17.4435,
+    lng: authUser?.userLocation?.longitude ?? 78.3772,
+  }));
   const [nearbyPeople, setNearbyPeople] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (authUser?.userLocation?.latitude && authUser?.userLocation?.longitude) {
+      setUserCoords({
+        lat: authUser.userLocation.latitude,
+        lng: authUser.userLocation.longitude,
+      });
+    }
+  }, [authUser?.userLocation?.latitude, authUser?.userLocation?.longitude]);
 
   const parseRadiusMeters = (label: string) => {
     if (label.includes('100')) return 100;
@@ -126,6 +137,14 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             isInitialAvatar: !u.avatarUrl,
             initial: (u.fullName || u.username || 'U').charAt(0).toUpperCase(),
             bio: u.bio || '',
+            accountType: u.accountType || 'public',
+            followerCount: u.followerCount ?? 0,
+            followingCount: u.followingCount ?? 0,
+            momentsCount: u.momentsCount ?? 0,
+            city: u.city || null,
+            relationshipStatus: u.relationshipStatus || (u.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
+            requestId: u.requestId || null,
+            isFollowing: Boolean(u.isFollowing),
             distanceLabel: `~${u.distanceMeters || 0} m away`,
             shortDistance: `~${u.distanceMeters || 0} m`,
             isDemo: false,
@@ -1061,17 +1080,17 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                     {/* Stats Row: Audience | Interests | Moments */}
                     <View style={styles.previewStatsRow}>
                       <View style={styles.previewStatItem}>
-                        <Text style={styles.previewStatValue}>2</Text>
+                        <Text style={styles.previewStatValue}>{selectedUser.followerCount ?? 0}</Text>
                         <Text style={styles.previewStatLabel}>Audience</Text>
                       </View>
                       <View style={styles.previewStatDivider} />
                       <View style={styles.previewStatItem}>
-                        <Text style={styles.previewStatValue}>2</Text>
+                        <Text style={styles.previewStatValue}>{selectedUser.followingCount ?? 0}</Text>
                         <Text style={styles.previewStatLabel}>Interests</Text>
                       </View>
                       <View style={styles.previewStatDivider} />
                       <View style={styles.previewStatItem}>
-                        <Text style={styles.previewStatValue}>3</Text>
+                        <Text style={styles.previewStatValue}>{selectedUser.momentsCount ?? 0}</Text>
                         <Text style={styles.previewStatLabel}>Moments</Text>
                       </View>
                     </View>
@@ -1080,7 +1099,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                     <View style={styles.previewLocationRow}>
                       <MapPin size={13} color={colors.primary} style={{ marginRight: 6 }} />
                       <Text style={styles.previewLocationText}>
-                        {selectedUser.shortDistance || 'Nearby radar'}
+                        {selectedUser.city
+                          ? `${selectedUser.city} • ${selectedUser.shortDistance || 'Nearby'}`
+                          : selectedUser.shortDistance || 'Nearby radar'}
                       </Text>
                     </View>
 
@@ -1089,19 +1110,42 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                       <TouchableOpacity
                         style={[
                           styles.previewFollowBtn,
-                          followedUsers[selectedUser.id] && styles.previewFollowBtnActive,
+                          (selectedUser.isFollowing || followedUsers[selectedUser.id]) && styles.previewFollowBtnActive,
                         ]}
-                        onPress={() =>
-                          setFollowedUsers((prev) => ({
-                            ...prev,
-                            [selectedUser.id]: !prev[selectedUser.id],
-                          }))
-                        }
+                        onPress={async () => {
+                          const curStatus = selectedUser.relationshipStatus || (selectedUser.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING');
+                          try {
+                            if (curStatus === 'FOLLOWING' || curStatus === 'MUTUAL') {
+                              const r = await unfollowUser(selectedUser.id);
+                              setSelectedUser((prev: any) =>
+                                prev ? { ...prev, isFollowing: false, relationshipStatus: r.relationshipStatus || 'NOT_FOLLOWING', followerCount: r.followerCount ?? prev.followerCount } : prev
+                              );
+                            } else if (curStatus === 'REQUESTED' && selectedUser.requestId) {
+                              await cancelFollowRequestApi(selectedUser.requestId);
+                              setSelectedUser((prev: any) =>
+                                prev ? { ...prev, isFollowing: false, relationshipStatus: 'NOT_FOLLOWING', requestId: null } : prev
+                              );
+                            } else {
+                              const r = await followUser(selectedUser.id);
+                              setSelectedUser((prev: any) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      isFollowing: Boolean(r.isFollowing),
+                                      relationshipStatus: r.relationshipStatus || (r.isFollowing ? 'FOLLOWING' : 'REQUESTED'),
+                                      requestId: r.requestId || null,
+                                      followerCount: r.followerCount ?? prev.followerCount,
+                                    }
+                                  : prev
+                              );
+                            }
+                          } catch {}
+                        }}
                         activeOpacity={0.85}
                       >
                         <LinearGradient
                           colors={
-                            followedUsers[selectedUser.id]
+                            selectedUser.isFollowing || selectedUser.relationshipStatus === 'REQUESTED'
                               ? ['#332D4D', '#251F3D']
                               : [colors.gradientStart, colors.gradientEnd]
                           }
@@ -1111,7 +1155,11 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                         >
                           <UserPlus size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
                           <Text style={styles.previewFollowBtnText}>
-                            {followedUsers[selectedUser.id] ? 'Following' : '+ Follow'}
+                            {selectedUser.isFollowing
+                              ? 'Following'
+                              : selectedUser.relationshipStatus === 'REQUESTED'
+                                ? 'Requested'
+                                : '+ Follow'}
                           </Text>
                         </LinearGradient>
                       </TouchableOpacity>

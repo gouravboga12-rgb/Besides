@@ -17,6 +17,7 @@ import {
   Download,
   Volume2,
   Clapperboard,
+  Trash2,
   X,
 } from 'lucide-react-native';
 import { chatApi } from '../services/chatApi';
@@ -25,12 +26,16 @@ interface ChatMediaAttachmentProps {
   message: any;
   isSelf: boolean;
   onOpenReel?: (videoId: string) => void;
+  canDelete?: boolean;
+  onDelete?: () => void;
 }
 
 export const ChatMediaAttachment: React.FC<ChatMediaAttachmentProps> = ({
   message,
   isSelf,
   onOpenReel,
+  canDelete = false,
+  onDelete,
 }) => {
   const [signedUrl, setSignedUrl] = useState<string | null>(message.mediaUrl || null);
   const [zoomOpen, setZoomOpen] = useState(false);
@@ -106,9 +111,22 @@ export const ChatMediaAttachment: React.FC<ChatMediaAttachmentProps> = ({
 
         <MobileModal visible={zoomOpen} transparent animationType="fade" onRequestClose={() => setZoomOpen(false)}>
           <View style={styles.zoomBackdrop}>
-            <TouchableOpacity style={styles.zoomClose} onPress={() => setZoomOpen(false)}>
-              <X size={24} color="#FFFFFF" />
-            </TouchableOpacity>
+            <View style={{ position: 'absolute', top: 24, right: 18, zIndex: 10, flexDirection: 'row', gap: 12 }}>
+              {canDelete && onDelete ? (
+                <TouchableOpacity
+                  style={{ padding: 8, backgroundColor: 'rgba(239,68,68,0.22)', borderRadius: 20 }}
+                  onPress={() => {
+                    setZoomOpen(false);
+                    onDelete();
+                  }}
+                >
+                  <Trash2 size={20} color="#FCA5A5" />
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity style={{ padding: 8 }} onPress={() => setZoomOpen(false)}>
+                <X size={24} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
             <Image source={{ uri: signedUrl }} style={styles.zoomImage} resizeMode="contain" />
           </View>
         </MobileModal>

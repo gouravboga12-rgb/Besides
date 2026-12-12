@@ -3,6 +3,15 @@ import { Platform } from 'react-native';
 import api, { setAuthToken } from '../services/api';
 import { AccountChoiceItem } from '../components/AccountChooserModal';
 
+export interface UserLocationPayload {
+  latitude: number;
+  longitude: number;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+}
+
 export interface User {
   id: string;
   fullName: string;
@@ -10,6 +19,9 @@ export interface User {
   email: string;
   phone?: string | null;
   isVerified?: boolean;
+  accountType?: 'public' | 'private';
+  followerCount?: number;
+  followingCount?: number;
   profile?: {
     avatarUrl?: string;
     bio?: string;
@@ -20,6 +32,7 @@ export interface User {
     audioUrl?: string;
     duration?: number;
   };
+  userLocation?: UserLocationPayload | null;
   stats?: {
     videos: number;
     audience: number | string;
@@ -73,12 +86,14 @@ interface AuthContextType {
     email: string;
     password: string;
     otpCode?: string;
+    location?: UserLocationPayload | null;
   }) => Promise<AuthResult>;
   startGoogleAuth: (flow: 'login' | 'signup') => Promise<AuthResult>;
   completeGoogleSignup: (payload: {
     username: string;
     fullName: string;
     password: string;
+    location?: UserLocationPayload | null;
   }) => Promise<AuthResult>;
   clearPendingGoogle: () => void;
   clearPendingAccountChoice: () => void;
@@ -347,6 +362,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email: string;
     password: string;
     otpCode?: string;
+    location?: UserLocationPayload | null;
   }): Promise<AuthResult> => {
     setIsLoading(true);
     try {
@@ -440,6 +456,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     username: string;
     fullName: string;
     password: string;
+    location?: UserLocationPayload | null;
   }): Promise<AuthResult> => {
     if (!pendingGoogleProfile?.verificationToken) {
       return {
@@ -455,6 +472,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         username: payload.username,
         fullName: payload.fullName,
         password: payload.password,
+        location: payload.location || null,
       });
 
       if (res.data?.success && res.data?.user && res.data?.tokens?.accessToken) {

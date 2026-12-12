@@ -216,6 +216,10 @@ const MainNavigator: React.FC = () => {
           onBack={() => setCurrentScreen('main')}
           onOpenSettings={() => setCurrentScreen('settings')}
           onMessageUser={handleOpenDirectChat}
+          onOpenProfile={(id) => {
+            setSelectedProfileId(id);
+            setCurrentScreen('view_profile');
+          }}
           onSelectVideo={(item) => {
             setFocusedReelId(item.id);
             setActiveTab('home');
@@ -270,6 +274,7 @@ const MainNavigator: React.FC = () => {
             <SearchExploreScreen
               onBack={() => setCurrentScreen('main')}
               onSelectMoment={(moment) => {
+                setFocusedReelId(moment.id);
                 setActiveTab('home');
                 setCurrentScreen('main');
               }}
@@ -364,6 +369,11 @@ const MainNavigator: React.FC = () => {
                 userId={user?.id}
                 refreshKey={profileRefreshKey}
                 onOpenSettings={() => setCurrentScreen('settings')}
+                onMessageUser={handleOpenDirectChat}
+                onOpenProfile={(id) => {
+                  setSelectedProfileId(id);
+                  setCurrentScreen('view_profile');
+                }}
                 onSelectVideo={(item) => {
                   setFocusedReelId(item.id);
                   setActiveTab('home');

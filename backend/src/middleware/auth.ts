@@ -32,3 +32,25 @@ export const authenticateToken = (req: AuthenticatedRequest, res: Response, next
     next();
   });
 };
+
+export const optionalAuthenticateToken = (
+  req: AuthenticatedRequest,
+  _res: Response,
+  next: NextFunction
+) => {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  const secret = process.env.JWT_ACCESS_SECRET;
+  if (token && secret) {
+    try {
+      const decoded = jwt.verify(token, secret) as any;
+      if (decoded?.userId) {
+        req.userId = decoded.userId;
+        req.user = decoded;
+      }
+    } catch {
+      // Public fallback when token invalid/expired
+    }
+  }
+  next();
+};

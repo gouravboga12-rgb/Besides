@@ -1,37 +1,64 @@
 import { Router, Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
 import prisma from '../prisma';
-import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
+import {
+  authenticateToken,
+  AuthenticatedRequest,
+  optionalAuthenticateToken,
+} from '../middleware/auth';
 import { upload } from '../utils/upload';
 import { uploadFileToStorage, createPresignedUploadUrl } from '../utils/s3';
+import { getBlockedUserIds } from '../services/follow.service';
 
 const router = Router();
 
-const extractOptionalUserId = (req: Request): string | null => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
-  const secret = process.env.JWT_ACCESS_SECRET;
-  if (!token || !secret) return null;
-  try {
-    const decoded: any = jwt.verify(token, secret);
-    return decoded?.userId || null;
-  } catch {
-    return null;
-  }
-};
-
-// Get Video Feed (For You & Following)
-router.get('/feed', async (req: AuthenticatedRequest, res: Response) => {
+// Get Video Feed (For You & Following) — enforces private-account visibility & blocks
+router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const feedType = (req.query.type as string) || 'for_you';
     const topic = ((req.query.topic as string) || '').trim();
     const randomize = req.query.randomize === '1' || req.query.randomize === 'true';
-    const currentUserId = (req as any).userId || extractOptionalUserId(req);
-    const limit = parseInt(req.query.limit as string) || 20;
-    const page = parseInt(req.query.page as string) || 1;
+    const currentUserId = req.userId || null;
+    const limit = Math.min(40, Math.max(1, parseInt(req.query.limit as string) || 20));
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const skip = (page - 1) * limit;
 
+    const [blockedIds, followingRows] = await Promise.all([
+      getBlockedUserIds(currentUserId),
+      currentUserId
+        ? prisma.follow.findMany({
+            where: { followerId: currentUserId },
+            select: { followingId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const followingSet = new Set(followingRows.map((f) => f.followingId));
+    const followingIds = Array.from(followingSet);
+    const blockedList = Array.from(blockedIds);
+
     let whereClause: any = { status: 'published' };
+
+    if (blockedList.length > 0) {
+      whereClause.userId = { notIn: blockedList };
+    }
+
+    if (feedType === 'following') {
+      if (!currentUserId || followingIds.length === 0) {
+        return res.json({ success: true, videos: [], page, hasMore: false });
+      }
+      const allowedIds = followingIds.filter((id) => !blockedIds.has(id));
+      whereClause.userId = { in: allowedIds };
+    } else {
+      // Eligible candidate pool: public accounts + self + accepted private accounts
+      const visibleAuthorRules: any[] = [{ accountType: 'public' }];
+      if (currentUserId) {
+        visibleAuthorRules.push({ id: currentUserId });
+        if (followingIds.length > 0) {
+          visibleAuthorRules.push({ id: { in: followingIds } });
+        }
+      }
+      whereClause.user = { OR: visibleAuthorRules };
+    }
 
     if (topic && topic.toLowerCase() !== 'all') {
       whereClause.OR = [
@@ -39,15 +66,6 @@ router.get('/feed', async (req: AuthenticatedRequest, res: Response) => {
         { caption: { contains: topic } },
         { hashtags: { some: { hashtag: { name: { contains: topic.toLowerCase() } } } } },
       ];
-    }
-
-    if (feedType === 'following' && currentUserId) {
-      const following = await prisma.follow.findMany({
-        where: { followerId: currentUserId },
-        select: { followingId: true },
-      });
-      const followingIds = following.map((f) => f.followingId);
-      whereClause = { ...whereClause, userId: { in: followingIds } };
     }
 
     const videos = await prisma.video.findMany({
@@ -63,7 +81,8 @@ router.get('/feed', async (req: AuthenticatedRequest, res: Response) => {
             id: true,
             username: true,
             fullName: true,
-            profile: true,
+            accountType: true,
+            profile: { select: { avatarUrl: true } },
           },
         },
         hashtags: {
@@ -77,9 +96,9 @@ router.get('/feed', async (req: AuthenticatedRequest, res: Response) => {
 
     // Check if current user liked each video
     let likedVideoIds = new Set<string>();
-    let followingUserIds = new Set<string>();
+    const followingUserIds = followingSet;
 
-    if (currentUserId) {
+    if (currentUserId && videos.length > 0) {
       const userLikes = await prisma.videoLike.findMany({
         where: {
           userId: currentUserId,
@@ -88,15 +107,6 @@ router.get('/feed', async (req: AuthenticatedRequest, res: Response) => {
         select: { videoId: true },
       });
       likedVideoIds = new Set(userLikes.map((l) => l.videoId));
-
-      const userFollows = await prisma.follow.findMany({
-        where: {
-          followerId: currentUserId,
-          followingId: { in: videos.map((v) => v.userId) },
-        },
-        select: { followingId: true },
-      });
-      followingUserIds = new Set(userFollows.map((f) => f.followingId));
     }
 
     const formatted = videos.map((v) => {

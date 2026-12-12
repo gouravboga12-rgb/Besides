@@ -38,7 +38,7 @@ import { NewReplyModal } from './NewReplyModal';
 import { ShareReelModal } from '../components/ShareReelModal';
 import { ScrollView } from 'react-native';
 import { MOCK_DECK_REELS } from '../services/mockData';
-import { fetchLiveFeed, getSyncSocket, toggleLikeVideo, followUser } from '../services/api';
+import { fetchLiveFeed, followUser, getSyncSocket, toggleLikeVideo, unfollowUser } from '../services/api';
 
 const TOPIC_CATEGORIES = ['All', 'Travel', 'Tech', 'Food', 'Music', 'Fitness', 'Fashion', 'Comedy'];
 
@@ -171,18 +171,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     };
 
     syncHomeFeed();
-    const interval = setInterval(syncHomeFeed, 5000);
     let socket: any;
     try {
       socket = getSyncSocket();
       socket.on('admin:content_updated', syncHomeFeed);
+      socket.on('follow:new', syncHomeFeed);
+      socket.on('follow:removed', syncHomeFeed);
+      socket.on('follow_request:accepted', syncHomeFeed);
     } catch {}
     const onFocus = () => syncHomeFeed();
     if (typeof window !== 'undefined') window.addEventListener('focus', onFocus);
 
     return () => {
-      clearInterval(interval);
-      if (socket) socket.off('admin:content_updated', syncHomeFeed);
+      if (socket) {
+        socket.off('admin:content_updated', syncHomeFeed);
+        socket.off('follow:new', syncHomeFeed);
+        socket.off('follow:removed', syncHomeFeed);
+        socket.off('follow_request:accepted', syncHomeFeed);
+      }
       if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
     };
   }, [activeTab, selectedTopic]);
@@ -506,7 +512,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         ...cur,
         isFollowing: !cur.isFollowing,
       };
-      if (cur.user?.id) followUser(cur.user.id).catch(() => {});
+      if (cur.user?.id && cur.user.id !== 'official') {
+        (cur.isFollowing ? unfollowUser(cur.user.id) : followUser(cur.user.id)).catch(() => {});
+      }
       return updated;
     });
   };

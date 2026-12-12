@@ -8,16 +8,25 @@ import {
   Platform,
   Image,
 } from 'react-native';
-import { fetchNotifications, markAllNotificationsRead } from '../services/api';
+import {
+  acceptFollowRequestApi,
+  fetchFollowRequests,
+  fetchNotifications,
+  getSyncSocket,
+  markAllNotificationsRead,
+  rejectFollowRequestApi,
+} from '../services/api';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
   Bell,
+  Check,
   Sparkles,
   MessageSquare,
   UserPlus,
   Heart,
   CheckCircle2,
+  X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 
@@ -35,14 +44,53 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   const { colors } = useTheme();
   const [filterTab, setFilterTab] = useState<'all' | 'requests' | 'mentions'>('all');
   const [notifications, setNotifications] = useState<any[]>([]);
+  const [followRequests, setFollowRequests] = useState<any[]>([]);
 
-  useEffect(() => {
+  const loadAll = () => {
     fetchNotifications()
       .then((items) => {
         if (Array.isArray(items)) setNotifications(items);
       })
       .catch(() => {});
+    fetchFollowRequests(1, 20)
+      .then((rq) => {
+        if (Array.isArray(rq?.requests)) setFollowRequests(rq.requests);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadAll();
+    let socket: any;
+    try {
+      socket = getSyncSocket();
+      socket.on('notification:new', loadAll);
+      socket.on('follow_request:new', loadAll);
+      socket.on('follow_request:accepted', loadAll);
+      socket.on('follow_request:rejected', loadAll);
+      return () => {
+        socket.off('notification:new', loadAll);
+        socket.off('follow_request:new', loadAll);
+        socket.off('follow_request:accepted', loadAll);
+        socket.off('follow_request:rejected', loadAll);
+      };
+    } catch {}
   }, []);
+
+  const handleAcceptFollowReq = async (reqId: string) => {
+    try {
+      await acceptFollowRequestApi(reqId);
+      setFollowRequests((prev) => prev.filter((r) => r.id !== reqId));
+      loadAll();
+    } catch {}
+  };
+
+  const handleRejectFollowReq = async (reqId: string) => {
+    try {
+      await rejectFollowRequestApi(reqId);
+      setFollowRequests((prev) => prev.filter((r) => r.id !== reqId));
+    } catch {}
+  };
 
   const handleMarkAllRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
@@ -50,7 +98,9 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   };
 
   const filteredNotifications = notifications.filter((n) => {
-    if (filterTab === 'requests') return n.type === 'follow';
+    if (filterTab === 'requests') {
+      return n.type === 'follow' || n.type === 'follow_request' || n.type === 'follow_accepted';
+    }
     if (filterTab === 'mentions') return n.type === 'comment' || n.type === 'mention';
     return true;
   });
@@ -143,13 +193,65 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
         </TouchableOpacity>
       </View>
 
-      {/* 3. LIVE NOTIFICATIONS OR EMPTY STATE */}
-      {filteredNotifications.length > 0 ? (
+      {/* 3. LIVE FOLLOW REQUESTS + NOTIFICATIONS OR EMPTY STATE */}
+      {followRequests.length > 0 || filteredNotifications.length > 0 ? (
         <ScrollView style={{ flex: 1, paddingHorizontal: 16 }}>
+          {(filterTab === 'all' || filterTab === 'requests') &&
+            followRequests.map((rq) => (
+              <View
+                key={`freq_${rq.id}`}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingVertical: 11,
+                  borderBottomWidth: 1,
+                  borderBottomColor: 'rgba(255,255,255,0.08)',
+                }}
+              >
+                <TouchableOpacity
+                  onPress={() => rq.requester?.id && onOpenProfile?.(rq.requester.id)}
+                  style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}
+                >
+                  <Image
+                    source={{
+                      uri:
+                        rq.requester?.avatarUrl ||
+                        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+                    }}
+                    style={{ width: 42, height: 42, borderRadius: 21 }}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
+                      @{rq.requester?.username}
+                    </Text>
+                    <Text style={{ color: '#CBD5E1', fontSize: 11.5 }}>
+                      Requested to follow you
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => handleAcceptFollowReq(rq.id)}
+                  style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: '#10B981', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Check size={15} color="#FFFFFF" />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => handleRejectFollowReq(rq.id)}
+                  style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: '#EF4444', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <X size={15} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+            ))}
+
           {filteredNotifications.map((item) => (
             <TouchableOpacity
               key={item.id}
-              onPress={() => item.actor?.id && onOpenProfile?.(item.actor.id)}
+              onPress={() => {
+                if (item.actor?.id && onOpenProfile) onOpenProfile(item.actor.id);
+                else if (item.type === 'message' && onOpenChat) onOpenChat();
+              }}
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',

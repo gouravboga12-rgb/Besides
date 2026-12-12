@@ -1,217 +1,258 @@
 import { Router, Request, Response } from 'express';
 import prisma from '../prisma';
-import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
+import {
+  authenticateToken,
+  AuthenticatedRequest,
+  optionalAuthenticateToken,
+} from '../middleware/auth';
 import { upload } from '../utils/upload';
 import { uploadFileToStorage } from '../utils/s3';
 import { normalizeUsername, validateUsername } from '../utils/username';
 import { generateTokens } from './auth.routes';
+import {
+  canViewerAccessPrivateAccount,
+  createSlideRateLimiter,
+  followOrRequestUser,
+  getBatchRelationshipMap,
+  getBlockedUserIds,
+  getRelationshipStatus,
+  resolveUserByIdentifier,
+  unfollowOrCancelRequest,
+} from '../services/follow.service';
 
 const router = Router();
+const followLimiter = createSlideRateLimiter(40, 60_000);
 
-// Search users globally by @username or fullName (for Chat Compose, Group add, Explore)
-router.get('/search', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const currentUserId = req.userId!;
-    const rawQ = String(req.query.q || '').trim();
-    const cleanHandle = normalizeUsername(rawQ);
-
-    const blockedRows = await prisma.blockedUser.findMany({
-      where: { OR: [{ blockerId: currentUserId }, { blockedId: currentUserId }] },
-      select: { blockerId: true, blockedId: true },
-    });
-    const blockedIds = blockedRows.map((r) => (r.blockerId === currentUserId ? r.blockedId : r.blockerId));
-
-    const users = await prisma.user.findMany({
-      where: {
-        id: { notIn: [currentUserId, ...blockedIds] },
-        status: 'active',
-        ...(rawQ
-          ? {
-              OR: [
-                ...(cleanHandle ? [{ username: { contains: cleanHandle } }] : []),
-                { fullName: { contains: rawQ } },
-              ],
-            }
-          : {}),
-      },
-      take: 25,
-      orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        username: true,
-        fullName: true,
-        isVerified: true,
-        profile: { select: { avatarUrl: true, bio: true } },
-      },
-    });
-
-    return res.json({
-      success: true,
-      users: users.map((u) => ({
-        id: u.id,
-        username: u.username,
-        fullName: u.fullName,
-        isVerified: u.isVerified,
-        avatarUrl: u.profile?.avatarUrl || null,
-        bio: u.profile?.bio || '',
-      })),
-    });
-  } catch {
-    return res.status(500).json({ success: false, message: 'Failed to search users' });
-  }
-});
-
-// Get user profile by username or id
-router.get('/:identifier', async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { identifier } = req.params;
-    const cleanHandle = normalizeUsername(identifier);
-    const currentUserId = req.userId;
-
-    const user = await prisma.user.findFirst({
-      where: {
-        OR: [{ id: identifier }, ...(cleanHandle ? [{ username: cleanHandle }] : [])],
-      },
-      include: {
-        profile: true,
-        voiceBio: true,
-        _count: {
-          select: {
-            followers: true,
-            following: true,
-            videos: true,
-          },
-        },
-      },
-    });
-
-    if (!user) {
-      return res.status(404).json({ success: false, message: 'User not found' });
-    }
-
-    let isFollowing = false;
-    if (currentUserId && currentUserId !== user.id) {
-      const follow = await prisma.follow.findUnique({
-        where: {
-          followerId_followingId: {
-            followerId: currentUserId,
-            followingId: user.id,
-          },
-        },
-      });
-      isFollowing = !!follow;
-    }
-
-    return res.json({
-      success: true,
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        username: user.username,
-        email: user.email,
-        profile: user.profile,
-        voiceBio: user.voiceBio,
-        stats: {
-          videos: user._count.videos,
-          audience: user._count.followers,
-          interests: user._count.following,
-        },
-        isFollowing,
-        isSelf: currentUserId === user.id,
-      },
-    });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, message: 'Internal server error' });
-  }
-});
-
-// Update profile details (including Unique User ID @username with uniqueness check & JWT refresh)
-router.put('/profile', authenticateToken, upload.single('avatar'), async (req: AuthenticatedRequest, res: Response) => {
+// Update authenticated user's public/private privacy setting
+router.patch('/me/privacy', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.userId!;
-    const { fullName, bio, themePreference, username } = req.body;
-    let avatarUrl = req.body.avatarUrl;
+    const accountType = req.body?.accountType === 'private' ? 'private' : 'public';
 
-    if (req.file) {
-      avatarUrl = await uploadFileToStorage(req.file, 'avatars');
-    }
-
-    const userUpdates: { fullName?: string; username?: string } = {};
-    if (fullName && String(fullName).trim().length >= 2) {
-      userUpdates.fullName = String(fullName).trim();
-    }
-
-    if (username !== undefined) {
-      const check = validateUsername(String(username));
-      if (!check.valid) {
-        return res.status(400).json({ success: false, message: check.reason });
-      }
-      const taken = await prisma.user.findFirst({
-        where: { username: check.username, id: { not: userId } },
-        select: { id: true },
-      });
-      if (taken) {
-        return res.status(409).json({ success: false, message: 'This User ID is already taken' });
-      }
-      userUpdates.username = check.username;
-    }
-
-    if (Object.keys(userUpdates).length > 0) {
-      await prisma.user.update({
-        where: { id: userId },
-        data: userUpdates,
-      });
-    }
-
-    const updatedProfile = await prisma.userProfile.upsert({
-      where: { userId },
-      update: {
-        bio: bio !== undefined ? bio : undefined,
-        avatarUrl: avatarUrl !== undefined ? avatarUrl : undefined,
-        themePreference: themePreference !== undefined ? themePreference : undefined,
-      },
-      create: {
-        userId,
-        bio: bio || '',
-        avatarUrl: avatarUrl || '',
-        themePreference: themePreference || 'dark',
-      },
-    });
-
-    const refreshedUser = await prisma.user.findUnique({
+    const updated = await prisma.user.update({
       where: { id: userId },
-      include: { profile: true, voiceBio: true },
+      data: { accountType },
+      select: {
+        id: true,
+        accountType: true,
+        followerCount: true,
+        followingCount: true,
+      },
     });
 
-    const newTokens = refreshedUser
-      ? generateTokens(refreshedUser.id, refreshedUser.username, refreshedUser.email)
-      : null;
-
+    // Note: switching public -> private preserves existing followers and enforces requests only for new ones.
     return res.json({
       success: true,
-      message: 'Profile updated successfully',
-      profile: updatedProfile,
-      ...(refreshedUser
-        ? {
-            user: {
-              id: refreshedUser.id,
-              fullName: refreshedUser.fullName,
-              username: refreshedUser.username,
-              email: refreshedUser.email,
-              profile: refreshedUser.profile,
-              voiceBio: refreshedUser.voiceBio,
-            },
-          }
-        : {}),
-      ...(newTokens ? { tokens: newTokens } : {}),
+      accountType: updated.accountType,
+      followerCount: updated.followerCount,
+      followingCount: updated.followingCount,
+      message:
+        updated.accountType === 'private'
+          ? 'Your account is now Private. New followers require approval.'
+          : 'Your account is now Public.',
     });
-  } catch (error: any) {
-    if (error?.code === 'P2002') {
-      return res.status(409).json({ success: false, message: 'This User ID is already taken' });
-    }
-    return res.status(500).json({ success: false, message: 'Internal server error' });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to update privacy setting' });
   }
 });
+
+// Search users globally by @username or fullName (with relationship status)
+router.get(
+  '/search',
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const currentUserId = req.userId!;
+      const rawQ = String(req.query.q || '').trim();
+      const cleanHandle = normalizeUsername(rawQ);
+      const limit = Math.min(30, Math.max(1, parseInt((req.query.limit as string) || '25', 10)));
+
+      const blockedIds = Array.from(await getBlockedUserIds(currentUserId));
+
+      const users = await prisma.user.findMany({
+        where: {
+          id: { notIn: [currentUserId, ...blockedIds] },
+          status: 'active',
+          ...(rawQ
+            ? {
+                OR: [
+                  ...(cleanHandle ? [{ username: { contains: cleanHandle } }] : []),
+                  { fullName: { contains: rawQ } },
+                ],
+              }
+            : {}),
+        },
+        take: limit,
+        orderBy: { followerCount: 'desc' },
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          isVerified: true,
+          accountType: true,
+          followerCount: true,
+          followingCount: true,
+          profile: { select: { avatarUrl: true, bio: true } },
+        },
+      });
+
+      const relMap = await getBatchRelationshipMap(
+        currentUserId,
+        users.map((u) => u.id)
+      );
+
+      return res.json({
+        success: true,
+        users: users.map((u) => {
+          const rel = relMap.get(u.id);
+          return {
+            id: u.id,
+            username: u.username,
+            fullName: u.fullName,
+            isVerified: u.isVerified,
+            accountType: u.accountType,
+            followerCount: u.followerCount,
+            followingCount: u.followingCount,
+            avatarUrl: u.profile?.avatarUrl || null,
+            bio: u.profile?.bio || '',
+            relationshipStatus: rel?.status || 'NOT_FOLLOWING',
+            requestId: rel?.requestId || null,
+            isFollowing: Boolean(rel?.isFollowing),
+          };
+        }),
+      });
+    } catch {
+      return res.status(500).json({ success: false, message: 'Failed to search users' });
+    }
+  }
+);
+
+// Update profile details (including Unique User ID @username & Location coordinates/address)
+router.put(
+  '/profile',
+  authenticateToken,
+  upload.single('avatar'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const userId = req.userId!;
+      const { fullName, bio, themePreference, username, accountType, location } = req.body;
+      let avatarUrl = req.body.avatarUrl;
+
+      if (req.file) {
+        avatarUrl = await uploadFileToStorage(req.file, 'avatars');
+      }
+
+      const userUpdates: { fullName?: string; username?: string; accountType?: string } = {};
+      if (fullName && String(fullName).trim().length >= 2) {
+        userUpdates.fullName = String(fullName).trim();
+      }
+      if (accountType === 'public' || accountType === 'private') {
+        userUpdates.accountType = accountType;
+      }
+
+      if (username !== undefined) {
+        const check = validateUsername(String(username));
+        if (!check.valid) {
+          return res.status(400).json({ success: false, message: check.reason });
+        }
+        const taken = await prisma.user.findFirst({
+          where: { username: check.username, id: { not: userId } },
+          select: { id: true },
+        });
+        if (taken) {
+          return res.status(409).json({ success: false, message: 'This User ID is already taken' });
+        }
+        userUpdates.username = check.username;
+      }
+
+      if (Object.keys(userUpdates).length > 0) {
+        await prisma.user.update({
+          where: { id: userId },
+          data: userUpdates,
+        });
+      }
+
+      const updatedProfile = await prisma.userProfile.upsert({
+        where: { userId },
+        update: {
+          bio: bio !== undefined ? bio : undefined,
+          avatarUrl: avatarUrl !== undefined ? avatarUrl : undefined,
+          themePreference: themePreference !== undefined ? themePreference : undefined,
+        },
+        create: {
+          userId,
+          bio: bio || '',
+          avatarUrl: avatarUrl || '',
+          themePreference: themePreference || 'dark',
+        },
+      });
+
+      if (location && typeof location === 'object') {
+        const lat = Number(location.latitude);
+        const lng = Number(location.longitude);
+        if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+          await prisma.userLocation.upsert({
+            where: { userId },
+            update: {
+              latitude: lat,
+              longitude: lng,
+              address: location.address ? String(location.address).trim().slice(0, 250) : null,
+              city: location.city ? String(location.city).trim().slice(0, 120) : null,
+              state: location.state ? String(location.state).trim().slice(0, 120) : null,
+              country: location.country ? String(location.country).trim().slice(0, 120) : null,
+            },
+            create: {
+              userId,
+              latitude: lat,
+              longitude: lng,
+              address: location.address ? String(location.address).trim().slice(0, 250) : null,
+              city: location.city ? String(location.city).trim().slice(0, 120) : null,
+              state: location.state ? String(location.state).trim().slice(0, 120) : null,
+              country: location.country ? String(location.country).trim().slice(0, 120) : null,
+            },
+          });
+        }
+      }
+
+      const refreshedUser = await prisma.user.findUnique({
+        where: { id: userId },
+        include: { profile: true, voiceBio: true, userLocation: true },
+      });
+
+      const newTokens = refreshedUser
+        ? generateTokens(refreshedUser.id, refreshedUser.username, refreshedUser.email)
+        : null;
+
+      return res.json({
+        success: true,
+        message: 'Profile updated successfully',
+        profile: updatedProfile,
+        ...(refreshedUser
+          ? {
+              user: {
+                id: refreshedUser.id,
+                fullName: refreshedUser.fullName,
+                username: refreshedUser.username,
+                email: refreshedUser.email,
+                accountType: refreshedUser.accountType,
+                followerCount: refreshedUser.followerCount,
+                followingCount: refreshedUser.followingCount,
+                profile: refreshedUser.profile,
+                voiceBio: refreshedUser.voiceBio,
+                userLocation: refreshedUser.userLocation,
+              },
+            }
+          : {}),
+        ...(newTokens ? { tokens: newTokens } : {}),
+      });
+    } catch (error: any) {
+      if (error?.code === 'P2002') {
+        return res.status(409).json({ success: false, message: 'This User ID is already taken' });
+      }
+      return res.status(500).json({ success: false, message: 'Internal server error' });
+    }
+  }
+);
 
 // Update "Your Note" & Live Location Visibility
 router.put('/note', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
@@ -237,176 +278,513 @@ router.put('/note', authenticateToken, async (req: AuthenticatedRequest, res: Re
       statusNote: updatedProfile.statusNote,
       locationVisibility: updatedProfile.locationVisibility,
     });
-  } catch (error: any) {
+  } catch {
     return res.status(500).json({ success: false, message: 'Failed to update note' });
   }
 });
 
 // Upload or replace Voice Bio (Strict max 30s)
-router.post('/voice-bio', authenticateToken, upload.single('audio'), async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.userId!;
-    const duration = parseFloat(req.body.duration || '0');
+router.post(
+  '/voice-bio',
+  authenticateToken,
+  upload.single('audio'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const userId = req.userId!;
+      const duration = parseFloat(req.body.duration || '0');
 
-    if (duration > 30.5) {
-      return res.status(400).json({ success: false, message: 'Voice Bio duration cannot exceed 30 seconds' });
+      if (duration > 30.5) {
+        return res.status(400).json({ success: false, message: 'Voice Bio duration cannot exceed 30 seconds' });
+      }
+
+      let audioUrl = req.body.audioUrl;
+      if (req.file) {
+        audioUrl = await uploadFileToStorage(req.file, 'voice');
+      }
+
+      if (!audioUrl) {
+        return res.status(400).json({ success: false, message: 'Audio file or audio URL is required' });
+      }
+
+      const voiceBio = await prisma.voiceBio.upsert({
+        where: { userId },
+        update: {
+          audioUrl,
+          duration: duration || 7.0,
+          waveform: req.body.waveform || JSON.stringify([0.2, 0.5, 0.8, 0.6, 0.9, 0.4, 0.7, 0.3]),
+        },
+        create: {
+          userId,
+          audioUrl,
+          duration: duration || 7.0,
+          waveform: req.body.waveform || JSON.stringify([0.2, 0.5, 0.8, 0.6, 0.9, 0.4, 0.7, 0.3]),
+        },
+      });
+
+      return res.json({
+        success: true,
+        message: 'Voice Bio saved successfully',
+        voiceBio,
+      });
+    } catch {
+      return res.status(500).json({ success: false, message: 'Failed to upload voice bio' });
     }
-
-    let audioUrl = req.body.audioUrl;
-    if (req.file) {
-      audioUrl = await uploadFileToStorage(req.file, 'voice');
-    }
-
-    if (!audioUrl) {
-      return res.status(400).json({ success: false, message: 'Audio file or audio URL is required' });
-    }
-
-    const voiceBio = await prisma.voiceBio.upsert({
-      where: { userId },
-      update: {
-        audioUrl,
-        duration: duration || 7.0,
-        waveform: req.body.waveform || JSON.stringify([0.2, 0.5, 0.8, 0.6, 0.9, 0.4, 0.7, 0.3]),
-      },
-      create: {
-        userId,
-        audioUrl,
-        duration: duration || 7.0,
-        waveform: req.body.waveform || JSON.stringify([0.2, 0.5, 0.8, 0.6, 0.9, 0.4, 0.7, 0.3]),
-      },
-    });
-
-    return res.json({
-      success: true,
-      message: 'Voice Bio saved successfully',
-      voiceBio,
-    });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, message: 'Failed to upload voice bio' });
   }
-});
+);
 
-// Delete Voice Bio
 router.delete('/voice-bio', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.userId!;
-    await prisma.voiceBio.deleteMany({
-      where: { userId },
-    });
+    await prisma.voiceBio.deleteMany({ where: { userId: req.userId! } });
     return res.json({ success: true, message: 'Voice Bio deleted' });
-  } catch (error: any) {
+  } catch {
     return res.status(500).json({ success: false, message: 'Internal server error' });
   }
 });
 
-// Follow / Unfollow User
-router.post('/:id/follow', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const followerId = req.userId!;
-    const followingId = req.params.id;
+// Get user profile by username or id (with server relationship state & privacy awareness)
+router.get(
+  '/:identifier',
+  optionalAuthenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { identifier } = req.params;
+      const cleanHandle = normalizeUsername(identifier);
+      const currentUserId = req.userId;
 
-    if (followerId === followingId) {
-      return res.status(400).json({ success: false, message: 'You cannot follow yourself' });
-    }
-
-    const existingFollow = await prisma.follow.findUnique({
-      where: {
-        followerId_followingId: { followerId, followingId },
-      },
-    });
-
-    if (existingFollow) {
-      await prisma.follow.delete({
-        where: { id: existingFollow.id },
-      });
-      return res.json({ success: true, isFollowing: false, message: 'Unfollowed successfully' });
-    } else {
-      await prisma.follow.create({
-        data: { followerId, followingId },
-      });
-      return res.json({ success: true, isFollowing: true, message: 'Followed successfully' });
-    }
-  } catch (error: any) {
-    return res.status(500).json({ success: false, message: 'Internal server error' });
-  }
-});
-
-// Get user videos / moments (strictly isolated to the target user by id or @username)
-router.get('/:id/videos', async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const cleanHandle = normalizeUsername(id);
-    const targetUser = await prisma.user.findFirst({
-      where: { OR: [{ id }, ...(cleanHandle ? [{ username: cleanHandle }] : [])] },
-      select: { id: true },
-    });
-    if (!targetUser) {
-      return res.json({ success: true, videos: [] });
-    }
-
-    const videos = await prisma.video.findMany({
-      where: { userId: targetUser.id, status: 'published' },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        user: {
-          select: {
-            id: true,
-            username: true,
-            fullName: true,
-            profile: true,
+      const user = await prisma.user.findFirst({
+        where: {
+          OR: [{ id: identifier }, ...(cleanHandle ? [{ username: cleanHandle }] : [])],
+        },
+        include: {
+          profile: true,
+          voiceBio: true,
+          userLocation: true,
+          _count: {
+            select: {
+              followers: true,
+              following: true,
+              videos: true,
+            },
           },
         },
-        _count: {
-          select: { likes: true, comments: true },
-        },
-      },
-    });
+      });
 
-    return res.json({ success: true, videos });
+      if (!user) {
+        return res.status(404).json({ success: false, message: 'User not found' });
+      }
+
+      const rel = await getRelationshipStatus(currentUserId, user.id);
+      if (rel.status === 'BLOCKED') {
+        return res.status(403).json({ success: false, message: 'Profile unavailable' });
+      }
+
+      const isSelf = currentUserId === user.id;
+      const canViewPrivateContent =
+        user.accountType !== 'private' || isSelf || rel.isFollowing;
+
+      return res.json({
+        success: true,
+        user: {
+          id: user.id,
+          fullName: user.fullName,
+          username: user.username,
+          ...(isSelf ? { email: user.email } : {}),
+          accountType: user.accountType,
+          isVerified: user.isVerified,
+          profile: user.profile,
+          voiceBio: user.voiceBio,
+          userLocation: isSelf
+            ? user.userLocation
+            : user.userLocation && user.profile?.locationVisibility
+              ? { city: user.userLocation.city, country: user.userLocation.country }
+              : null,
+          stats: {
+            videos: user._count.videos,
+            audience: user.followerCount ?? user._count.followers,
+            interests: user.followingCount ?? user._count.following,
+          },
+          isFollowing: rel.isFollowing,
+          relationshipStatus: rel.status,
+          requestId: rel.requestId,
+          canMessage: rel.canMessage,
+          canViewPrivateContent,
+          isSelf,
+        },
+      });
+    } catch {
+      return res.status(500).json({ success: false, message: 'Internal server error' });
+    }
+  }
+);
+
+// Follow user (public -> immediate; private -> pending follow request)
+router.post('/:id/follow', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const actorId = req.userId!;
+    if (!followLimiter(`follow:${actorId}`)) {
+      return res.status(429).json({ success: false, message: 'Too many follow requests. Slow down.' });
+    }
+    const result = await followOrRequestUser(actorId, req.params.id, req.app.locals.io);
+    return res.json({ success: true, ...result });
   } catch (error: any) {
-    return res.status(500).json({ success: false, message: 'Internal server error' });
+    return res
+      .status(error?.statusCode || 500)
+      .json({ success: false, message: error?.message || 'Failed to follow user' });
   }
 });
 
-// Get videos liked by target user (strictly isolated to that account)
-router.get('/:id/liked', async (req: Request, res: Response) => {
+// Unfollow user or cancel pending follow request
+router.delete('/:id/follow', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { id } = req.params;
-    const cleanHandle = normalizeUsername(id);
-    const targetUser = await prisma.user.findFirst({
-      where: { OR: [{ id }, ...(cleanHandle ? [{ username: cleanHandle }] : [])] },
-      select: { id: true },
-    });
-    if (!targetUser) {
-      return res.json({ success: true, videos: [] });
+    const actorId = req.userId!;
+    if (!followLimiter(`unfollow:${actorId}`)) {
+      return res.status(429).json({ success: false, message: 'Too many requests. Slow down.' });
     }
+    const result = await unfollowOrCancelRequest(actorId, req.params.id, req.app.locals.io);
+    return res.json({ success: true, ...result });
+  } catch (error: any) {
+    return res
+      .status(error?.statusCode || 500)
+      .json({ success: false, message: error?.message || 'Failed to unfollow user' });
+  }
+});
 
-    const likes = await prisma.videoLike.findMany({
-      where: { userId: targetUser.id },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        video: {
+// Current relationship status between viewer and target user
+router.get('/:id/follow-status', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const target = await resolveUserByIdentifier(req.params.id);
+    if (!target) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    const rel = await getRelationshipStatus(req.userId!, target.id);
+    return res.json({
+      success: true,
+      targetUserId: target.id,
+      accountType: target.accountType,
+      followerCount: target.followerCount,
+      followingCount: target.followingCount,
+      relationshipStatus: rel.status,
+      requestId: rel.requestId,
+      isFollowing: rel.isFollowing,
+      isFollower: rel.isFollower,
+      canMessage: rel.canMessage,
+    });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to inspect follow status' });
+  }
+});
+
+// Paginated & searchable Followers (Audience) list
+router.get(
+  '/:id/followers',
+  optionalAuthenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const target = await resolveUserByIdentifier(req.params.id);
+      if (!target) {
+        return res.status(404).json({ success: false, message: 'User not found' });
+      }
+      const viewerId = req.userId || null;
+      const canAccess = await canViewerAccessPrivateAccount(viewerId, target.id, target.accountType);
+      if (!canAccess) {
+        return res.json({
+          success: true,
+          isPrivateLocked: true,
+          followers: [],
+          total: target.followerCount,
+          hasMore: false,
+        });
+      }
+
+      const q = String(req.query.q || '').trim().toLowerCase().replace(/^@+/, '');
+      const page = Math.max(1, parseInt((req.query.page as string) || '1', 10));
+      const limit = Math.min(30, Math.max(1, parseInt((req.query.limit as string) || '20', 10)));
+      const skip = (page - 1) * limit;
+
+      const blockedSet = await getBlockedUserIds(viewerId);
+      const whereClause: any = {
+        followingId: target.id,
+        ...(blockedSet.size > 0 ? { followerId: { notIn: Array.from(blockedSet) } } : {}),
+        ...(q
+          ? {
+              follower: {
+                OR: [{ username: { contains: q } }, { fullName: { contains: q } }],
+              },
+            }
+          : {}),
+      };
+
+      const [rows, total] = await Promise.all([
+        prisma.follow.findMany({
+          where: whereClause,
+          orderBy: { createdAt: 'desc' },
+          take: limit,
+          skip,
           include: {
-            user: {
+            follower: {
               select: {
                 id: true,
                 username: true,
                 fullName: true,
-                profile: true,
+                isVerified: true,
+                accountType: true,
+                followerCount: true,
+                followingCount: true,
+                profile: { select: { avatarUrl: true, bio: true } },
+                chatSettings: { select: { allowMessageRequests: true } },
+              },
+            },
+          },
+        }),
+        prisma.follow.count({ where: whereClause }),
+      ]);
+
+      const relMap = await getBatchRelationshipMap(
+        viewerId,
+        rows.map((r) => r.follower.id)
+      );
+
+      return res.json({
+        success: true,
+        isPrivateLocked: false,
+        page,
+        limit,
+        total,
+        hasMore: skip + rows.length < total,
+        followers: rows.map((r) => {
+          const u = r.follower;
+          const rel = relMap.get(u.id);
+          const allowMsg =
+            rel?.status !== 'BLOCKED' &&
+            Boolean(viewerId && viewerId !== u.id) &&
+            (Boolean(rel?.isFollowing || rel?.isFollower) ||
+              u.chatSettings?.allowMessageRequests !== false);
+          return {
+            id: u.id,
+            username: u.username,
+            fullName: u.fullName,
+            isVerified: u.isVerified,
+            accountType: u.accountType,
+            avatarUrl: u.profile?.avatarUrl || null,
+            bio: u.profile?.bio || '',
+            relationshipStatus: rel?.status || 'NOT_FOLLOWING',
+            requestId: rel?.requestId || null,
+            isFollowing: Boolean(rel?.isFollowing),
+            canMessage: allowMsg,
+          };
+        }),
+      });
+    } catch {
+      return res.status(500).json({ success: false, message: 'Failed to fetch followers' });
+    }
+  }
+);
+
+// Paginated & searchable Following (Interests) list
+router.get(
+  '/:id/following',
+  optionalAuthenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const target = await resolveUserByIdentifier(req.params.id);
+      if (!target) {
+        return res.status(404).json({ success: false, message: 'User not found' });
+      }
+      const viewerId = req.userId || null;
+      const canAccess = await canViewerAccessPrivateAccount(viewerId, target.id, target.accountType);
+      if (!canAccess) {
+        return res.json({
+          success: true,
+          isPrivateLocked: true,
+          following: [],
+          total: target.followingCount,
+          hasMore: false,
+        });
+      }
+
+      const q = String(req.query.q || '').trim().toLowerCase().replace(/^@+/, '');
+      const page = Math.max(1, parseInt((req.query.page as string) || '1', 10));
+      const limit = Math.min(30, Math.max(1, parseInt((req.query.limit as string) || '20', 10)));
+      const skip = (page - 1) * limit;
+
+      const blockedSet = await getBlockedUserIds(viewerId);
+      const whereClause: any = {
+        followerId: target.id,
+        ...(blockedSet.size > 0 ? { followingId: { notIn: Array.from(blockedSet) } } : {}),
+        ...(q
+          ? {
+              following: {
+                OR: [{ username: { contains: q } }, { fullName: { contains: q } }],
+              },
+            }
+          : {}),
+      };
+
+      const [rows, total] = await Promise.all([
+        prisma.follow.findMany({
+          where: whereClause,
+          orderBy: { createdAt: 'desc' },
+          take: limit,
+          skip,
+          include: {
+            following: {
+              select: {
+                id: true,
+                username: true,
+                fullName: true,
+                isVerified: true,
+                accountType: true,
+                followerCount: true,
+                followingCount: true,
+                profile: { select: { avatarUrl: true, bio: true } },
+                chatSettings: { select: { allowMessageRequests: true } },
+              },
+            },
+          },
+        }),
+        prisma.follow.count({ where: whereClause }),
+      ]);
+
+      const relMap = await getBatchRelationshipMap(
+        viewerId,
+        rows.map((r) => r.following.id)
+      );
+
+      return res.json({
+        success: true,
+        isPrivateLocked: false,
+        page,
+        limit,
+        total,
+        hasMore: skip + rows.length < total,
+        following: rows.map((r) => {
+          const u = r.following;
+          const rel = relMap.get(u.id);
+          return {
+            id: u.id,
+            username: u.username,
+            fullName: u.fullName,
+            isVerified: u.isVerified,
+            accountType: u.accountType,
+            avatarUrl: u.profile?.avatarUrl || null,
+            bio: u.profile?.bio || '',
+            relationshipStatus: rel?.status || 'NOT_FOLLOWING',
+            requestId: rel?.requestId || null,
+            isFollowing: Boolean(rel?.isFollowing),
+          };
+        }),
+      });
+    } catch {
+      return res.status(500).json({ success: false, message: 'Failed to fetch following list' });
+    }
+  }
+);
+
+// Get user videos / moments (enforces private account access gate + per-account isolation)
+router.get(
+  '/:id/videos',
+  optionalAuthenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const targetUser = await resolveUserByIdentifier(req.params.id);
+      if (!targetUser) {
+        return res.json({ success: true, videos: [] });
+      }
+
+      const viewerId = req.userId || null;
+      const canView = await canViewerAccessPrivateAccount(
+        viewerId,
+        targetUser.id,
+        targetUser.accountType
+      );
+      if (!canView) {
+        return res.json({ success: true, isPrivateLocked: true, videos: [] });
+      }
+
+      const videos = await prisma.video.findMany({
+        where: { userId: targetUser.id, status: 'published' },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          user: {
+            select: {
+              id: true,
+              username: true,
+              fullName: true,
+              profile: { select: { avatarUrl: true } },
+            },
+          },
+          _count: {
+            select: { likes: true, comments: true },
+          },
+        },
+      });
+
+      return res.json({ success: true, isPrivateLocked: false, videos });
+    } catch {
+      return res.status(500).json({ success: false, message: 'Internal server error' });
+    }
+  }
+);
+
+// Get videos liked by target user (enforces private account gate)
+router.get(
+  '/:id/liked',
+  optionalAuthenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const targetUser = await resolveUserByIdentifier(req.params.id);
+      if (!targetUser) {
+        return res.json({ success: true, videos: [] });
+      }
+
+      const viewerId = req.userId || null;
+      const canView = await canViewerAccessPrivateAccount(
+        viewerId,
+        targetUser.id,
+        targetUser.accountType
+      );
+      if (!canView) {
+        return res.json({ success: true, isPrivateLocked: true, videos: [] });
+      }
+
+      const likes = await prisma.videoLike.findMany({
+        where: { userId: targetUser.id },
+        orderBy: { createdAt: 'desc' },
+        take: 40,
+        include: {
+          video: {
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  username: true,
+                  fullName: true,
+                  accountType: true,
+                  profile: { select: { avatarUrl: true } },
+                },
               },
             },
           },
         },
-      },
-    });
+      });
 
-    return res.json({
-      success: true,
-      videos: likes.map((l) => l.video).filter((v) => v && v.status === 'published'),
-    });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, message: 'Internal server error' });
+      const visible: any[] = [];
+      for (const l of likes) {
+        if (!l.video || l.video.status !== 'published') continue;
+        if (
+          l.video.user?.accountType === 'private' &&
+          !(await canViewerAccessPrivateAccount(viewerId, l.video.userId, 'private'))
+        ) {
+          continue;
+        }
+        visible.push(l.video);
+      }
+
+      return res.json({ success: true, videos: visible });
+    } catch {
+      return res.status(500).json({ success: false, message: 'Internal server error' });
+    }
   }
-});
+);
 
 export default router;

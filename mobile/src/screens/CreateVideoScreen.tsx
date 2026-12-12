@@ -48,17 +48,18 @@ interface CreateVideoScreenProps {
   onPublishSuccess: () => void;
 }
 
-type CameraMode = '10m' | '60s' | '15s' | 'PHOTO' | 'TEXT';
+type CameraMode = '10m' | '60s' | '15s' | 'PHOTO';
 type BottomTab = 'LIVE' | 'CAMERA' | 'CREATE';
 
-const CAMERA_MODES: CameraMode[] = ['10m', '60s', '15s', 'PHOTO', 'TEXT'];
+const CAMERA_MODES: CameraMode[] = ['10m', '60s', '15s', 'PHOTO'];
+const REEL_CATEGORIES = ['General', 'Travel', 'Tech', 'Food', 'Music', 'Fitness', 'Fashion', 'Comedy'];
 
 const FILTER_PRESETS = [
-  { id: 'normal', name: 'Normal', color: 'transparent', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150' },
-  { id: 'glow', name: 'Beside Glow', color: 'rgba(224, 40, 125, 0.18)', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150' },
-  { id: 'neon', name: 'Cyber Neon', color: 'rgba(139, 92, 246, 0.22)', avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150' },
-  { id: 'sunset', name: 'Golden Hour', color: 'rgba(245, 158, 11, 0.18)', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150' },
-  { id: 'vintage', name: 'Film 90s', color: 'rgba(16, 185, 129, 0.15)', avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150' },
+  { id: 'normal', name: 'Normal', color: 'transparent', swatch: '#334155' },
+  { id: 'glow', name: 'Beside Glow', color: 'rgba(224, 40, 125, 0.18)', swatch: '#E0287D' },
+  { id: 'neon', name: 'Cyber Neon', color: 'rgba(139, 92, 246, 0.22)', swatch: '#8B5CF6' },
+  { id: 'sunset', name: 'Golden Hour', color: 'rgba(245, 158, 11, 0.18)', swatch: '#F59E0B' },
+  { id: 'vintage', name: 'Film 90s', color: 'rgba(16, 185, 129, 0.15)', swatch: '#10B981' },
 ];
 
 const SOUND_TRACKS = [
@@ -75,8 +76,9 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const { colors } = useTheme();
   const { user } = useAuth();
 
-  // Mode Selection: '10m' | '60s' | '15s' | 'PHOTO' | 'TEXT'
-  const [activeMode, setActiveMode] = useState<CameraMode>('PHOTO');
+  // Mode Selection: '10m' | '60s' | '15s' | 'PHOTO'
+  const [activeMode, setActiveMode] = useState<CameraMode>('15s');
+  const [selectedCategory, setSelectedCategory] = useState<string>('General');
   // Bottom-most bar tabs: 'LIVE' | 'CAMERA' | 'CREATE'
   const [activeBottomTab, setActiveBottomTab] = useState<BottomTab>('CAMERA');
 
@@ -118,32 +120,68 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const focusScaleAnim = useRef(new Animated.Value(1)).current;
   const recordTimerRef = useRef<any>(null);
 
-  // Web camera reference
+  // Web camera & MediaRecorder references
   const webcamVideoRef = useRef<any>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mediaRecorderRef = useRef<any>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const [cameraNotice, setCameraNotice] = useState<string | null>(null);
 
-  // Attempt live webcam stream on Web browsers if supported
+  // Attempt live webcam + audio stream on Web browsers
   useEffect(() => {
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices
-        .getUserMedia({
-          video: { facingMode: isFrontCamera ? 'user' : 'environment' },
-          audio: false,
-        })
-        .then((stream) => {
-          if (webcamVideoRef.current) {
-            webcamVideoRef.current.srcObject = stream;
-            webcamVideoRef.current.play().catch(() => {});
-            setHasLiveWebcam(true);
-          }
-        })
-        .catch(() => {
-          setHasLiveWebcam(false);
-          // Camera permission denied or not available; fallback to high-def simulated viewfinder
-        });
-    }
+    let active = true;
+    const startCamera = async () => {
+      if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        return;
+      }
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+      }
+      try {
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: isFrontCamera ? 'user' : 'environment' },
+            audio: true,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: isFrontCamera ? 'user' : 'environment' },
+            audio: false,
+          });
+        }
+        if (!active) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        mediaStreamRef.current = stream;
+        if (webcamVideoRef.current) {
+          webcamVideoRef.current.srcObject = stream;
+          webcamVideoRef.current.play().catch(() => {});
+        }
+        setHasLiveWebcam(true);
+        setCameraNotice(null);
+      } catch {
+        setHasLiveWebcam(false);
+        setCameraNotice('Camera permission unavailable. Tap Upload below to post a real video or image.');
+      }
+    };
+
+    void startCamera();
 
     return () => {
+      active = false;
       if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {}
+      }
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+      }
     };
   }, [isFrontCamera]);
 
@@ -219,69 +257,171 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     executeCaptureAction();
   };
 
-  const executeCaptureAction = () => {
-    if (activeMode === 'PHOTO') {
-      // Photo Snap with Camera Flash animation
-      Animated.sequence([
-        Animated.timing(flashAnim, { toValue: 1, duration: 70, useNativeDriver: true }),
-        Animated.timing(flashAnim, { toValue: 0, duration: 140, useNativeDriver: true }),
-      ]).start();
-
-      setTimeout(() => {
-        setCapturedMedia({
-          type: 'photo',
-          uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=900',
-        });
-      }, 150);
-    } else if (activeMode === 'TEXT') {
-      setCapturedMedia({
-        type: 'photo',
-        uri: 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=900',
-      });
-    } else {
-      // Video Recording (15s, 60s, 10m)
-      if (isRecording) {
-        // Stop recording
-        if (recordTimerRef.current) clearInterval(recordTimerRef.current);
-        setIsRecording(false);
-        setCapturedMedia({
-          type: 'video',
-          uri: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-        });
-      } else {
-        // Start recording
-        setIsRecording(true);
-        setRecordedSeconds(0);
-        progressAnim.setValue(0);
-
-        const maxSecs = activeMode === '15s' ? 15 : activeMode === '60s' ? 60 : 600;
-
-        Animated.timing(progressAnim, {
-          toValue: 1,
-          duration: maxSecs * 1000,
-          useNativeDriver: false,
-        }).start();
-
-        recordTimerRef.current = setInterval(() => {
-          setRecordedSeconds((prev) => {
-            if (prev >= maxSecs) {
-              if (recordTimerRef.current) clearInterval(recordTimerRef.current);
-              setIsRecording(false);
-              setCapturedMedia({
-                type: 'video',
-                uri: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-              });
-              return maxSecs;
-            }
-            return prev + 1;
-          });
-        }, 1000);
-      }
+  const stopWebRecording = () => {
+    if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+    setIsRecording(false);
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      try {
+        rec.stop();
+      } catch {}
     }
   };
 
-  // Upload from Gallery (Real Image/Video Picker)
+  const executeCaptureAction = async () => {
+    if (activeMode === 'PHOTO') {
+      // Real-time Camera Photo Snapshot
+      if (Platform.OS === 'web') {
+        const videoEl = webcamVideoRef.current as HTMLVideoElement | null;
+        if (!hasLiveWebcam || !videoEl || videoEl.videoWidth === 0) {
+          setShowTimerNotice('No live camera — tap Upload below to pick a photo');
+          setTimeout(() => setShowTimerNotice(null), 2600);
+          return;
+        }
+        Animated.sequence([
+          Animated.timing(flashAnim, { toValue: 1, duration: 70, useNativeDriver: true }),
+          Animated.timing(flashAnim, { toValue: 0, duration: 140, useNativeDriver: true }),
+        ]).start();
+
+        const canvas = document.createElement('canvas');
+        canvas.width = videoEl.videoWidth;
+        canvas.height = videoEl.videoHeight;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          if (isFrontCamera) {
+            ctx.translate(canvas.width, 0);
+            ctx.scale(-1, 1);
+          }
+          ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+          setUploadError(null);
+          setCapturedMedia({ type: 'photo', uri: dataUrl, mimeType: 'image/jpeg' });
+        }
+        return;
+      }
+
+      try {
+        const camRes = await ImagePicker.launchCameraAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          quality: 0.9,
+        });
+        if (!camRes.canceled && camRes.assets?.[0]) {
+          const asset = camRes.assets[0];
+          setCapturedMedia({
+            type: 'photo',
+            uri: asset.uri,
+            mimeType: (asset as any).mimeType || 'image/jpeg',
+          });
+        }
+      } catch {
+        setShowTimerNotice('Use Upload below to pick a photo');
+        setTimeout(() => setShowTimerNotice(null), 2400);
+      }
+      return;
+    }
+
+    // Real-time Video Recording (15s, 60s, 10m)
+    if (isRecording) {
+      stopWebRecording();
+      return;
+    }
+
+    if (Platform.OS === 'web') {
+      const stream = mediaStreamRef.current;
+      const RecorderCtor = (window as any).MediaRecorder;
+      if (!hasLiveWebcam || !stream || !RecorderCtor) {
+        setShowTimerNotice('No live camera — tap Upload below to pick a video');
+        setTimeout(() => setShowTimerNotice(null), 2600);
+        return;
+      }
+
+      const preferredTypes = ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+      const supportedMime =
+        preferredTypes.find((t) => RecorderCtor.isTypeSupported?.(t)) || 'video/webm';
+
+      recordedChunksRef.current = [];
+      const recorder = new RecorderCtor(stream, { mimeType: supportedMime });
+      recorder.ondataavailable = (ev: any) => {
+        if (ev?.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        const cleanMime = supportedMime.split(';')[0];
+        const blob = new Blob(recordedChunksRef.current, { type: cleanMime });
+        if (blob.size > 0) {
+          const url = URL.createObjectURL(blob);
+          setUploadError(null);
+          setCapturedMedia({ type: 'video', uri: url, mimeType: cleanMime });
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start(250);
+      setIsRecording(true);
+      setRecordedSeconds(0);
+      progressAnim.setValue(0);
+
+      const maxSecs = activeMode === '15s' ? 15 : activeMode === '60s' ? 60 : 600;
+      Animated.timing(progressAnim, {
+        toValue: 1,
+        duration: maxSecs * 1000,
+        useNativeDriver: false,
+      }).start();
+
+      recordTimerRef.current = setInterval(() => {
+        setRecordedSeconds((prev) => {
+          if (prev + 1 >= maxSecs) {
+            stopWebRecording();
+            return maxSecs;
+          }
+          return prev + 1;
+        });
+      }, 1000);
+      return;
+    }
+
+    // Native mobile real camera video recording
+    try {
+      const camRes = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+        videoMaxDuration: activeMode === '15s' ? 15 : activeMode === '60s' ? 60 : 600,
+        quality: 0.9,
+      });
+      if (!camRes.canceled && camRes.assets?.[0]) {
+        const asset = camRes.assets[0];
+        setCapturedMedia({
+          type: 'video',
+          uri: asset.uri,
+          mimeType: (asset as any).mimeType || 'video/mp4',
+        });
+      }
+    } catch {
+      setShowTimerNotice('Use Upload below to pick a video');
+      setTimeout(() => setShowTimerNotice(null), 2400);
+    }
+  };
+
+  // Upload real Video or real Image from Device / Gallery (no dummy media)
   const handleUploadFromGallery = async () => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'video/*,image/*';
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        const objectUrl = URL.createObjectURL(file);
+        const isVideo = file.type.startsWith('video/');
+        setUploadError(null);
+        setCapturedMedia({
+          type: isVideo ? 'video' : 'photo',
+          uri: objectUrl,
+          mimeType: file.type || (isVideo ? 'video/mp4' : 'image/jpeg'),
+        });
+      };
+      input.click();
+      return;
+    }
+
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.All,
@@ -298,10 +438,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         });
       }
     } catch {
-      setCapturedMedia({
-        type: 'photo',
-        uri: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=900',
-      });
+      setUploadError('Unable to open device media picker.');
     }
   };
 
@@ -326,7 +463,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     try {
       const formData = new FormData();
       formData.append('caption', caption || 'Shared on Besides');
-      formData.append('category', 'General');
+      formData.append('category', selectedCategory || 'General');
       formData.append('mediaType', capturedMedia.type === 'photo' ? 'image' : 'video');
       if (recordedSeconds > 0) {
         formData.append('duration', String(recordedSeconds));
@@ -444,6 +581,32 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             </View>
           ) : null}
 
+          {/* Category Chips */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ marginBottom: 10 }}
+            contentContainerStyle={{ gap: 6 }}
+          >
+            {REEL_CATEGORIES.map((cat) => {
+              const active = selectedCategory === cat;
+              return (
+                <TouchableOpacity
+                  key={cat}
+                  onPress={() => setSelectedCategory(cat)}
+                  style={{
+                    paddingHorizontal: 11,
+                    paddingVertical: 5,
+                    borderRadius: 14,
+                    backgroundColor: active ? colors.primary : 'rgba(255,255,255,0.12)',
+                  }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>{cat}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
           {/* Caption Input */}
           <View style={styles.captionInputWrapper}>
             <TextInput
@@ -526,17 +689,33 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           />
         ) : null}
 
-        {/* High-def Studio / Viewfinder Fallback Backdrop (shown only when live webcam is unavailable) */}
+        {/* Camera Unavailable Placeholder (no dummy stock portrait) */}
         {(!hasLiveWebcam || Platform.OS !== 'web') && (
-          <Image
-            source={{
-              uri: isFrontCamera
-                ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=900'
-                : 'https://images.unsplash.com/photo-1514565131-fce0801e5785?w=900',
-            }}
-            style={StyleSheet.absoluteFillObject}
-            resizeMode="cover"
-          />
+          <View
+            style={[
+              StyleSheet.absoluteFillObject,
+              { backgroundColor: '#120D1D', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 },
+            ]}
+          >
+            <Camera size={42} color={colors.primary} style={{ marginBottom: 12 }} />
+            <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700', textAlign: 'center', marginBottom: 6 }}>
+              {cameraNotice || 'Camera ready'}
+            </Text>
+            <TouchableOpacity
+              onPress={handleUploadFromGallery}
+              style={{
+                marginTop: 8,
+                backgroundColor: colors.primary,
+                paddingHorizontal: 18,
+                paddingVertical: 10,
+                borderRadius: 20,
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                Upload Reel or Image
+              </Text>
+            </TouchableOpacity>
+          </View>
         )}
 
         {/* Selected Filter Tint */}
@@ -732,11 +911,10 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                   <View
                     style={[
                       styles.filterAvatarRing,
+                      { backgroundColor: filter.swatch },
                       isSelected && { borderColor: colors.primary, borderWidth: 2.5 },
                     ]}
-                  >
-                    <Image source={{ uri: filter.avatar }} style={styles.filterAvatarImg} />
-                  </View>
+                  />
                   <Text
                     style={[
                       styles.filterItemText,
@@ -799,18 +977,19 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
 
         {/* 6B. SHUTTER & FLANKING EFFECT AVATARS ROW */}
         <View style={styles.shutterRow}>
-          {/* Left Flanking Effect Avatar (Glow Effect) */}
+          {/* Left Flanking Effect Swatch (Glow Effect) */}
           <TouchableOpacity
             style={styles.flankingAvatarBtn}
             onPress={() => setSelectedFilter(FILTER_PRESETS[1])}
             activeOpacity={0.8}
           >
-            <View style={[styles.flankingAvatarRing, selectedFilter.id === 'glow' && { borderColor: colors.primary, borderWidth: 2.5 }]}>
-              <Image
-                source={{ uri: FILTER_PRESETS[1].avatar }}
-                style={styles.flankingAvatarImg}
-              />
-            </View>
+            <View
+              style={[
+                styles.flankingAvatarRing,
+                { backgroundColor: FILTER_PRESETS[1].swatch },
+                selectedFilter.id === 'glow' && { borderColor: colors.primary, borderWidth: 2.5 },
+              ]}
+            />
           </TouchableOpacity>
 
           {/* Center Main Shutter Button */}
@@ -838,33 +1017,31 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             </LinearGradient>
           </TouchableOpacity>
 
-          {/* Right Flanking Effect Avatar (Neon Effect) */}
+          {/* Right Flanking Effect Swatch (Neon Effect) */}
           <TouchableOpacity
             style={styles.flankingAvatarBtn}
             onPress={() => setSelectedFilter(FILTER_PRESETS[2])}
             activeOpacity={0.8}
           >
-            <View style={[styles.flankingAvatarRing, selectedFilter.id === 'neon' && { borderColor: colors.primary, borderWidth: 2.5 }]}>
-              <Image
-                source={{ uri: FILTER_PRESETS[2].avatar }}
-                style={styles.flankingAvatarImg}
-              />
-            </View>
+            <View
+              style={[
+                styles.flankingAvatarRing,
+                { backgroundColor: FILTER_PRESETS[2].swatch },
+                selectedFilter.id === 'neon' && { borderColor: colors.primary, borderWidth: 2.5 },
+              ]}
+            />
           </TouchableOpacity>
         </View>
 
-        {/* 6C. BOTTOM NAVIGATION BAR: [Gallery/Upload] · [LIVE | CAMERA | CREATE] */}
+        {/* 6C. BOTTOM NAVIGATION BAR: [Upload] · [LIVE | CAMERA | CREATE] */}
         <View style={styles.bottomNavRow}>
-          {/* Upload from Gallery Square Button */}
+          {/* Upload Real Video or Image Button */}
           <TouchableOpacity
-            style={styles.galleryUploadBtn}
+            style={[styles.galleryUploadBtn, { backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }]}
             onPress={handleUploadFromGallery}
             activeOpacity={0.8}
           >
-            <Image
-              source={{ uri: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=120' }}
-              style={styles.galleryThumbImg}
-            />
+            <ImageIcon size={20} color="#FFFFFF" />
           </TouchableOpacity>
 
           {/* Center Tabs: [LIVE · CAMERA · CREATE] */}

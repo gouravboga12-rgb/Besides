@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -21,6 +21,7 @@ import {
   Sparkles,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
+import api, { cancelFollowRequestApi, followUser, unfollowUser } from '../services/api';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -189,9 +190,83 @@ export const SearchExploreScreen: React.FC<SearchExploreScreenProps> = ({
   const { colors } = useTheme();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('all');
+  const [searchedUsers, setSearchedUsers] = useState<any[]>([]);
+  const [liveMoments, setLiveMoments] = useState<MomentItem[]>([]);
 
-  // Filter moments by category and search query
-  const filteredMoments = MOCK_EXPLORE_MOMENTS.filter((item) => {
+  useEffect(() => {
+    const t = setTimeout(() => {
+      api
+        .get('/explore', {
+          params: { q: searchQuery.trim(), tab: searchQuery.trim() ? 'users' : 'trending', _t: Date.now() },
+        })
+        .then((res) => {
+          if (Array.isArray(res.data?.users)) setSearchedUsers(res.data.users);
+          if (Array.isArray(res.data?.videos) && res.data.videos.length > 0) {
+            setLiveMoments(
+              res.data.videos.map((v: any) => ({
+                id: v.id,
+                thumbnailUrl: v.thumbnailUrl || v.videoUrl,
+                views: String(v.viewCount ?? 0),
+                category: (v.category || 'general').toLowerCase(),
+                title: v.caption || '',
+                user: {
+                  username: v.user?.username || 'besides',
+                  avatarUrl:
+                    v.user?.profile?.avatarUrl ||
+                    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+                },
+              }))
+            );
+          }
+        })
+        .catch(() => {});
+    }, 280);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  const handleToggleUserFollow = async (u: any) => {
+    const st = u.relationshipStatus || (u.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING');
+    if (st === 'SELF' || st === 'BLOCKED') return;
+    try {
+      if (st === 'FOLLOWING' || st === 'MUTUAL') {
+        const res = await unfollowUser(u.id);
+        setSearchedUsers((prev) =>
+          prev.map((row) =>
+            row.id === u.id
+              ? { ...row, isFollowing: false, relationshipStatus: res.relationshipStatus || 'NOT_FOLLOWING', requestId: null }
+              : row
+          )
+        );
+      } else if (st === 'REQUESTED' && u.requestId) {
+        await cancelFollowRequestApi(u.requestId);
+        setSearchedUsers((prev) =>
+          prev.map((row) =>
+            row.id === u.id
+              ? { ...row, isFollowing: false, relationshipStatus: 'NOT_FOLLOWING', requestId: null }
+              : row
+          )
+        );
+      } else {
+        const res = await followUser(u.id);
+        setSearchedUsers((prev) =>
+          prev.map((row) =>
+            row.id === u.id
+              ? {
+                  ...row,
+                  isFollowing: Boolean(res.isFollowing),
+                  relationshipStatus: res.relationshipStatus || (res.isFollowing ? 'FOLLOWING' : 'REQUESTED'),
+                  requestId: res.requestId || null,
+                }
+              : row
+          )
+        );
+      }
+    } catch {}
+  };
+
+  // Combine live moments first with fallback mock items
+  const sourceMoments = liveMoments.length > 0 ? liveMoments : MOCK_EXPLORE_MOMENTS;
+  const filteredMoments = sourceMoments.filter((item) => {
     const matchesCategory =
       activeCategory === 'all' || item.category === activeCategory;
     const matchesQuery =
@@ -314,7 +389,78 @@ export const SearchExploreScreen: React.FC<SearchExploreScreenProps> = ({
         </ScrollView>
       </View>
 
-      {/* 3. SECTION TITLE: "Explore Moments" */}
+      {/* 3. REAL PEOPLE SEARCH RESULTS (With server Follow / Following / Requested state) */}
+      {searchedUsers.length > 0 && (
+        <View style={{ paddingHorizontal: 14, marginBottom: 8 }}>
+          <Text style={[styles.sectionTitle, { marginBottom: 8, fontSize: 13 }]}>People</Text>
+          {searchedUsers.slice(0, 6).map((u) => {
+            const st = u.relationshipStatus;
+            const isFollow = st === 'FOLLOWING' || st === 'MUTUAL';
+            const isReq = st === 'REQUESTED';
+            const label =
+              st === 'SELF'
+                ? 'You'
+                : st === 'BLOCKED'
+                  ? 'Blocked'
+                  : isFollow
+                    ? 'Following'
+                    : isReq
+                      ? 'Requested'
+                      : st === 'FOLLOWED_BY'
+                        ? 'Follow Back'
+                        : 'Follow';
+            return (
+              <View
+                key={u.id}
+                style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 7, gap: 10 }}
+              >
+                <TouchableOpacity
+                  onPress={() => onOpenProfile?.(u.id)}
+                  style={{ flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0, gap: 10 }}
+                >
+                  <Image
+                    source={{
+                      uri:
+                        u.avatarUrl ||
+                        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+                    }}
+                    style={{ width: 38, height: 38, borderRadius: 19 }}
+                  />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' }} numberOfLines={1}>
+                      {u.fullName}
+                    </Text>
+                    <Text style={{ color: '#94A3B8', fontSize: 11.5 }} numberOfLines={1}>
+                      @{u.username} • {u.followerCount ?? 0} Audience
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+                {st !== 'SELF' && st !== 'BLOCKED' ? (
+                  <TouchableOpacity
+                    onPress={() => handleToggleUserFollow(u)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      borderRadius: 14,
+                      backgroundColor: isFollow
+                        ? 'rgba(255,255,255,0.14)'
+                        : isReq
+                          ? 'rgba(245,158,11,0.18)'
+                          : colors.primary,
+                    }}
+                  >
+                    <Text style={{ color: isReq ? '#FDE68A' : '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      )}
+
+      {/* 4. SECTION TITLE: "Explore Moments" */}
       <View style={styles.sectionHeaderRow}>
         <Text style={styles.sectionTitle}>Explore Moments</Text>
       </View>

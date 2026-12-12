@@ -219,6 +219,11 @@ export const chatApi = {
     return res.data;
   },
 
+  cancelOutgoingRequest: async (conversationId: string) => {
+    const res = await api.delete(`/chat/requests/${conversationId}/cancel`);
+    return res.data;
+  },
+
   getSettings: async () => {
     const res = await api.get('/chat/settings');
     return res.data?.settings;

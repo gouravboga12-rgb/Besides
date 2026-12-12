@@ -23,7 +23,7 @@ import {
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { MOCK_VIDEOS } from '../services/mockData';
-import { fetchLiveFeed, getSyncSocket } from '../services/api';
+import { fetchLiveFeed, followUser, getSyncSocket, unfollowUser } from '../services/api';
 import { CommentsModal } from './CommentsModal';
 
 interface ReelsScreenProps {
@@ -76,15 +76,21 @@ export const ReelsScreen: React.FC<ReelsScreenProps> = ({ onOpenChat, onOpenProf
 
   useEffect(() => {
     syncReels();
-    const interval = setInterval(syncReels, 5000);
     let socket: any;
     try {
       socket = getSyncSocket();
       socket.on('admin:content_updated', syncReels);
+      socket.on('follow:new', syncReels);
+      socket.on('follow:removed', syncReels);
+      socket.on('follow_request:accepted', syncReels);
     } catch {}
     return () => {
-      clearInterval(interval);
-      if (socket) socket.off('admin:content_updated', syncReels);
+      if (socket) {
+        socket.off('admin:content_updated', syncReels);
+        socket.off('follow:new', syncReels);
+        socket.off('follow:removed', syncReels);
+        socket.off('follow_request:accepted', syncReels);
+      }
     };
   }, [syncReels]);
 
@@ -103,14 +109,18 @@ export const ReelsScreen: React.FC<ReelsScreenProps> = ({ onOpenChat, onOpenProf
   };
 
   const toggleFollow = (userId: string, index: number) => {
+    const wasFollowing = Boolean(videos[index]?.isFollowing);
     setVideos((prev) => {
       const updated = [...prev];
       updated[index] = {
         ...updated[index],
-        isFollowing: !updated[index]?.isFollowing,
+        isFollowing: !wasFollowing,
       };
       return updated;
     });
+    if (userId && userId !== 'official') {
+      (wasFollowing ? unfollowUser(userId) : followUser(userId)).catch(() => {});
+    }
   };
 
   const renderVideoItem = ({ item, index }: { item: any; index: number }) => {

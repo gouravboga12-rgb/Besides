@@ -20,6 +20,7 @@ import {
   MESSAGE_INCLUDE,
   persistChatMessage,
 } from '../services/chat.service';
+import { blockUserAndCleanupFollows } from '../services/follow.service';
 import { isUserActivelyViewing, pushMessageNotification } from '../sockets/chat.socket';
 
 const router = Router();
@@ -48,6 +49,9 @@ const formatConversationForUser = (conv: any, userId: string, onlineIds?: Set<st
   const lastMsg = conv.messages?.[0] || null;
   const pendingReq = conv.messageRequests?.find(
     (r: any) => r.recipientId === userId && r.status === 'pending'
+  );
+  const outgoingPendingReq = conv.messageRequests?.find(
+    (r: any) => r.senderId === userId && r.status === 'pending'
   );
 
   const otherCanShowOnline = otherUser?.chatSettings?.showOnlineStatus ?? true;
@@ -86,6 +90,7 @@ const formatConversationForUser = (conv: any, userId: string, onlineIds?: Set<st
     role: currentMember?.role || 'member',
     isRequest: Boolean(pendingReq),
     requestId: pendingReq?.id || null,
+    isOutgoingRequest: Boolean(outgoingPendingReq),
     isOnline: isOtherOnline,
     otherUser: otherUser
       ? {
@@ -203,17 +208,12 @@ router.post('/block/:targetUserId', authenticateToken, async (req: Authenticated
   try {
     const userId = req.userId!;
     const { targetUserId } = req.params;
-    if (userId === targetUserId) {
-      return res.status(400).json({ success: false, message: 'Cannot block yourself' });
-    }
-    await prisma.blockedUser.upsert({
-      where: { blockerId_blockedId: { blockerId: userId, blockedId: targetUserId } },
-      update: {},
-      create: { blockerId: userId, blockedId: targetUserId },
-    });
+    await blockUserAndCleanupFollows(userId, targetUserId, req.app.locals.io);
     return res.json({ success: true, blocked: true, message: 'User blocked' });
-  } catch {
-    return res.status(500).json({ success: false, message: 'Failed to block user' });
+  } catch (err: any) {
+    return res
+      .status(err?.statusCode || 500)
+      .json({ success: false, message: err?.message || 'Failed to block user' });
   }
 });
 
@@ -279,6 +279,34 @@ router.post('/requests/:requestId/respond', authenticateToken, async (req: Authe
     return res.json({ success: true, request: updated });
   } catch {
     return res.status(500).json({ success: false, message: 'Failed to respond to request' });
+  }
+});
+
+// Sender cancels an outgoing pending message request before acceptance
+router.delete('/requests/:conversationId/cancel', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.userId!;
+    const { conversationId } = req.params;
+    const pending = await prisma.messageRequest.findFirst({
+      where: { conversationId, senderId: userId, status: 'pending' },
+    });
+    if (!pending) {
+      return res.status(404).json({ success: false, message: 'Pending request not found' });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.messageRequest.update({
+        where: { id: pending.id },
+        data: { status: 'declined' },
+      });
+      await tx.conversationMember.deleteMany({ where: { conversationId } });
+      await tx.conversation.deleteMany({ where: { id: conversationId } });
+    });
+
+    req.app.locals.io?.to(`user:${pending.recipientId}`).emit('conversation:updated', { conversationId });
+    return res.json({ success: true, message: 'Message request cancelled' });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to cancel message request' });
   }
 });
 

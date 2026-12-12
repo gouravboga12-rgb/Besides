@@ -40,9 +40,30 @@ const formatAuthUser = (user: any) => ({
   email: user.email,
   phone: user.phone || null,
   isVerified: Boolean(user.isVerified),
+  accountType: user.accountType || 'public',
+  followerCount: user.followerCount ?? 0,
+  followingCount: user.followingCount ?? 0,
   profile: user.profile || null,
   voiceBio: user.voiceBio || null,
+  userLocation: user.userLocation || null,
 });
+
+const parseLocationInput = (raw: any) => {
+  if (!raw || typeof raw !== 'object') return null;
+  const lat = Number(raw.latitude);
+  const lng = Number(raw.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return null;
+  }
+  return {
+    latitude: lat,
+    longitude: lng,
+    address: raw.address ? String(raw.address).trim().slice(0, 250) : null,
+    city: raw.city ? String(raw.city).trim().slice(0, 120) : null,
+    state: raw.state ? String(raw.state).trim().slice(0, 120) : null,
+    country: raw.country ? String(raw.country).trim().slice(0, 120) : null,
+  };
+};
 
 const formatAccountSummary = (user: any) => ({
   id: user.id,
@@ -121,6 +142,18 @@ const isUsernameTaken = async (username: string, excludeUserId?: string): Promis
   return Boolean(existing);
 };
 
+const locationSchema = z
+  .object({
+    latitude: z.number(),
+    longitude: z.number(),
+    address: z.string().optional().nullable(),
+    city: z.string().optional().nullable(),
+    state: z.string().optional().nullable(),
+    country: z.string().optional().nullable(),
+  })
+  .optional()
+  .nullable();
+
 const registerSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name must be at least 2 characters'),
   username: z.string().min(1, 'User ID is required'),
@@ -128,6 +161,7 @@ const registerSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters'),
   phone: z.string().trim().optional(),
   otpCode: z.string().trim().optional(),
+  location: locationSchema,
 });
 
 const loginSchema = z.object({
@@ -224,8 +258,9 @@ router.post('/register', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: firstMsg, errors: flat });
     }
 
-    const { fullName, username, email, password, phone, otpCode } = parsed.data;
+    const { fullName, username, email, password, phone, otpCode, location } = parsed.data;
     const cleanEmail = email.toLowerCase();
+    const parsedLocation = parseLocationInput(location);
 
     const usernameCheck = validateUsername(username);
     if (!usernameCheck.valid) {
@@ -266,10 +301,18 @@ router.post('/register', async (req: Request, res: Response) => {
             themePreference: 'dark',
           },
         },
+        ...(parsedLocation
+          ? {
+              userLocation: {
+                create: parsedLocation,
+              },
+            }
+          : {}),
       },
       include: {
         profile: true,
         voiceBio: true,
+        userLocation: true,
       },
     });
 
@@ -410,6 +453,7 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
       include: {
         profile: true,
         voiceBio: true,
+        userLocation: true,
         _count: {
           select: {
             followers: true,
@@ -568,7 +612,8 @@ router.post('/google', async (req: Request, res: Response) => {
 
 router.post('/google-signup-complete', async (req: Request, res: Response) => {
   try {
-    const { verificationToken, username, fullName, password } = req.body || {};
+    const { verificationToken, username, fullName, password, location } = req.body || {};
+    const parsedLocation = parseLocationInput(location);
     if (!verificationToken) {
       return res.status(400).json({ success: false, message: 'Google verification token is required' });
     }
@@ -624,8 +669,15 @@ router.post('/google-signup-complete', async (req: Request, res: Response) => {
             themePreference: 'dark',
           },
         },
+        ...(parsedLocation
+          ? {
+              userLocation: {
+                create: parsedLocation,
+              },
+            }
+          : {}),
       },
-      include: { profile: true, voiceBio: true },
+      include: { profile: true, voiceBio: true, userLocation: true },
     });
 
     const tokens = generateTokens(user.id, user.username, user.email);

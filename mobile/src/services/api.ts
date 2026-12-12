@@ -153,7 +153,60 @@ export const reportVideo = async (videoId: string, reason: string) => {
 };
 
 export const followUser = async (userId: string) => {
-  const res = await api.post(`/users/${userId}/follow`);
+  const res = await api.post(`/users/${encodeURIComponent(userId)}/follow`);
+  return res.data;
+};
+
+export const unfollowUser = async (userId: string) => {
+  const res = await api.delete(`/users/${encodeURIComponent(userId)}/follow`);
+  return res.data;
+};
+
+export const getFollowStatus = async (userId: string) => {
+  const res = await api.get(`/users/${encodeURIComponent(userId)}/follow-status`, {
+    params: { _t: Date.now() },
+  });
+  return res.data;
+};
+
+export const fetchFollowers = async (userId: string, page = 1, q = '', limit = 20) => {
+  const res = await api.get(`/users/${encodeURIComponent(userId)}/followers`, {
+    params: { page, limit, ...(q ? { q } : {}), _t: Date.now() },
+  });
+  return res.data;
+};
+
+export const fetchFollowing = async (userId: string, page = 1, q = '', limit = 20) => {
+  const res = await api.get(`/users/${encodeURIComponent(userId)}/following`, {
+    params: { page, limit, ...(q ? { q } : {}), _t: Date.now() },
+  });
+  return res.data;
+};
+
+export const updateAccountPrivacy = async (accountType: 'public' | 'private') => {
+  const res = await api.patch('/users/me/privacy', { accountType });
+  return res.data;
+};
+
+export const fetchFollowRequests = async (page = 1, limit = 20) => {
+  const res = await api.get('/follow-requests', {
+    params: { page, limit, _t: Date.now() },
+  });
+  return res.data;
+};
+
+export const acceptFollowRequestApi = async (requestId: string) => {
+  const res = await api.post(`/follow-requests/${encodeURIComponent(requestId)}/accept`);
+  return res.data;
+};
+
+export const rejectFollowRequestApi = async (requestId: string) => {
+  const res = await api.post(`/follow-requests/${encodeURIComponent(requestId)}/reject`);
+  return res.data;
+};
+
+export const cancelFollowRequestApi = async (requestId: string) => {
+  const res = await api.delete(`/follow-requests/${encodeURIComponent(requestId)}`);
   return res.data;
 };
 

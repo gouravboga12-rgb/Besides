@@ -29,7 +29,7 @@ import {
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import api from '../services/api';
+import api, { updateAccountPrivacy } from '../services/api';
 import { chatApi } from '../services/chatApi';
 
 interface SettingsScreenProps {
@@ -39,8 +39,11 @@ interface SettingsScreenProps {
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout }) => {
   const { colors, mode, setMode } = useTheme();
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
 
+  const [isPrivateAccount, setIsPrivateAccount] = useState(
+    user?.accountType === 'private'
+  );
   const [locationVisibility, setLocationVisibility] = useState(
     user?.profile?.locationVisibility ?? true
   );
@@ -86,6 +89,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
     } catch {}
   };
 
+  const handleToggleAccountPrivacy = async (val: boolean) => {
+    const nextType: 'public' | 'private' = val ? 'private' : 'public';
+    setIsPrivateAccount(val);
+    try {
+      const res = await updateAccountPrivacy(nextType);
+      if (res?.success) {
+        updateUser({ accountType: nextType });
+      }
+    } catch {}
+  };
+
   const handleToggleLocation = async (val: boolean) => {
     setLocationVisibility(val);
     try {
@@ -120,6 +134,24 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
           </View>
           <ChevronRight size={18} color={colors.textSecondary} />
         </TouchableOpacity>
+
+        <View style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}>
+          <View style={styles.iconLabelRow}>
+            <Shield size={18} color="#F59E0B" style={styles.rowIcon} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.rowLabel, { color: colors.text }]}>Private Account</Text>
+              <Text style={[styles.subLabel, { color: colors.textSecondary }]}>
+                Only approved followers see your Moments (existing followers remain)
+              </Text>
+            </View>
+          </View>
+          <Switch
+            value={isPrivateAccount}
+            onValueChange={handleToggleAccountPrivacy}
+            trackColor={{ false: colors.surfaceLight, true: colors.primary }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
 
         <View style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}>
           <View style={styles.iconLabelRow}>

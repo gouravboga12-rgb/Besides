@@ -1,8 +1,14 @@
 import { Router, Response } from 'express';
 import prisma from '../prisma';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
+import {
+  createSlideRateLimiter,
+  getBatchRelationshipMap,
+  getBlockedUserIds,
+} from '../services/follow.service';
 
 const router = Router();
+const nearbyLimiter = createSlideRateLimiter(45, 60_000);
 
 // Haversine formula to calculate distance between two coordinates in meters
 const calculateDistanceMeters = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
@@ -43,11 +49,14 @@ router.post('/visibility', authenticateToken, async (req: AuthenticatedRequest, 
   }
 });
 
-// Update current user location and fetch nearby users within 300 meters
+// Update current user location (throttled) and fetch nearby users via SQL bounding box + Haversine
 router.post('/nearby', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.userId!;
-    const { latitude, longitude } = req.body;
+    if (!nearbyLimiter(`nearby:${userId}`)) {
+      return res.status(429).json({ success: false, message: 'Too many location updates' });
+    }
+    const { latitude, longitude, address, city, state, country } = req.body;
 
     if (latitude === undefined || longitude === undefined) {
       return res.status(400).json({ success: false, message: 'Latitude and longitude are required' });
@@ -55,18 +64,46 @@ router.post('/nearby', authenticateToken, async (req: AuthenticatedRequest, res:
 
     const currentLat = parseFloat(latitude);
     const currentLon = parseFloat(longitude);
+    if (!Number.isFinite(currentLat) || !Number.isFinite(currentLon)) {
+      return res.status(400).json({ success: false, message: 'Valid latitude and longitude are required' });
+    }
+
     const requestedRadius = Number(req.body?.radiusMeters);
     const MAX_RADIUS_METERS =
       Number.isFinite(requestedRadius) && requestedRadius >= 50
         ? Math.min(5000, requestedRadius)
         : 300;
 
-    // Update current user's location
-    await prisma.userLocation.upsert({
-      where: { userId },
-      update: { latitude: currentLat, longitude: currentLon, updatedAt: new Date() },
-      create: { userId, latitude: currentLat, longitude: currentLon },
-    });
+    // Skip redundant DB write if user moved < 15m within last 60s and didn't explicitly pass city/address
+    const existingLoc = await prisma.userLocation.findUnique({ where: { userId } });
+    const shouldWriteLoc =
+      !existingLoc ||
+      Boolean(address || city || state || country) ||
+      Date.now() - existingLoc.updatedAt.getTime() > 60_000 ||
+      calculateDistanceMeters(existingLoc.latitude, existingLoc.longitude, currentLat, currentLon) >= 15;
+
+    if (shouldWriteLoc) {
+      await prisma.userLocation.upsert({
+        where: { userId },
+        update: {
+          latitude: currentLat,
+          longitude: currentLon,
+          ...(address !== undefined ? { address: address ? String(address).slice(0, 250) : null } : {}),
+          ...(city !== undefined ? { city: city ? String(city).slice(0, 120) : null } : {}),
+          ...(state !== undefined ? { state: state ? String(state).slice(0, 120) : null } : {}),
+          ...(country !== undefined ? { country: country ? String(country).slice(0, 120) : null } : {}),
+        },
+        create: {
+          userId,
+          latitude: currentLat,
+          longitude: currentLon,
+          address: address ? String(address).slice(0, 250) : null,
+          city: city ? String(city).slice(0, 120) : null,
+          state: state ? String(state).slice(0, 120) : null,
+          country: country ? String(country).slice(0, 120) : null,
+        },
+      });
+    }
 
     // Check user's own visibility preference
     const currentUserProfile = await prisma.userProfile.findUnique({
@@ -74,29 +111,36 @@ router.post('/nearby', authenticateToken, async (req: AuthenticatedRequest, res:
     });
 
     const isVisible = currentUserProfile?.locationVisibility ?? false;
+    const blockedIds = Array.from(await getBlockedUserIds(userId));
 
-    const blockedRows = await prisma.blockedUser.findMany({
-      where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
-      select: { blockerId: true, blockedId: true },
-    });
-    const blockedIds = blockedRows.map((r) => (r.blockerId === userId ? r.blockedId : r.blockerId));
+    // SQL Bounding-box pre-filter before running exact Haversine distance
+    const latDelta = MAX_RADIUS_METERS / 111320;
+    const cosLat = Math.max(0.2, Math.abs(Math.cos((currentLat * Math.PI) / 180)));
+    const lonDelta = MAX_RADIUS_METERS / (111320 * cosLat);
 
-    // Fetch all other users whose locationVisibility is strictly true (excluding blocked users)
     const otherUsers = await prisma.userLocation.findMany({
       where: {
         userId: { notIn: [userId, ...blockedIds] },
+        latitude: { gte: currentLat - latDelta, lte: currentLat + latDelta },
+        longitude: { gte: currentLon - lonDelta, lte: currentLon + lonDelta },
         user: {
+          status: 'active',
           profile: {
             locationVisibility: true,
           },
         },
       },
+      take: 100,
       include: {
         user: {
           select: {
             id: true,
             username: true,
             fullName: true,
+            accountType: true,
+            followerCount: true,
+            followingCount: true,
+            _count: { select: { videos: true } },
             profile: {
               select: {
                 avatarUrl: true,
@@ -114,6 +158,11 @@ router.post('/nearby', authenticateToken, async (req: AuthenticatedRequest, res:
       },
     });
 
+    const relMap = await getBatchRelationshipMap(
+      userId,
+      otherUsers.map((r) => r.user.id)
+    );
+
     // Filter strictly within requested radius
     const nearbyUsers: any[] = [];
 
@@ -121,7 +170,6 @@ router.post('/nearby', authenticateToken, async (req: AuthenticatedRequest, res:
       const distance = calculateDistanceMeters(currentLat, currentLon, record.latitude, record.longitude);
 
       if (distance <= MAX_RADIUS_METERS) {
-        // Calculate bearing / relative angle for visual radar positioning
         const dLon = ((record.longitude - currentLon) * Math.PI) / 180;
         const y = Math.sin(dLon) * Math.cos((record.latitude * Math.PI) / 180);
         const x =
@@ -129,16 +177,25 @@ router.post('/nearby', authenticateToken, async (req: AuthenticatedRequest, res:
           Math.sin((currentLat * Math.PI) / 180) * Math.cos((record.latitude * Math.PI) / 180) * Math.cos(dLon);
         const bearingRad = Math.atan2(y, x);
         const angleDegrees = ((bearingRad * 180) / Math.PI + 360) % 360;
+        const rel = relMap.get(record.user.id);
 
         nearbyUsers.push({
           id: record.user.id,
           username: record.user.username,
           fullName: record.user.fullName,
+          accountType: record.user.accountType,
+          followerCount: record.user.followerCount,
+          followingCount: record.user.followingCount,
+          momentsCount: record.user._count.videos,
+          city: record.city || record.state || null,
           avatarUrl: record.user.profile?.avatarUrl,
           bio: record.user.profile?.bio,
           voiceBio: record.user.voiceBio,
+          relationshipStatus: rel?.status || 'NOT_FOLLOWING',
+          requestId: rel?.requestId || null,
+          isFollowing: Boolean(rel?.isFollowing),
           distanceMeters: Math.round(distance),
-          relativeDistanceRatio: distance / MAX_RADIUS_METERS, // 0 to 1 for radar plot
+          relativeDistanceRatio: distance / MAX_RADIUS_METERS,
           angleDegrees: Math.round(angleDegrees),
           // Privacy protection: exact GPS coords are omitted from public response!
         });

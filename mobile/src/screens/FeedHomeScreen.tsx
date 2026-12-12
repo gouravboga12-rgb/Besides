@@ -30,7 +30,7 @@ import {
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { MOCK_STORIES, MOCK_SUGGESTED_USERS, MOCK_POSTS } from '../services/mockData';
-import { fetchLiveFeed, fetchLiveStories, getSyncSocket, toggleLikeVideo, toggleSaveVideo } from '../services/api';
+import { fetchLiveFeed, fetchLiveStories, followUser, getSyncSocket, toggleLikeVideo, toggleSaveVideo, unfollowUser } from '../services/api';
 import { CommentsModal } from './CommentsModal';
 import { ShareReelModal } from '../components/ShareReelModal';
 
@@ -135,12 +135,14 @@ export const FeedHomeScreen: React.FC<FeedHomeScreenProps> = ({
 
   useEffect(() => {
     syncLiveContent();
-    const interval = setInterval(syncLiveContent, 5000);
 
     let socket: any;
     try {
       socket = getSyncSocket();
       socket.on('admin:content_updated', syncLiveContent);
+      socket.on('follow:new', syncLiveContent);
+      socket.on('follow:removed', syncLiveContent);
+      socket.on('follow_request:accepted', syncLiveContent);
     } catch {}
 
     const handleFocus = () => syncLiveContent();
@@ -149,18 +151,28 @@ export const FeedHomeScreen: React.FC<FeedHomeScreenProps> = ({
     }
 
     return () => {
-      clearInterval(interval);
-      if (socket) socket.off('admin:content_updated', syncLiveContent);
+      if (socket) {
+        socket.off('admin:content_updated', syncLiveContent);
+        socket.off('follow:new', syncLiveContent);
+        socket.off('follow:removed', syncLiveContent);
+        socket.off('follow_request:accepted', syncLiveContent);
+      }
       if (typeof window !== 'undefined') {
         window.removeEventListener('focus', handleFocus);
       }
     };
   }, [syncLiveContent]);
 
-  const toggleFollowSuggested = (id: string) => {
+  const toggleFollowSuggested = async (id: string) => {
+    const existing = suggestedUsers.find((u) => u.id === id);
+    const wasFollowing = Boolean(existing?.isFollowing);
     setSuggestedUsers((prev) =>
       prev.map((u) => (u.id === id ? { ...u, isFollowing: !u.isFollowing } : u))
     );
+    try {
+      if (wasFollowing) await unfollowUser(id);
+      else await followUser(id);
+    } catch {}
   };
 
   const removeSuggested = (id: string) => {

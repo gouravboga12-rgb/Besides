@@ -17,8 +17,11 @@ import musicRoutes from './routes/music.routes';
 import storiesRoutes from './routes/stories.routes';
 import adminRoutes from './routes/admin.routes';
 import notificationsRoutes from './routes/notifications.routes';
+import followRequestsRoutes from './routes/followRequests.routes';
 import { setupSocketHandlers } from './sockets/chat.socket';
 import { backfillMissingUsernames } from './utils/backfillUsernames';
+import { initDatabasePragmas } from './prisma';
+import { syncAllFollowCounters } from './services/follow.service';
 
 dotenv.config();
 
@@ -37,15 +40,18 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 app.locals.io = io;
 
-// Prevent stale caching on dynamic feed, stories, explore, and admin endpoints
-app.use(['/api/videos/feed', '/api/stories', '/api/admin', '/api/explore'], (req, res, next) => {
-  if (req.method === 'GET') {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
+// Prevent stale caching on dynamic feed, stories, explore, user, follow-request, and admin endpoints
+app.use(
+  ['/api/videos/feed', '/api/stories', '/api/admin', '/api/explore', '/api/users', '/api/follow-requests', '/api/notifications'],
+  (req, res, next) => {
+    if (req.method === 'GET') {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+    next();
   }
-  next();
-});
+);
 
 // Serve uploaded media
 const uploadsPath = path.resolve(process.env.UPLOAD_DIR || './uploads');
@@ -74,6 +80,7 @@ app.use('/api/music', musicRoutes);
 app.use('/api/stories', storiesRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/notifications', notificationsRoutes);
+app.use('/api/follow-requests', followRequestsRoutes);
 
 // Setup WebSockets & expose online user set to REST routes
 const { onlineUserIds } = setupSocketHandlers(io);
@@ -87,10 +94,12 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 
 const PORT = process.env.PORT || 5000;
 
-server.listen(PORT, () => {
+server.listen(PORT, async () => {
+  await initDatabasePragmas();
   console.log(`🚀 Besides Backend Server running on http://localhost:${PORT}`);
   console.log(`📡 Socket.IO Real-time service active on port ${PORT}`);
   void backfillMissingUsernames();
+  void syncAllFollowCounters();
 });
 
 export { app, server, io };

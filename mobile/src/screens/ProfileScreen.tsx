@@ -28,13 +28,24 @@ import {
   Check,
   ChevronLeft,
   MessageCircle,
+  Lock,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Audio } from 'expo-av';
 import { useTheme } from '../theme/ThemeContext';
-import { useAuth } from '../context/AuthContext';
-import api, { fetchUserVideos, fetchUserLikedVideos, getSyncSocket } from '../services/api';
+import { useAuth, UserLocationPayload } from '../context/AuthContext';
+import api, {
+  cancelFollowRequestApi,
+  fetchFollowRequests,
+  fetchUserLikedVideos,
+  fetchUserVideos,
+  followUser,
+  getSyncSocket,
+  unfollowUser,
+} from '../services/api';
 import { UsernameField, UsernameAvailabilityStatus } from '../components/UsernameField';
+import { LocationAutocompleteField } from '../components/LocationAutocompleteField';
+import { FollowersListModal, FollowersModalTab } from '../components/FollowersListModal';
 import { validateUsername } from '../utils/username';
 import * as ImagePicker from 'expo-image-picker';
 import { MOCK_USERS, MOCK_VIDEOS, MOCK_DECK_REELS } from '../services/mockData';
@@ -49,17 +60,25 @@ interface ProfileScreenProps {
   onSelectVideo?: (video: any) => void;
   onNavigateCreate?: () => void;
   onMessageUser?: (userId: string) => void;
+  onOpenProfile?: (userId: string) => void;
 }
 
 const resolveProfileData = (targetId: string, authUser: any) => {
   if (!targetId || targetId === authUser?.id || targetId === authUser?.username) {
     return {
-      fullName: authUser?.fullName || 'Akhil Harish Neela',
-      username: authUser?.username || 'user_11c2796d',
+      id: authUser?.id || '',
+      fullName: authUser?.fullName || 'Besides User',
+      username: authUser?.username || 'user',
+      accountType: authUser?.accountType || 'public',
+      userLocation: authUser?.userLocation || null,
       avatarUrl:
         authUser?.profile?.avatarUrl ||
         'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=500',
-      stats: { moments: 0, audience: 0, interests: 0 },
+      stats: {
+        moments: authUser?.stats?.videos ?? 0,
+        audience: authUser?.followerCount ?? authUser?.stats?.audience ?? 0,
+        interests: authUser?.followingCount ?? authUser?.stats?.interests ?? 0,
+      },
     };
   }
 
@@ -121,41 +140,65 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onSelectVideo,
   onNavigateCreate,
   onMessageUser,
+  onOpenProfile,
 }) => {
   const { colors } = useTheme();
   const { user: authUser, updateUser, setSessionToken } = useAuth();
 
   const isOtherUser = !!userId && userId !== authUser?.id && userId !== authUser?.username;
   const [isFollowing, setIsFollowing] = useState(false);
+  const [relationshipStatus, setRelationshipStatus] = useState<string>('NOT_FOLLOWING');
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const [canViewPrivate, setCanViewPrivate] = useState(true);
+  const [pendingRequestCount, setPendingRequestCount] = useState(0);
+  const [showUnfollowConfirm, setShowUnfollowConfirm] = useState(false);
+  const [followLoading, setFollowLoading] = useState(false);
+  const [followModalTab, setFollowModalTab] = useState<FollowersModalTab | null>(null);
   const [profileData, setProfileData] = useState<any>(() => resolveProfileData(userId || '', authUser));
+
+  const fetchProfileMeta = async () => {
+    const targetIdentifier = isOtherUser
+      ? userId
+      : authUser?.id || authUser?.username;
+    if (!targetIdentifier) return;
+    try {
+      const res = await api.get(`/users/${encodeURIComponent(targetIdentifier)}`, {
+        params: { _t: Date.now() },
+      });
+      const u = res.data?.user;
+      if (u) {
+        setIsFollowing(Boolean(u.isFollowing));
+        setRelationshipStatus(u.relationshipStatus || (u.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'));
+        setRequestId(u.requestId || null);
+        setCanViewPrivate(u.canViewPrivateContent !== false);
+        setProfileData({
+          id: u.id,
+          fullName: u.fullName,
+          username: u.username,
+          accountType: u.accountType || 'public',
+          userLocation: u.userLocation || null,
+          avatarUrl:
+            u.profile?.avatarUrl ||
+            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500',
+          stats: {
+            moments: u.stats?.videos ?? 0,
+            audience: u.stats?.audience ?? 0,
+            interests: u.stats?.interests ?? 0,
+          },
+        });
+      }
+    } catch {}
+    if (!isOtherUser && authUser?.id) {
+      fetchFollowRequests(1, 5)
+        .then((rq) => setPendingRequestCount(rq?.total || 0))
+        .catch(() => {});
+    }
+  };
 
   useEffect(() => {
     setProfileData(resolveProfileData(userId || '', authUser));
-    if (userId && userId !== authUser?.id && userId !== authUser?.username) {
-      api
-        .get(`/users/${encodeURIComponent(userId)}`)
-        .then((res) => {
-          const u = res.data?.user;
-          if (u) {
-            setIsFollowing(Boolean(u.isFollowing));
-            setProfileData({
-              id: u.id,
-              fullName: u.fullName,
-              username: u.username,
-              avatarUrl:
-                u.profile?.avatarUrl ||
-                'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500',
-              stats: {
-                moments: u.stats?.videos || 0,
-                audience: u.stats?.audience || 0,
-                interests: u.stats?.interests || 0,
-              },
-            });
-          }
-        })
-        .catch(() => {});
-    }
-  }, [userId, authUser]);
+    void fetchProfileMeta();
+  }, [userId, authUser?.id, refreshKey]);
 
   // Tabs: 'moments' | 'video_comments' | 'liked'
   const [activeTab, setActiveTab] = useState<'moments' | 'video_comments' | 'liked'>('moments');
@@ -224,11 +267,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     let socket: any;
     try {
       socket = getSyncSocket();
+      const onFollowChanged = () => {
+        void fetchProfileMeta();
+        void syncProfileMoments();
+      };
       socket.on('admin:content_updated', syncProfileMoments);
+      socket.on('follow:new', onFollowChanged);
+      socket.on('follow:removed', onFollowChanged);
+      socket.on('follow_request:new', onFollowChanged);
+      socket.on('follow_request:accepted', onFollowChanged);
+      socket.on('follow_request:rejected', onFollowChanged);
+      return () => {
+        socket.off('admin:content_updated', syncProfileMoments);
+        socket.off('follow:new', onFollowChanged);
+        socket.off('follow:removed', onFollowChanged);
+        socket.off('follow_request:new', onFollowChanged);
+        socket.off('follow_request:accepted', onFollowChanged);
+        socket.off('follow_request:rejected', onFollowChanged);
+      };
     } catch {}
-    return () => {
-      if (socket) socket.off('admin:content_updated', syncProfileMoments);
-    };
   }, [userId, authUser?.id, authUser?.username, isOtherUser, refreshKey]);
 
   const handleUploadAvatar = async () => {
@@ -384,6 +441,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [showEditModal, setShowEditModal] = useState(false);
   const [editFullName, setEditFullName] = useState(profileData.fullName);
   const [editUsername, setEditUsername] = useState(profileData.username);
+  const [editLocation, setEditLocation] = useState<UserLocationPayload | null>(
+    profileData.userLocation || authUser?.userLocation || null
+  );
   const [editUsernameStatus, setEditUsernameStatus] = useState<UsernameAvailabilityStatus>('unchanged');
   const [editError, setEditError] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -391,6 +451,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const openEditProfileModal = () => {
     setEditFullName(profileData.fullName);
     setEditUsername(profileData.username);
+    setEditLocation(profileData.userLocation || authUser?.userLocation || null);
     setEditUsernameStatus('unchanged');
     setEditError('');
     setShowEditModal(true);
@@ -433,20 +494,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       const res = await api.put('/users/profile', {
         fullName: editFullName.trim(),
         username: handleCheck.username,
+        ...(editLocation ? { location: editLocation } : {}),
       });
 
       if (res.data?.success) {
         const nextUsername = res.data?.user?.username || handleCheck.username;
         const nextFullName = res.data?.user?.fullName || editFullName.trim();
+        const nextLocation = res.data?.user?.userLocation || editLocation;
         setProfileData((prev: any) => ({
           ...prev,
           fullName: nextFullName,
           username: nextUsername,
+          userLocation: nextLocation,
         }));
         if (updateUser) {
           updateUser({
             fullName: nextFullName,
             username: nextUsername,
+            ...(nextLocation ? { userLocation: nextLocation } : {}),
             ...(res.data?.user?.profile ? { profile: res.data.user.profile } : {}),
           });
         }
@@ -462,6 +527,66 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     } finally {
       setIsSavingProfile(false);
     }
+  };
+
+  const handleProfileFollowTap = async () => {
+    const targetKey = profileData.id || userId || profileData.username;
+    if (!targetKey || followLoading || relationshipStatus === 'BLOCKED') return;
+
+    if (isFollowing || relationshipStatus === 'FOLLOWING' || relationshipStatus === 'MUTUAL') {
+      setShowUnfollowConfirm(true);
+      return;
+    }
+
+    setFollowLoading(true);
+    try {
+      if (relationshipStatus === 'REQUESTED' && requestId) {
+        await cancelFollowRequestApi(requestId);
+        setRelationshipStatus('NOT_FOLLOWING');
+        setRequestId(null);
+        setIsFollowing(false);
+      } else {
+        const res = await followUser(targetKey);
+        setIsFollowing(Boolean(res.isFollowing));
+        setRelationshipStatus(res.relationshipStatus || (res.isFollowing ? 'FOLLOWING' : 'REQUESTED'));
+        setRequestId(res.requestId || null);
+        if (typeof res.followerCount === 'number') {
+          setProfileData((prev: any) => ({
+            ...prev,
+            stats: { ...prev.stats, audience: res.followerCount },
+          }));
+        }
+        if (res.isFollowing) {
+          setCanViewPrivate(true);
+          void syncProfileMoments();
+        }
+      }
+    } catch {}
+    setFollowLoading(false);
+  };
+
+  const handleConfirmUnfollow = async () => {
+    setShowUnfollowConfirm(false);
+    const targetKey = profileData.id || userId || profileData.username;
+    if (!targetKey) return;
+    setFollowLoading(true);
+    try {
+      const res = await unfollowUser(targetKey);
+      setIsFollowing(false);
+      setRelationshipStatus(res.relationshipStatus || 'NOT_FOLLOWING');
+      setRequestId(null);
+      if (typeof res.followerCount === 'number') {
+        setProfileData((prev: any) => ({
+          ...prev,
+          stats: { ...prev.stats, audience: res.followerCount },
+        }));
+      }
+      if (profileData.accountType === 'private') {
+        setCanViewPrivate(false);
+        setMoments([]);
+      }
+    } catch {}
+    setFollowLoading(false);
   };
 
   return (
@@ -567,12 +692,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <Check size={11} color="#000000" strokeWidth={3} />
               </View>
             </View>
-            <Text style={styles.handleText}>@{profileData.username}</Text>
-            {isOtherUser && (
-              <Text style={{ color: '#22C55E', fontSize: 12, fontWeight: '700', marginTop: 2 }}>
-                Demo profile
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={styles.handleText}>@{profileData.username}</Text>
+              {profileData.accountType === 'private' && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(245,158,11,0.16)', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8 }}>
+                  <Lock size={10} color="#FDE68A" style={{ marginRight: 3 }} />
+                  <Text style={{ color: '#FDE68A', fontSize: 10, fontWeight: '700' }}>Private</Text>
+                </View>
+              )}
+            </View>
+            {profileData.userLocation?.city ? (
+              <Text style={{ color: '#94A3B8', fontSize: 11.5, marginTop: 2 }}>
+                {profileData.userLocation.city}
+                {profileData.userLocation.country ? `, ${profileData.userLocation.country}` : ''}
               </Text>
-            )}
+            ) : null}
 
             {/* Voice Bio Pill Button */}
             <TouchableOpacity
@@ -612,18 +746,47 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
           <View style={styles.statDivider} />
 
-          <View style={styles.statCol}>
-            <Text style={styles.statValue}>{profileData.stats.audience}</Text>
+          <TouchableOpacity style={styles.statCol} onPress={() => setFollowModalTab('followers')} activeOpacity={0.75}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Text style={styles.statValue}>{profileData.stats.audience}</Text>
+              {!isOtherUser && pendingRequestCount > 0 && (
+                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary }} />
+              )}
+            </View>
             <Text style={styles.statLabel}>Audience</Text>
-          </View>
+          </TouchableOpacity>
 
           <View style={styles.statDivider} />
 
-          <View style={styles.statCol}>
+          <TouchableOpacity style={styles.statCol} onPress={() => setFollowModalTab('following')} activeOpacity={0.75}>
             <Text style={styles.statValue}>{profileData.stats.interests}</Text>
             <Text style={styles.statLabel}>Interests</Text>
-          </View>
+          </TouchableOpacity>
         </View>
+
+        {!isOtherUser && pendingRequestCount > 0 && (
+          <TouchableOpacity
+            onPress={() => setFollowModalTab('requests')}
+            style={{
+              marginHorizontal: 16,
+              marginBottom: 10,
+              paddingHorizontal: 14,
+              paddingVertical: 9,
+              borderRadius: 12,
+              backgroundColor: 'rgba(224, 40, 125, 0.14)',
+              borderWidth: 1,
+              borderColor: 'rgba(224, 40, 125, 0.38)',
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }}>
+              Follow Requests ({pendingRequestCount})
+            </Text>
+            <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '800' }}>Review</Text>
+          </TouchableOpacity>
+        )}
 
         {/* 4. ACTION BUTTONS ROW (Edit / Follow + Message, Share Profile, Settings Gear) */}
         <View style={styles.actionsRow}>
@@ -631,21 +794,34 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <>
               <TouchableOpacity
                 style={styles.editProfileButtonWrapper}
-                onPress={() => setIsFollowing((prev) => !prev)}
+                onPress={handleProfileFollowTap}
+                disabled={followLoading || relationshipStatus === 'BLOCKED'}
                 activeOpacity={0.85}
               >
                 <LinearGradient
                   colors={
                     isFollowing
-                      ? ['rgba(255,255,255,0.25)', 'rgba(255,255,255,0.15)']
-                      : [colors.gradientStart, colors.gradientEnd]
+                      ? ['rgba(255,255,255,0.22)', 'rgba(255,255,255,0.12)']
+                      : relationshipStatus === 'REQUESTED'
+                        ? ['rgba(245,158,11,0.3)', 'rgba(245,158,11,0.18)']
+                        : [colors.gradientStart, colors.gradientEnd]
                   }
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                   style={styles.editProfileGradient}
                 >
                   <Text style={styles.editProfileText}>
-                    {isFollowing ? 'Following' : 'Follow'}
+                    {followLoading
+                      ? '...'
+                      : relationshipStatus === 'BLOCKED'
+                        ? 'Blocked'
+                        : isFollowing
+                          ? 'Following'
+                          : relationshipStatus === 'REQUESTED'
+                            ? 'Requested'
+                            : relationshipStatus === 'FOLLOWED_BY'
+                              ? 'Follow Back'
+                              : 'Follow'}
                   </Text>
                 </LinearGradient>
               </TouchableOpacity>
@@ -785,7 +961,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
         {/* 6. TAB CONTENT (Moments / Video Comments / Liked) */}
         <View style={styles.tabContentArea}>
-          {/* TAB 1: MOMENTS EMPTY STATE (Matching Screenshot 1) */}
+          {isOtherUser && !canViewPrivate ? (
+            <View style={styles.emptyStateContainer}>
+              <View style={styles.emptyIconBadge}>
+                <Lock size={28} color={colors.primary} strokeWidth={2.4} />
+              </View>
+              <Text style={styles.emptyTitle}>This Account is Private</Text>
+              <Text style={styles.emptySubtitle}>
+                Follow @{profileData.username} to see their Moments and liked reels.
+              </Text>
+            </View>
+          ) : (
+            <>
+              {/* TAB 1: MOMENTS EMPTY STATE */}
           {activeTab === 'moments' && moments.length === 0 && (
             <View style={styles.emptyStateContainer}>
               <View style={styles.emptyIconBadge}>
@@ -861,6 +1049,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               ))}
             </View>
           )}
+            </>
+          )}
         </View>
       </ScrollView>
 
@@ -933,6 +1123,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               />
             </View>
 
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Location / City</Text>
+              <LocationAutocompleteField
+                value={editLocation}
+                onChange={setEditLocation}
+                placeholder="Update city or address..."
+              />
+            </View>
+
             <TouchableOpacity
               style={[styles.saveModalButton, isSavingProfile && { opacity: 0.7 }]}
               onPress={handleSaveProfile}
@@ -951,6 +1150,54 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </Text>
               </LinearGradient>
             </TouchableOpacity>
+          </View>
+        </View>
+      </MobileModal>
+
+      <FollowersListModal
+        visible={Boolean(followModalTab)}
+        targetUserId={profileData.id || userId || authUser?.id || ''}
+        targetUsername={profileData.username}
+        isSelf={!isOtherUser}
+        initialTab={followModalTab || 'followers'}
+        onClose={() => setFollowModalTab(null)}
+        onOpenProfile={onOpenProfile}
+        onMessageUser={onMessageUser}
+        onCountsChanged={() => {
+          void fetchProfileMeta();
+        }}
+      />
+
+      <MobileModal
+        visible={showUnfollowConfirm}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowUnfollowConfirm(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={[styles.modalTitle, { marginBottom: 8 }]}>
+              Unfollow @{profileData.username}?
+            </Text>
+            <Text style={{ color: '#94A3B8', fontSize: 13, marginBottom: 16 }}>
+              {profileData.accountType === 'private'
+                ? 'If you unfollow, you will need to request permission again to see their private Moments.'
+                : 'Their Moments will no longer appear in your Following feed.'}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setShowUnfollowConfirm(false)}
+                style={{ flex: 1, paddingVertical: 11, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center' }}
+              >
+                <Text style={{ color: '#E2E8F0', fontWeight: '700' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleConfirmUnfollow}
+                style={{ flex: 1, paddingVertical: 11, borderRadius: 12, backgroundColor: '#EF4444', alignItems: 'center' }}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '800' }}>Unfollow</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </MobileModal>
