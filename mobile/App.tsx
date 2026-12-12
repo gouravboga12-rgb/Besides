@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, StyleSheet, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from './src/theme/ThemeContext';
@@ -6,8 +6,11 @@ import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { MobileFrame } from './src/components/MobileFrame';
 import { BottomNavBar, TabName } from './src/components/BottomNavBar';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
+import { LocationPickerModal } from './src/components/LocationPickerModal';
 import { AdminApp } from './src/admin/AdminApp';
 import { chatApi } from './src/services/chatApi';
+import api from './src/services/api';
+import { reverseGeocodeCoords } from './src/utils/location';
 
 // Screens
 import { SplashScreen } from './src/screens/SplashScreen';
@@ -42,7 +45,7 @@ type AppScreen =
   | 'search';
 
 const MainNavigator: React.FC = () => {
-  const { user, logout, isGoogleSession, pendingGoogleProfile } = useAuth();
+  const { user, logout, isGoogleSession, pendingGoogleProfile, updateUser } = useAuth();
   // Starts on 'splash' screen so user sees the glowing Beside logo first like Instagram!
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('splash');
   const [activeTab, setActiveTab] = useState<TabName>('home');
@@ -50,6 +53,9 @@ const MainNavigator: React.FC = () => {
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [focusedReelId, setFocusedReelId] = useState<string | null>(null);
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
+  const [followRefreshKey, setFollowRefreshKey] = useState(0);
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const hasAutoCheckedLocRef = useRef(false);
   const [lastMessageEvent, setLastMessageEvent] = useState<{
     conversationId: string;
     text: string;
@@ -78,6 +84,37 @@ const MainNavigator: React.FC = () => {
       setCurrentScreen('main');
     }
   }, [user, isGoogleSession, currentScreen]);
+
+  // On entering main app with no saved location, auto-detect browser GPS or ask once
+  useEffect(() => {
+    if (currentScreen !== 'main' || !user?.id || hasAutoCheckedLocRef.current) return;
+    if (user.userLocation?.latitude && user.userLocation?.longitude) {
+      hasAutoCheckedLocRef.current = true;
+      return;
+    }
+    hasAutoCheckedLocRef.current = true;
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const resolved = await reverseGeocodeCoords(pos.coords.latitude, pos.coords.longitude);
+          try {
+            await Promise.all([
+              api.put('/users/profile', { location: resolved }),
+              api.post('/maps/visibility', { enabled: true }).catch(() => {}),
+            ]);
+          } catch {}
+          updateUser({ userLocation: resolved });
+          setFollowRefreshKey((k) => k + 1);
+        },
+        () => {
+          setShowLocationPicker(true);
+        },
+        { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 }
+      );
+    } else {
+      setShowLocationPicker(true);
+    }
+  }, [currentScreen, user?.id]);
 
   // If Google OAuth returned a verified profile for a new user, navigate straight to Sign Up
   useEffect(() => {
@@ -213,7 +250,10 @@ const MainNavigator: React.FC = () => {
         <ProfileScreen
           userId={selectedProfileId}
           refreshKey={profileRefreshKey}
-          onBack={() => setCurrentScreen('main')}
+          onBack={() => {
+            setFollowRefreshKey((k) => k + 1);
+            setCurrentScreen('main');
+          }}
           onOpenSettings={() => setCurrentScreen('settings')}
           onMessageUser={handleOpenDirectChat}
           onOpenProfile={(id) => {
@@ -311,6 +351,8 @@ const MainNavigator: React.FC = () => {
           <View style={[styles.tabContentPane, activeTab !== 'home' && styles.hiddenPane]}>
             <HomeScreen
               focusedVideoId={focusedReelId}
+              isVisible={activeTab === 'home' && currentScreen === 'main'}
+              refreshKey={followRefreshKey}
               onOpenSearch={() => setCurrentScreen('search')}
               onOpenNotifications={() => setCurrentScreen('notifications')}
               onOpenChat={() => setActiveTab('chat')}
@@ -318,6 +360,8 @@ const MainNavigator: React.FC = () => {
                 setSelectedProfileId(id);
                 setCurrentScreen('view_profile');
               }}
+              onOpenLocationPicker={() => setShowLocationPicker(true)}
+              onFollowChanged={() => setFollowRefreshKey((k) => k + 1)}
             />
           </View>
 
@@ -355,6 +399,8 @@ const MainNavigator: React.FC = () => {
           {/* Tab 4: Explore / Nearby / Map / People */}
           <View style={[styles.tabContentPane, activeTab !== 'explore' && styles.hiddenPane]}>
             <ExploreScreen
+              isVisible={activeTab === 'explore' && currentScreen === 'main'}
+              refreshKey={followRefreshKey}
               onOpenProfile={(id) => {
                 setSelectedProfileId(id);
                 setCurrentScreen('view_profile');
@@ -363,6 +409,8 @@ const MainNavigator: React.FC = () => {
               onMessageUser={handleOpenDirectChat}
               onOpenNotifications={() => setCurrentScreen('notifications')}
               onOpenSearch={() => setCurrentScreen('search')}
+              onOpenLocationPicker={() => setShowLocationPicker(true)}
+              onFollowChanged={() => setFollowRefreshKey((k) => k + 1)}
             />
           </View>
 
@@ -395,10 +443,17 @@ const MainNavigator: React.FC = () => {
             if (tab === 'create') {
               setCurrentScreen('create_video');
             } else {
+              setFollowRefreshKey((k) => k + 1);
               setActiveTab(tab);
             }
           }}
           userAvatarUrl={user?.profile?.avatarUrl}
+        />
+
+        <LocationPickerModal
+          visible={showLocationPicker}
+          onClose={() => setShowLocationPicker(false)}
+          onLocationSaved={() => setFollowRefreshKey((k) => k + 1)}
         />
       </View>
     </MobileFrame>

@@ -30,8 +30,10 @@ import {
   Play,
   Pause,
   Undo2,
+  MapPin,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 import { CommentsModal } from './CommentsModal';
 import { VideoCommentsModal } from './VideoCommentsModal';
 import { NewReplyModal } from './NewReplyModal';
@@ -58,10 +60,14 @@ const CARD_HEIGHT = 440;
 
 interface HomeScreenProps {
   focusedVideoId?: string | null;
+  isVisible?: boolean;
+  refreshKey?: number;
   onOpenSearch?: () => void;
   onOpenNotifications?: () => void;
   onOpenChat?: () => void;
   onOpenProfile?: (userId: string) => void;
+  onOpenLocationPicker?: () => void;
+  onFollowChanged?: () => void;
 }
 
 // 15 Reels starting with @maya.films matching user's video exactly
@@ -112,39 +118,39 @@ const INITIAL_REELS = [
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   focusedVideoId,
+  isVisible = true,
+  refreshKey = 0,
   onOpenSearch,
   onOpenNotifications,
   onOpenChat,
   onOpenProfile,
+  onOpenLocationPicker,
+  onFollowChanged,
 }) => {
   const { colors } = useTheme();
+  const { user: authUser, token: authToken } = useAuth();
 
   // Top header tab: 'following' | 'for_you'
   const [activeTab, setActiveTab] = useState<'following' | 'for_you'>('for_you');
   const [selectedTopic, setSelectedTopic] = useState<string>('All');
+  const [followToast, setFollowToast] = useState<{ text: string; isError?: boolean } | null>(null);
+  const toastTimerRef = useRef<any>(null);
+  const prevFilterRef = useRef({ activeTab, selectedTopic });
 
-  // Reels feed data (live from backend + fallback INITIAL_REELS)
+  const showToastNotice = (text: string, isError = false) => {
+    setFollowToast({ text, isError });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setFollowToast(null), 2600);
+  };
+
+  // Reels feed data (live from backend; empty until synced or offline fallback)
   const [videos, setVideos] = useState<any[]>(INITIAL_REELS);
 
   useEffect(() => {
     const syncHomeFeed = async () => {
       try {
         const live = await fetchLiveFeed(activeTab, selectedTopic, selectedTopic !== 'All');
-        const fallbackTopicFiltered =
-          selectedTopic === 'All'
-            ? INITIAL_REELS
-            : INITIAL_REELS.filter(
-                (r) =>
-                  (r.caption || '').toLowerCase().includes(selectedTopic.toLowerCase()) ||
-                  (r.user?.username || '').toLowerCase().includes(selectedTopic.toLowerCase())
-              );
-        const fallbackList = fallbackTopicFiltered.length > 0 ? fallbackTopicFiltered : INITIAL_REELS;
-        const randomizedFallback =
-          selectedTopic !== 'All'
-            ? [...fallbackList].sort(() => Math.random() - 0.5)
-            : fallbackList;
-
-        if (Array.isArray(live) && live.length > 0) {
+        if (Array.isArray(live)) {
           const mapped = live.map((v: any, idx: number) => ({
             id: v.id,
             user: {
@@ -166,24 +172,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             likeCount: v.likeCount || 0,
             commentCount: v.commentCount || 0,
             shareCount: v.shareCount || 0,
-            countLabel: `${idx + 1}/${live.length}`,
+            countLabel: `${idx + 1}/${Math.max(1, live.length)}`,
             isLiked: Boolean(v.isLiked),
             isFollowing: Boolean(v.isFollowing),
             relationshipStatus: v.relationshipStatus || (v.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
             requestId: v.requestId ?? null,
             isDemo: false,
           }));
-          setVideos([...mapped, ...randomizedFallback.filter((m) => !mapped.some((r: any) => r.id === m.id))]);
-        } else {
-          setVideos(randomizedFallback);
+          setVideos(mapped);
         }
-        setCurrentIndex(0);
+
+        const filterChanged =
+          prevFilterRef.current.activeTab !== activeTab ||
+          prevFilterRef.current.selectedTopic !== selectedTopic;
+        if (filterChanged) {
+          prevFilterRef.current = { activeTab, selectedTopic };
+          setCurrentIndex(0);
+        }
       } catch {
-        // Keep INITIAL_REELS fallback if backend offline
+        // Keep fallback only when backend offline on For You tab
+        if (activeTab === 'for_you' && videos.length === 0) {
+          setVideos(INITIAL_REELS);
+        }
       }
     };
 
-    syncHomeFeed();
+    if (isVisible) {
+      void syncHomeFeed();
+    }
     let socket: any;
     try {
       socket = getSyncSocket();
@@ -192,7 +208,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       socket.on('follow:removed', syncHomeFeed);
       socket.on('follow_request:accepted', syncHomeFeed);
     } catch {}
-    const onFocus = () => syncHomeFeed();
+    const onFocus = () => {
+      if (isVisible) void syncHomeFeed();
+    };
     if (typeof window !== 'undefined') window.addEventListener('focus', onFocus);
 
     return () => {
@@ -204,7 +222,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       }
       if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
     };
-  }, [activeTab, selectedTopic]);
+  }, [activeTab, selectedTopic, authUser?.id, authToken, isVisible, refreshKey]);
 
   // Current active index in full-screen vertical feed
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -531,6 +549,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       (cur.user?.username && v.user?.username === cur.user.username);
 
     const st = cur.relationshipStatus || (cur.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING');
+    const handle = cur.user?.username ? `@${cur.user.username}` : 'creator';
     try {
       if (st === 'FOLLOWING' || st === 'MUTUAL') {
         const r = await unfollowUser(targetKey);
@@ -541,6 +560,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               : v
           )
         );
+        onFollowChanged?.();
+        showToastNotice(`Unfollowed ${handle}`);
       } else if (st === 'REQUESTED' && cur.requestId) {
         await cancelFollowRequestApi(cur.requestId);
         setVideos((prev) =>
@@ -550,22 +571,31 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               : v
           )
         );
+        onFollowChanged?.();
+        showToastNotice(`Cancelled request to ${handle}`);
       } else {
         const r = await followUser(targetKey);
+        const nextStatus = r.relationshipStatus || (r.isFollowing ? 'FOLLOWING' : 'REQUESTED');
         setVideos((prev) =>
           prev.map((v) =>
             isSameCreator(v)
               ? {
                   ...v,
                   isFollowing: Boolean(r.isFollowing),
-                  relationshipStatus: r.relationshipStatus || (r.isFollowing ? 'FOLLOWING' : 'REQUESTED'),
+                  relationshipStatus: nextStatus,
                   requestId: r.requestId || null,
                 }
               : v
           )
         );
+        onFollowChanged?.();
+        showToastNotice(
+          r.isFollowing ? `✓ Following ${handle}` : `Follow request sent to ${handle}`
+        );
       }
-    } catch {}
+    } catch (err: any) {
+      showToastNotice(err?.response?.data?.message || 'Sign in to follow creators', true);
+    }
   };
 
   const scrollToNext = () => {
@@ -584,7 +614,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   // 1. RENDER FULL-SCREEN VERTICAL REEL ITEM
   // =========================================================================
   const renderVideoItem = ({ item, index }: { item: any; index: number }) => {
-    const isFocused = index === currentIndex && !isDeckMode;
+    const isFocused = index === currentIndex && !isDeckMode && isVisible;
     const cardHeight = containerHeight > 0 ? containerHeight : 660;
 
     return (
@@ -747,18 +777,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 >
                   <LinearGradient
                     colors={
-                      item.isFollowing || item.relationshipStatus === 'REQUESTED'
-                        ? ['rgba(255,255,255,0.25)', 'rgba(255,255,255,0.15)']
+                      item.isFollowing
+                        ? ['rgba(16, 185, 129, 0.28)', 'rgba(5, 150, 105, 0.22)']
+                        : item.relationshipStatus === 'REQUESTED'
+                        ? ['rgba(245, 158, 11, 0.28)', 'rgba(217, 119, 6, 0.2)']
                         : [colors.gradientStart, colors.gradientEnd]
                     }
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 0 }}
-                    style={styles.followButtonGradient}
+                    style={[
+                      styles.followButtonGradient,
+                      item.isFollowing && { borderWidth: 1, borderColor: '#10B981' },
+                      item.relationshipStatus === 'REQUESTED' && { borderWidth: 1, borderColor: '#F59E0B' },
+                    ]}
                   >
                     {item.isFollowing ? (
                       <View style={styles.followingRow}>
-                        <Check size={11} color="#FFFFFF" strokeWidth={3} style={{ marginRight: 3 }} />
-                        <Text style={styles.followButtonText}>Following</Text>
+                        <Check size={11} color="#34D399" strokeWidth={3} style={{ marginRight: 3 }} />
+                        <Text style={[styles.followButtonText, { color: '#D1FAE5' }]}>Following</Text>
                       </View>
                     ) : (
                       <Text style={styles.followButtonText}>
@@ -1357,10 +1393,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* Right: Search & Bell Buttons */}
+          {/* Right: Location, Search & Bell Buttons */}
           <View style={styles.rightTopButtons}>
+            {onOpenLocationPicker && (
+              <TouchableOpacity
+                style={[
+                  styles.topCircleIconBtn,
+                  {
+                    width: 'auto',
+                    paddingHorizontal: 9,
+                    flexDirection: 'row',
+                    gap: 4,
+                    borderColor: authUser?.userLocation?.city ? 'rgba(0, 242, 254, 0.45)' : 'rgba(255,255,255,0.18)',
+                  },
+                ]}
+                onPress={onOpenLocationPicker}
+                activeOpacity={0.8}
+              >
+                <MapPin size={14} color="#00F2FE" strokeWidth={2.4} />
+                <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700', maxWidth: 68 }} numberOfLines={1}>
+                  {authUser?.userLocation?.city || 'Location'}
+                </Text>
+              </TouchableOpacity>
+            )}
+
             <TouchableOpacity
-              style={styles.topCircleIconBtn}
+              style={[styles.topCircleIconBtn, { marginLeft: 6 }]}
               onPress={onOpenSearch}
               activeOpacity={0.8}
             >
@@ -1368,13 +1426,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.topCircleIconBtn, { marginLeft: 8 }]}
+              style={[styles.topCircleIconBtn, { marginLeft: 6 }]}
               onPress={onOpenNotifications || onOpenChat}
               activeOpacity={0.8}
             >
               <Bell size={17} color="#FFFFFF" strokeWidth={2.2} />
             </TouchableOpacity>
           </View>
+        </View>
+      )}
+
+      {/* Floating Follow Feedback Toast */}
+      {followToast && (
+        <View
+          style={{
+            position: 'absolute',
+            top: Platform.OS === 'ios' ? 136 : 104,
+            alignSelf: 'center',
+            zIndex: 120,
+            backgroundColor: followToast.isError ? 'rgba(185, 28, 28, 0.94)' : 'rgba(16, 185, 129, 0.94)',
+            paddingHorizontal: 14,
+            paddingVertical: 7,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: 'rgba(255,255,255,0.28)',
+          }}
+        >
+          <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>{followToast.text}</Text>
         </View>
       )}
 
@@ -1427,26 +1505,45 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       )}
 
       {/* 2. FULL-SCREEN VERTICAL REEL FEED (Always mounted, paused when in deck mode) */}
-      <FlatList
-        ref={flatListRef}
-        data={videos}
-        renderItem={renderVideoItem}
-        keyExtractor={(item) => item.id}
-        pagingEnabled
-        showsVerticalScrollIndicator={false}
-        onMomentumScrollEnd={(e) => {
-          const h = containerHeight > 0 ? containerHeight : 660;
-          const index = Math.round(e.nativeEvent.contentOffset.y / h);
-          if (index !== currentIndex) {
-            setIsPaused(false);
-          }
-          setCurrentIndex(index);
-        }}
-        snapToInterval={containerHeight > 0 ? containerHeight : 660}
-        snapToAlignment="start"
-        decelerationRate="fast"
-        style={styles.flatList}
-      />
+      {videos.length === 0 ? (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, backgroundColor: '#0B0814' }}>
+          <Text style={{ color: '#FFFFFF', fontSize: 17, fontWeight: '800', marginBottom: 8 }}>
+            {activeTab === 'following' ? 'No Following Moments Yet' : 'No Moments Available'}
+          </Text>
+          <Text style={{ color: '#94A3B8', fontSize: 13, textAlign: 'center', marginBottom: 18 }}>
+            {activeTab === 'following'
+              ? 'Follow creators on For You or Explore to see their Moments here.'
+              : 'Pull or switch back to refresh live reels.'}
+          </Text>
+          <TouchableOpacity
+            onPress={() => setActiveTab('for_you')}
+            style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: colors.primary }}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>Browse For You</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <FlatList
+          ref={flatListRef}
+          data={videos}
+          renderItem={renderVideoItem}
+          keyExtractor={(item) => item.id}
+          pagingEnabled
+          showsVerticalScrollIndicator={false}
+          onMomentumScrollEnd={(e) => {
+            const h = containerHeight > 0 ? containerHeight : 660;
+            const index = Math.round(e.nativeEvent.contentOffset.y / h);
+            if (index !== currentIndex) {
+              setIsPaused(false);
+            }
+            setCurrentIndex(index);
+          }}
+          snapToInterval={containerHeight > 0 ? containerHeight : 660}
+          snapToAlignment="start"
+          decelerationRate="fast"
+          style={styles.flatList}
+        />
+      )}
 
       {/* 3. 3D STACKED CARD DECK OVERLAY (Cards physically stacked on top of each other) */}
       {isDeckMode && (

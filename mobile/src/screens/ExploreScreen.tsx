@@ -44,24 +44,33 @@ import {
   LocationAutocompleteField,
   SelectedLocationValue,
 } from '../components/LocationAutocompleteField';
+import { reverseGeocodeCoords } from '../utils/location';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 interface ExploreScreenProps {
+  isVisible?: boolean;
+  refreshKey?: number;
   onOpenProfile?: (userId: string) => void;
   onOpenChat?: () => void;
   onMessageUser?: (userId: string) => void;
   onOpenNotifications?: () => void;
   onOpenSearch?: () => void;
   onSelectVideo?: (video: any) => void;
+  onOpenLocationPicker?: () => void;
+  onFollowChanged?: () => void;
 }
 
 export const ExploreScreen: React.FC<ExploreScreenProps> = ({
+  isVisible = true,
+  refreshKey = 0,
   onOpenProfile,
   onOpenChat,
   onMessageUser,
   onOpenNotifications,
   onOpenSearch,
+  onOpenLocationPicker,
+  onFollowChanged,
 }) => {
   const { colors } = useTheme();
   const { user: authUser, updateUser } = useAuth();
@@ -98,6 +107,14 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   }));
   const [nearbyPeople, setNearbyPeople] = useState<any[]>([]);
   const [allCreators, setAllCreators] = useState<any[]>([]);
+  const [exploreToast, setExploreToast] = useState<string | null>(null);
+  const exploreToastTimerRef = useRef<any>(null);
+
+  const showExploreToast = (msg: string) => {
+    setExploreToast(msg);
+    if (exploreToastTimerRef.current) clearTimeout(exploreToastTimerRef.current);
+    exploreToastTimerRef.current = setTimeout(() => setExploreToast(null), 2400);
+  };
 
   useEffect(() => {
     if (authUser?.userLocation?.latitude && authUser?.userLocation?.longitude) {
@@ -105,8 +122,21 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         lat: authUser.userLocation.latitude,
         lng: authUser.userLocation.longitude,
       });
+      setSelectedLocationMeta({
+        latitude: authUser.userLocation.latitude,
+        longitude: authUser.userLocation.longitude,
+        address: authUser.userLocation.address || null,
+        city: authUser.userLocation.city || null,
+        state: authUser.userLocation.state || null,
+        country: authUser.userLocation.country || null,
+      });
     }
-  }, [authUser?.userLocation?.latitude, authUser?.userLocation?.longitude]);
+  }, [
+    authUser?.userLocation?.latitude,
+    authUser?.userLocation?.longitude,
+    authUser?.userLocation?.city,
+    authUser?.userLocation?.address,
+  ]);
 
   const parseRadiusMeters = (label: string) => {
     if (label.includes('100')) return 100;
@@ -127,17 +157,14 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const requestLiveLocation = () => {
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
+        async (pos) => {
           const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
           setUserCoords(next);
-          setSelectedLocationMeta((prev) => ({
-            latitude: next.lat,
-            longitude: next.lng,
-            address: prev?.address || 'Live GPS Location',
-            city: prev?.city || 'Current Area',
-            state: prev?.state || null,
-            country: prev?.country || null,
-          }));
+          const resolved = await reverseGeocodeCoords(next.lat, next.lng);
+          setSelectedLocationMeta(resolved);
+          if (updateUser) {
+            updateUser({ userLocation: resolved });
+          }
         },
         () => {},
         { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
@@ -150,6 +177,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!isVisible) return;
     api
       .get('/explore', { params: { tab: 'users', _t: Date.now() } })
       .then((res) => {
@@ -178,9 +206,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         );
       })
       .catch(() => {});
-  }, [authUser?.id]);
+  }, [authUser?.id, isVisible, refreshKey]);
 
   useEffect(() => {
+    if (!isVisible) return;
     if (!isLocationEnabled || !isDiscoverable) {
       setNearbyPeople([]);
       return;
@@ -224,7 +253,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         );
       })
       .catch(() => {});
-  }, [userCoords.lat, userCoords.lng, distanceFilter, isLocationEnabled, isDiscoverable]);
+  }, [userCoords.lat, userCoords.lng, distanceFilter, isLocationEnabled, isDiscoverable, isVisible, refreshKey]);
 
   const handleFollowTogglePerson = async (person: any) => {
     if (!person?.id) return;
@@ -243,12 +272,16 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         setNearbyPeople((prev) => prev.map((p) => patchPerson(p, upd)));
         setAllCreators((prev) => prev.map((p) => patchPerson(p, upd)));
         setSelectedUser((prev: any) => (prev && prev.id === person.id ? { ...prev, ...upd } : prev));
+        onFollowChanged?.();
+        showExploreToast(`Unfollowed @${person.username}`);
       } else if (curStatus === 'REQUESTED' && person.requestId) {
         await cancelFollowRequestApi(person.requestId);
         const upd = { isFollowing: false, relationshipStatus: 'NOT_FOLLOWING', requestId: null };
         setNearbyPeople((prev) => prev.map((p) => patchPerson(p, upd)));
         setAllCreators((prev) => prev.map((p) => patchPerson(p, upd)));
         setSelectedUser((prev: any) => (prev && prev.id === person.id ? { ...prev, ...upd } : prev));
+        onFollowChanged?.();
+        showExploreToast(`Cancelled request to @${person.username}`);
       } else {
         const r = await followUser(person.id);
         const upd = {
@@ -260,6 +293,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         setNearbyPeople((prev) => prev.map((p) => patchPerson(p, upd)));
         setAllCreators((prev) => prev.map((p) => patchPerson(p, upd)));
         setSelectedUser((prev: any) => (prev && prev.id === person.id ? { ...prev, ...upd } : prev));
+        onFollowChanged?.();
+        showExploreToast(r.isFollowing ? `✓ Following @${person.username}` : `Requested @${person.username}`);
       }
     } catch {}
   };
@@ -518,10 +553,30 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* Right: Search & Bell Buttons */}
+        {/* Right: Location, Search & Bell Buttons */}
         <View style={styles.rightTopButtons}>
           <TouchableOpacity
-            style={styles.topCircleIconBtn}
+            style={[
+              styles.topCircleIconBtn,
+              {
+                width: 'auto',
+                paddingHorizontal: 9,
+                flexDirection: 'row',
+                gap: 4,
+                borderColor: selectedLocationMeta?.city ? 'rgba(0, 242, 254, 0.45)' : 'rgba(255,255,255,0.18)',
+              },
+            ]}
+            onPress={() => (onOpenLocationPicker ? onOpenLocationPicker() : setShowDiscoverySettings(true))}
+            activeOpacity={0.8}
+          >
+            <MapPin size={14} color="#00F2FE" strokeWidth={2.4} />
+            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700', maxWidth: 68 }} numberOfLines={1}>
+              {selectedLocationMeta?.city || 'Location'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.topCircleIconBtn, { marginLeft: 6 }]}
             onPress={() => (onOpenSearch ? onOpenSearch() : setShowSearchBar(!showSearchBar))}
             activeOpacity={0.8}
           >
@@ -529,7 +584,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.topCircleIconBtn, { marginLeft: 8 }]}
+            style={[styles.topCircleIconBtn, { marginLeft: 6 }]}
             onPress={() => (onOpenNotifications ? onOpenNotifications() : onOpenChat && onOpenChat())}
             activeOpacity={0.8}
           >
@@ -671,6 +726,25 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         </View>
       )}
 
+      {exploreToast && (
+        <View
+          style={{
+            position: 'absolute',
+            top: 96,
+            alignSelf: 'center',
+            zIndex: 140,
+            backgroundColor: 'rgba(16, 185, 129, 0.94)',
+            paddingHorizontal: 14,
+            paddingVertical: 7,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: 'rgba(255,255,255,0.28)',
+          }}
+        >
+          <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>{exploreToast}</Text>
+        </View>
+      )}
+
       {/* 4. MAIN CONTENT AREA DEPENDING ON ACTIVE SEGMENT */}
       <View style={styles.contentContainer}>
         {/* ============================================================== */}
@@ -761,16 +835,45 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                         colors={['#EC4899', '#8B5CF6', '#06B6D4']}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 1 }}
-                        style={{ padding: 2, borderRadius: 26, position: 'relative' }}
+                        style={{
+                          width: 50,
+                          height: 50,
+                          borderRadius: 25,
+                          padding: 2,
+                          marginRight: 12,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          position: 'relative',
+                        }}
                       >
                         {person.isInitialAvatar ? (
-                          <View style={[styles.avatarInitialCircle, { backgroundColor: '#1F1937', borderWidth: 0 }]}>
+                          <View
+                            style={[
+                              styles.avatarInitialCircle,
+                              {
+                                width: 46,
+                                height: 46,
+                                borderRadius: 23,
+                                marginRight: 0,
+                                backgroundColor: '#1F1937',
+                                borderWidth: 0,
+                              },
+                            ]}
+                          >
                             <Text style={[styles.avatarInitialLetter, { color: '#FFFFFF' }]}>
                               {person.initial}
                             </Text>
                           </View>
                         ) : (
-                          <Image source={{ uri: person.avatarUrl }} style={[styles.avatarPhoto, { borderWidth: 0 }]} />
+                          <Image
+                            source={{ uri: person.avatarUrl }}
+                            style={{
+                              width: 46,
+                              height: 46,
+                              borderRadius: 23,
+                              backgroundColor: '#1F1937',
+                            }}
+                          />
                         )}
                         <View
                           style={{
@@ -2263,8 +2366,8 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   pinInitialCircle: {
-    width: '100%',
-    height: '100%',
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#1E1836',
@@ -2275,8 +2378,8 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   pinPhoto: {
-    width: '100%',
-    height: '100%',
+    width: 40,
+    height: 40,
     resizeMode: 'cover',
   },
   pinDemoBadge: {
@@ -2406,8 +2509,8 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   cardPhoto: {
-    width: '100%',
-    height: '100%',
+    width: 36,
+    height: 36,
   },
   cardInfo: {
     justifyContent: 'center',
@@ -2647,8 +2750,8 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   avatarPhoto: {
-    width: '100%',
-    height: '100%',
+    width: 44,
+    height: 44,
   },
   peopleMeta: {
     flex: 1,
