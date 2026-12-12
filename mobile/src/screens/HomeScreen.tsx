@@ -692,8 +692,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               if (!el) return;
               el.muted = isMuted;
               if (isFocused && !isPaused) {
-                el.play?.().catch(() => {});
-              } else {
+                if (el.paused) el.play?.().catch(() => {});
+              } else if (!el.paused) {
                 el.pause?.();
               }
             }}
@@ -1901,17 +1901,17 @@ const styles = StyleSheet.create({
   // MUTE BUTTON
   muteButton: {
     position: 'absolute',
-    top: 64,
-    right: 16,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    top: Platform.OS === 'ios' ? 142 : 108,
+    right: 14,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 10,
+    zIndex: 90,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
+    borderColor: 'rgba(255, 255, 255, 0.22)',
   },
 
   // RIGHT ACTIONS COLUMN (Shifted higher so it sits cleanly above the small preview card)
