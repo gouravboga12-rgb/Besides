@@ -525,7 +525,8 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         {capturedMedia.type === 'video' ? (
           <VideoPlayer
             source={{ uri: capturedMedia.uri }}
-            style={StyleSheet.absoluteFillObject}
+            style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
+            videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
             resizeMode={ResizeMode.CONTAIN}
             shouldPlay
             isLooping

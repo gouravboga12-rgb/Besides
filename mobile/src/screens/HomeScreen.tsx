@@ -632,7 +632,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Full-screen Video Player */}
         <Video
           source={{ uri: item.videoUrl }}
-          style={StyleSheet.absoluteFillObject}
+          style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
+          videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
           resizeMode={ResizeMode.CONTAIN}
           shouldPlay={isFocused && !isPaused}
           isLooping
@@ -1119,7 +1120,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {isActive && (
             <Video
               source={{ uri: item.videoUrl }}
-              style={StyleSheet.absoluteFillObject}
+              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
+              videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
               resizeMode={ResizeMode.CONTAIN}
               shouldPlay={isDeckMode && !isDeckPaused}
               isLooping
