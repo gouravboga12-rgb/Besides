@@ -1,1729 +1,1103 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Image,
-  TextInput,
-  ScrollView,
-  Platform,
-  Animated,
   ActivityIndicator,
-  Dimensions,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { Video as VideoPlayer, ResizeMode } from 'expo-av';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as ImagePicker from 'expo-image-picker';
 import {
-  X,
-  Music,
-  RotateCw,
-  Sparkles,
-  Timer,
-  LayoutGrid,
-  Maximize2,
-  Palette,
-  ChevronDown,
-  Check,
-  RotateCcw,
-  SlidersHorizontal,
-  Send,
-  Square,
   Camera,
-  Image as ImageIcon,
-  Plus,
-  Play,
-  Volume2,
-  VolumeX,
+  Check,
+  Film,
+  Globe,
+  Hash,
+  Lock,
+  Music,
+  RotateCcw,
+  Scissors,
+  Send,
+  Sparkles,
+  Square,
+  Type,
+  Upload,
+  UserPlus,
+  Users,
+  X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { useAuth } from '../context/AuthContext';
-import * as ImagePicker from 'expo-image-picker';
-import api from '../services/api';
-
-const { width: WINDOW_WIDTH, height: WINDOW_HEIGHT } = Dimensions.get('window');
+import api, { fetchChallenges, presignReelUpload, publishReel } from '../services/api';
+import { LocationAutocompleteField, SelectedLocationValue } from '../components/LocationAutocompleteField';
 
 interface CreateVideoScreenProps {
   onClose: () => void;
-  onPublishSuccess: () => void;
+  onPublishSuccess?: () => void;
 }
 
-type CameraMode = '10m' | '60s' | '15s' | 'PHOTO';
-type BottomTab = 'LIVE' | 'CAMERA' | 'CREATE';
-
-const CAMERA_MODES: CameraMode[] = ['10m', '60s', '15s', 'PHOTO'];
-const REEL_CATEGORIES = ['General', 'Travel', 'Tech', 'Food', 'Music', 'Fitness', 'Fashion', 'Comedy'];
-
-const FILTER_PRESETS = [
-  { id: 'normal', name: 'Normal', color: 'transparent', swatch: '#334155' },
-  { id: 'glow', name: 'Beside Glow', color: 'rgba(224, 40, 125, 0.18)', swatch: '#E0287D' },
-  { id: 'neon', name: 'Cyber Neon', color: 'rgba(139, 92, 246, 0.22)', swatch: '#8B5CF6' },
-  { id: 'sunset', name: 'Golden Hour', color: 'rgba(245, 158, 11, 0.18)', swatch: '#F59E0B' },
-  { id: 'vintage', name: 'Film 90s', color: 'rgba(16, 185, 129, 0.15)', swatch: '#10B981' },
+const CATEGORIES = [
+  'Travel',
+  'Food',
+  'Fashion',
+  'Fitness',
+  'Entertainment',
+  'Education',
+  'Tech',
+  'Sports',
+  'Lifestyle',
+  'Comedy',
 ];
 
-const SOUND_TRACKS = [
-  { id: 's1', title: 'Beside Hits • Trending Beats', duration: '0:15', artist: 'Beside Original' },
-  { id: 's2', title: 'City Night Lights • Lo-Fi Pop', duration: '0:30', artist: 'Neo Echo' },
-  { id: 's3', title: 'Sunset Chill & Bounce', duration: '0:15', artist: 'DJ Madrid' },
-  { id: 's4', title: 'Electronic Pulse 128 BPM', duration: '0:60', artist: 'Synth Wave' },
+const FILTERS = [
+  { id: 'normal', label: 'Normal', color: 'transparent' },
+  { id: 'warm', label: 'Warm', color: 'rgba(245, 158, 11, 0.14)' },
+  { id: 'cool', label: 'Cool', color: 'rgba(56, 189, 248, 0.14)' },
+  { id: 'vivid', label: 'Vivid', color: 'rgba(224, 40, 125, 0.12)' },
 ];
+
+const captureVideoMetaAndThumb = (
+  videoUrl: string
+): Promise<{ blob: Blob | null; duration: number; width: number; height: number }> => {
+  if (typeof document === 'undefined') {
+    return Promise.resolve({ blob: null, duration: 15, width: 720, height: 1280 });
+  }
+  return new Promise((resolve) => {
+    const vid = document.createElement('video');
+    vid.crossOrigin = 'anonymous';
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.preload = 'auto';
+    let settled = false;
+
+    const finish = (blob: Blob | null, dur: number, w: number, h: number) => {
+      if (settled) return;
+      settled = true;
+      vid.src = '';
+      resolve({
+        blob,
+        duration: dur > 0 && Number.isFinite(dur) ? dur : 15,
+        width: w || 720,
+        height: h || 1280,
+      });
+    };
+
+    const timer = setTimeout(() => finish(null, 15, 720, 1280), 4000);
+
+    vid.onloadedmetadata = () => {
+      try {
+        vid.currentTime = vid.duration && Number.isFinite(vid.duration) ? Math.min(0.5, vid.duration / 3) : 0;
+      } catch {}
+    };
+
+    vid.onseeked = () => {
+      try {
+        const w = vid.videoWidth || 720;
+        const h = vid.videoHeight || 1280;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          clearTimeout(timer);
+          finish(null, vid.duration, w, h);
+          return;
+        }
+        ctx.drawImage(vid, 0, 0, w, h);
+        canvas.toBlob(
+          (blob) => {
+            clearTimeout(timer);
+            finish(blob, vid.duration, w, h);
+          },
+          'image/jpeg',
+          0.82
+        );
+      } catch {
+        clearTimeout(timer);
+        finish(null, vid.duration, vid.videoWidth, vid.videoHeight);
+      }
+    };
+
+    vid.onerror = () => {
+      clearTimeout(timer);
+      finish(null, 15, 720, 1280);
+    };
+
+    vid.src = videoUrl;
+  });
+};
 
 export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   onClose,
   onPublishSuccess,
 }) => {
   const { colors } = useTheme();
-  const { user } = useAuth();
 
-  // Mode Selection: '10m' | '60s' | '15s' | 'PHOTO'
-  const [activeMode, setActiveMode] = useState<CameraMode>('15s');
-  const [selectedCategory, setSelectedCategory] = useState<string>('General');
-  // Bottom-most bar tabs: 'LIVE' | 'CAMERA' | 'CREATE'
-  const [activeBottomTab, setActiveBottomTab] = useState<BottomTab>('CAMERA');
+  // Step 1: Capture / Select video
+  const [videoUri, setVideoUri] = useState<string | null>(null);
+  const [videoFile, setVideoFile] = useState<File | Blob | null>(null);
+  const [thumbBlob, setThumbBlob] = useState<Blob | null>(null);
+  const [durationSec, setDurationSec] = useState<number>(0);
+  const [fileSizeMb, setFileSizeMb] = useState<number>(0);
+  const [dimensions, setDimensions] = useState<{ width: number; height: number }>({
+    width: 720,
+    height: 1280,
+  });
 
-  // Toolbar settings
-  const [isFrontCamera, setIsFrontCamera] = useState(true);
-  const [isBeautyOn, setIsBeautyOn] = useState(false);
-  const [timerSeconds, setTimerSeconds] = useState<number>(0); // 0, 3, 10
-  const [isGridOn, setIsGridOn] = useState(false);
-  const [isFullAspect, setIsFullAspect] = useState(true);
-  const [selectedFilter, setSelectedFilter] = useState(FILTER_PRESETS[0]);
-  const [selectedSound, setSelectedSound] = useState<string | null>(null);
-
-  // Modals & Panels
-  const [showSoundModal, setShowSoundModal] = useState(false);
-  const [showFilterPicker, setShowFilterPicker] = useState(false);
-  const [showTimerNotice, setShowTimerNotice] = useState<string | null>(null);
-
-  // Capture & Recording state
+  // Webcam recording state
   const [isRecording, setIsRecording] = useState(false);
-  const [recordedSeconds, setRecordedSeconds] = useState(0);
-  const [countdownNum, setCountdownNum] = useState<number | null>(null);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const liveVideoRef = useRef<any>(null);
+  const timerRef = useRef<any>(null);
+  const secondsRef = useRef(0);
 
-  // Post capture preview state
-  const [capturedMedia, setCapturedMedia] = useState<{
-    type: 'photo' | 'video';
-    uri: string;
-    mimeType?: string;
-  } | null>(null);
+  // Step 2: Editing state
+  const [selectedFilter, setSelectedFilter] = useState(FILTERS[0]);
+  const [textOverlay, setTextOverlay] = useState('');
+  const [trimStart, setTrimStart] = useState(0);
+  const [trimEnd, setTrimEnd] = useState(60);
+  const [originalVolume, setOriginalVolume] = useState(100);
+
+  // Step 3: Metadata, Tagging, Location, Challenge & Privacy
+  const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [hasLiveWebcam, setHasLiveWebcam] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState('Travel');
+  const [challenges, setChallenges] = useState<any[]>([]);
+  const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(null);
+  const [locationVal, setLocationVal] = useState<SelectedLocationValue | null>(null);
 
-  // Animations
-  const flashAnim = useRef(new Animated.Value(0)).current;
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  const progressAnim = useRef(new Animated.Value(0)).current;
-  const focusScaleAnim = useRef(new Animated.Value(1)).current;
-  const recordTimerRef = useRef<any>(null);
+  // People Tagging
+  const [tagQuery, setTagQuery] = useState('');
+  const [tagResults, setTagResults] = useState<any[]>([]);
+  const [taggedUsers, setTaggedUsers] = useState<any[]>([]);
 
-  // Web camera & MediaRecorder references
-  const webcamVideoRef = useRef<any>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const mediaRecorderRef = useRef<any>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
-  const [cameraNotice, setCameraNotice] = useState<string | null>(null);
+  // Privacy & Audience
+  const [audience, setAudience] = useState<'public' | 'followers'>('public');
+  const [commentsEnabled, setCommentsEnabled] = useState(true);
+  const [sharingEnabled, setSharingEnabled] = useState(true);
+  const [downloadsEnabled, setDownloadsEnabled] = useState(true);
+  const [remixEnabled, setRemixEnabled] = useState(true);
 
-  // Attempt live webcam + audio stream on Web browsers
+  // Publishing state
+  const [publishing, setPublishing] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [publishError, setPublishError] = useState<string | null>(null);
+
   useEffect(() => {
-    let active = true;
-    const startCamera = async () => {
-      if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        return;
-      }
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
-        mediaStreamRef.current = null;
-      }
-      try {
-        let stream: MediaStream;
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: isFrontCamera ? 'user' : 'environment' },
-            audio: true,
-          });
-        } catch {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: isFrontCamera ? 'user' : 'environment' },
-            audio: false,
-          });
-        }
-        if (!active) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        mediaStreamRef.current = stream;
-        if (webcamVideoRef.current) {
-          webcamVideoRef.current.srcObject = stream;
-          webcamVideoRef.current.play().catch(() => {});
-        }
-        setHasLiveWebcam(true);
-        setCameraNotice(null);
-      } catch {
-        setHasLiveWebcam(false);
-        setCameraNotice('Camera permission unavailable. Tap Upload below to post a real video or image.');
-      }
-    };
-
-    void startCamera();
-
+    fetchChallenges().then(setChallenges).catch(() => {});
     return () => {
-      active = false;
-      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        try {
-          mediaRecorderRef.current.stop();
-        } catch {}
-      }
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
-        mediaStreamRef.current = null;
-      }
+      stopWebcam();
     };
-  }, [isFrontCamera]);
+  }, []);
 
-  // Pulsing animation for recording shutter
   useEffect(() => {
-    if (isRecording) {
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, { toValue: 1.15, duration: 600, useNativeDriver: true }),
-          Animated.timing(pulseAnim, { toValue: 1.0, duration: 600, useNativeDriver: true }),
-        ])
-      ).start();
-    } else {
-      pulseAnim.setValue(1.0);
-    }
-  }, [isRecording]);
-
-  // Animate focus ring on tap
-  const handleViewfinderTap = () => {
-    focusScaleAnim.setValue(1.4);
-    Animated.spring(focusScaleAnim, {
-      toValue: 1.0,
-      friction: 4,
-      tension: 60,
-      useNativeDriver: true,
-    }).start();
-  };
-
-  // Flip Camera
-  const handleFlipCamera = () => {
-    setIsFrontCamera((prev) => !prev);
-  };
-
-  // Toggle Beauty Filter
-  const handleToggleBeauty = () => {
-    setIsBeautyOn((prev) => !prev);
-  };
-
-  // Toggle Timer (Off -> 3s -> 10s)
-  const handleCycleTimer = () => {
-    if (timerSeconds === 0) {
-      setTimerSeconds(3);
-      setShowTimerNotice('Timer: 3s');
-    } else if (timerSeconds === 3) {
-      setTimerSeconds(10);
-      setShowTimerNotice('Timer: 10s');
-    } else {
-      setTimerSeconds(0);
-      setShowTimerNotice('Timer: Off');
-    }
-    setTimeout(() => setShowTimerNotice(null), 1800);
-  };
-
-  // Trigger Capture (Photo Snap or Video Start/Stop)
-  const handleShutterPress = () => {
-    if (timerSeconds > 0 && countdownNum === null && !isRecording) {
-      // Run countdown
-      let count = timerSeconds;
-      setCountdownNum(count);
-      const interval = setInterval(() => {
-        count -= 1;
-        if (count <= 0) {
-          clearInterval(interval);
-          setCountdownNum(null);
-          executeCaptureAction();
-        } else {
-          setCountdownNum(count);
-        }
-      }, 1000);
+    const q = tagQuery.trim().replace(/^@+/, '');
+    if (q.length < 2) {
+      setTagResults([]);
       return;
     }
+    const t = setTimeout(() => {
+      api
+        .get('/explore', { params: { tab: 'users', q } })
+        .then((res) => setTagResults(Array.isArray(res.data?.users) ? res.data.users.slice(0, 5) : []))
+        .catch(() => setTagResults([]));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [tagQuery]);
 
-    executeCaptureAction();
-  };
-
-  const stopWebRecording = () => {
-    if (recordTimerRef.current) clearInterval(recordTimerRef.current);
-    setIsRecording(false);
-    const rec = mediaRecorderRef.current;
-    if (rec && rec.state !== 'inactive') {
-      try {
-        rec.stop();
-      } catch {}
-    }
-  };
-
-  const executeCaptureAction = async () => {
-    if (activeMode === 'PHOTO') {
-      // Real-time Camera Photo Snapshot
-      if (Platform.OS === 'web') {
-        const videoEl = webcamVideoRef.current as HTMLVideoElement | null;
-        if (!hasLiveWebcam || !videoEl || videoEl.videoWidth === 0) {
-          setShowTimerNotice('No live camera — tap Upload below to pick a photo');
-          setTimeout(() => setShowTimerNotice(null), 2600);
-          return;
-        }
-        Animated.sequence([
-          Animated.timing(flashAnim, { toValue: 1, duration: 70, useNativeDriver: true }),
-          Animated.timing(flashAnim, { toValue: 0, duration: 140, useNativeDriver: true }),
-        ]).start();
-
-        const canvas = document.createElement('canvas');
-        canvas.width = videoEl.videoWidth;
-        canvas.height = videoEl.videoHeight;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          if (isFrontCamera) {
-            ctx.translate(canvas.width, 0);
-            ctx.scale(-1, 1);
-          }
-          ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
-          setUploadError(null);
-          setCapturedMedia({ type: 'photo', uri: dataUrl, mimeType: 'image/jpeg' });
-        }
-        return;
-      }
-
-      try {
-        const camRes = await ImagePicker.launchCameraAsync({
-          mediaTypes: ImagePicker.MediaTypeOptions.Images,
-          quality: 0.9,
-        });
-        if (!camRes.canceled && camRes.assets?.[0]) {
-          const asset = camRes.assets[0];
-          setCapturedMedia({
-            type: 'photo',
-            uri: asset.uri,
-            mimeType: (asset as any).mimeType || 'image/jpeg',
-          });
-        }
-      } catch {
-        setShowTimerNotice('Use Upload below to pick a photo');
-        setTimeout(() => setShowTimerNotice(null), 2400);
-      }
-      return;
-    }
-
-    // Real-time Video Recording (15s, 60s, 10m)
-    if (isRecording) {
-      stopWebRecording();
-      return;
-    }
-
-    if (Platform.OS === 'web') {
-      const stream = mediaStreamRef.current;
-      const RecorderCtor = (window as any).MediaRecorder;
-      if (!hasLiveWebcam || !stream || !RecorderCtor) {
-        setShowTimerNotice('No live camera — tap Upload below to pick a video');
-        setTimeout(() => setShowTimerNotice(null), 2600);
-        return;
-      }
-
-      const preferredTypes = ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
-      const supportedMime =
-        preferredTypes.find((t) => RecorderCtor.isTypeSupported?.(t)) || 'video/webm';
-
-      recordedChunksRef.current = [];
-      const recorder = new RecorderCtor(stream, { mimeType: supportedMime });
-      recorder.ondataavailable = (ev: any) => {
-        if (ev?.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
-      };
-      recorder.onstop = () => {
-        const cleanMime = supportedMime.split(';')[0];
-        const blob = new Blob(recordedChunksRef.current, { type: cleanMime });
-        if (blob.size > 0) {
-          const url = URL.createObjectURL(blob);
-          setUploadError(null);
-          setCapturedMedia({ type: 'video', uri: url, mimeType: cleanMime });
-        }
-      };
-
-      mediaRecorderRef.current = recorder;
-      recorder.start(250);
-      setIsRecording(true);
-      setRecordedSeconds(0);
-      progressAnim.setValue(0);
-
-      const maxSecs = activeMode === '15s' ? 15 : activeMode === '60s' ? 60 : 600;
-      Animated.timing(progressAnim, {
-        toValue: 1,
-        duration: maxSecs * 1000,
-        useNativeDriver: false,
-      }).start();
-
-      recordTimerRef.current = setInterval(() => {
-        setRecordedSeconds((prev) => {
-          if (prev + 1 >= maxSecs) {
-            stopWebRecording();
-            return maxSecs;
-          }
-          return prev + 1;
-        });
-      }, 1000);
-      return;
-    }
-
-    // Native mobile real camera video recording
+  const stopWebcam = () => {
+    if (timerRef.current) clearInterval(timerRef.current);
     try {
-      const camRes = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
-        videoMaxDuration: activeMode === '15s' ? 15 : activeMode === '60s' ? 60 : 600,
-        quality: 0.9,
-      });
-      if (!camRes.canceled && camRes.assets?.[0]) {
-        const asset = camRes.assets[0];
-        setCapturedMedia({
-          type: 'video',
-          uri: asset.uri,
-          mimeType: (asset as any).mimeType || 'video/mp4',
-        });
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        recorderRef.current.stop();
       }
-    } catch {
-      setShowTimerNotice('Use Upload below to pick a video');
-      setTimeout(() => setShowTimerNotice(null), 2400);
+    } catch {}
+    recorderRef.current = null;
+    try {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    } catch {}
+    streamRef.current = null;
+  };
+
+  const handleStartRecord = async () => {
+    setCameraError(null);
+    if (isRecording) {
+      stopWebcam();
+      setIsRecording(false);
+      return;
+    }
+
+    if (Platform.OS !== 'web') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        setCameraError('Camera permission is required to record a Reel.');
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+        videoMaxDuration: 60,
+        quality: 0.85,
+      });
+      if (!res.canceled && res.assets?.[0]) {
+        const asset = res.assets[0];
+        const dur = asset.duration ? Math.max(1, Math.round(asset.duration / 1000)) : 15;
+        setVideoUri(asset.uri);
+        setDurationSec(dur);
+        setTrimEnd(dur);
+      }
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setCameraError('Camera recording is unavailable in this browser. Use Upload Video instead.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 1280 } },
+        audio: true,
+      });
+      streamRef.current = stream;
+      chunksRef.current = [];
+      secondsRef.current = 0;
+      setRecordSeconds(0);
+      setIsRecording(true);
+
+      setTimeout(() => {
+        if (liveVideoRef.current) {
+          liveVideoRef.current.srcObject = stream;
+          liveVideoRef.current.play?.().catch(() => {});
+        }
+      }, 60);
+
+      const mimes = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+      const chosen = mimes.find((m) => {
+        try {
+          return MediaRecorder.isTypeSupported(m);
+        } catch {
+          return false;
+        }
+      });
+      const rec = chosen ? new MediaRecorder(stream, { mimeType: chosen }) : new MediaRecorder(stream);
+      recorderRef.current = rec;
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+      rec.onstop = async () => {
+        const blob = new Blob(chunksRef.current, { type: rec.mimeType || chosen || 'video/webm' });
+        stream.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        if (blob.size === 0) return;
+        const url = URL.createObjectURL(blob);
+        const meta = await captureVideoMetaAndThumb(url);
+        setVideoFile(blob);
+        setThumbBlob(meta.blob);
+        setVideoUri(url);
+        const dur = Math.max(1, secondsRef.current || Math.round(meta.duration));
+        setDurationSec(dur);
+        setTrimEnd(dur);
+        setFileSizeMb(Number((blob.size / (1024 * 1024)).toFixed(2)));
+        setDimensions({ width: meta.width, height: meta.height });
+      };
+      rec.start(250);
+      timerRef.current = setInterval(() => {
+        setRecordSeconds((prev) => {
+          const next = prev + 1;
+          secondsRef.current = next;
+          if (next >= 60) {
+            stopWebcam();
+            setIsRecording(false);
+            return 60;
+          }
+          return next;
+        });
+      }, 1000);
+    } catch (err: any) {
+      setCameraError(err?.message || 'Camera access denied. Use Upload Video from your device.');
+      setIsRecording(false);
     }
   };
 
-  // Upload real Video or real Image from Device / Gallery (no dummy media)
-  const handleUploadFromGallery = async () => {
+  const handlePickVideo = async () => {
+    setCameraError(null);
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       const input = document.createElement('input');
       input.type = 'file';
-      input.accept = 'video/*,image/*';
-      input.onchange = () => {
+      input.accept = 'video/*';
+      input.onchange = async () => {
         const file = input.files?.[0];
         if (!file) return;
-        const objectUrl = URL.createObjectURL(file);
-        const isVideo = file.type.startsWith('video/');
-        setUploadError(null);
-        setCapturedMedia({
-          type: isVideo ? 'video' : 'photo',
-          uri: objectUrl,
-          mimeType: file.type || (isVideo ? 'video/mp4' : 'image/jpeg'),
-        });
+        const sizeMb = file.size / (1024 * 1024);
+        if (sizeMb > 150) {
+          setCameraError('Video must be under 150 MB.');
+          return;
+        }
+        const url = URL.createObjectURL(file);
+        const meta = await captureVideoMetaAndThumb(url);
+        setVideoFile(file);
+        setThumbBlob(meta.blob);
+        setVideoUri(url);
+        const dur = Math.max(1, Math.round(meta.duration));
+        setDurationSec(dur);
+        setTrimEnd(dur);
+        setFileSizeMb(Number(sizeMb.toFixed(2)));
+        setDimensions({ width: meta.width, height: meta.height });
       };
       input.click();
       return;
     }
 
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+      quality: 0.85,
+    });
+    if (!res.canceled && res.assets?.[0]) {
+      const asset = res.assets[0];
+      const dur = asset.duration ? Math.max(1, Math.round(asset.duration / 1000)) : 15;
+      setVideoUri(asset.uri);
+      setDurationSec(dur);
+      setTrimEnd(dur);
+    }
+  };
+
+  const handlePublish = async (asDraft = false) => {
+    if (!videoUri) return;
+    setPublishError(null);
+    setPublishing(true);
+    setUploadProgress(15);
+
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.All,
-        allowsEditing: true,
-        quality: 0.9,
+      const blobToUpload =
+        videoFile || (await (await fetch(videoUri)).blob());
+      const contentType = blobToUpload.type || 'video/mp4';
+
+      // 1. Try direct S3 pre-signed PUT upload first
+      let finalVideoUrl = '';
+      let finalThumbUrl: string | null = null;
+      let originalS3Key: string | null = null;
+      let thumbnailS3Key: string | null = null;
+
+      try {
+        const presign = await presignReelUpload(contentType, 'image/jpeg');
+        if (presign?.video?.uploadUrl && presign?.video?.publicUrl) {
+          setUploadProgress(40);
+          const putVid = await fetch(presign.video.uploadUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': contentType },
+            body: blobToUpload,
+          });
+          if (putVid.ok) {
+            finalVideoUrl = presign.video.publicUrl;
+            originalS3Key = presign.video.key;
+          }
+          if (thumbBlob && presign?.thumbnail?.uploadUrl && presign?.thumbnail?.publicUrl) {
+            const putThumb = await fetch(presign.thumbnail.uploadUrl, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'image/jpeg' },
+              body: thumbBlob,
+            });
+            if (putThumb.ok) {
+              finalThumbUrl = presign.thumbnail.publicUrl;
+              thumbnailS3Key = presign.thumbnail.key;
+            }
+          }
+        }
+      } catch {
+        // Fallback to multipart upload if S3 CORS blocks direct browser PUT
+      }
+
+      setUploadProgress(75);
+
+      if (!finalVideoUrl) {
+        const formData = new FormData();
+        const ext = contentType.includes('webm') ? 'webm' : 'mp4';
+        formData.append('video', blobToUpload as any, `reel_${Date.now()}.${ext}`);
+        if (thumbBlob) {
+          formData.append('thumbnail', thumbBlob as any, `thumb_${Date.now()}.jpg`);
+        }
+        formData.append('caption', caption.trim() || 'Shared on Besides');
+        formData.append('category', selectedCategory);
+        formData.append('mediaType', 'video');
+        formData.append('duration', String(Math.max(1, trimEnd - trimStart)));
+        const upRes = await api.post('/videos/upload', formData, { timeout: 120000 });
+        setUploadProgress(100);
+        if (upRes.data?.success) {
+          onPublishSuccess?.();
+          onClose();
+          return;
+        }
+      }
+
+      const pubRes = await publishReel({
+        videoUrl: finalVideoUrl,
+        thumbnailUrl: finalThumbUrl,
+        originalS3Key,
+        thumbnailS3Key,
+        title: title.trim() || null,
+        caption: caption.trim() || 'Shared on Besides',
+        category: selectedCategory,
+        duration: Math.max(1, trimEnd - trimStart),
+        width: dimensions.width,
+        height: dimensions.height,
+        locationName: locationVal?.address || locationVal?.city || null,
+        latitude: locationVal?.latitude ?? null,
+        longitude: locationVal?.longitude ?? null,
+        challengeId: selectedChallengeId,
+        audience,
+        commentsEnabled,
+        sharingEnabled,
+        downloadsEnabled,
+        remixEnabled,
+        taggedUserIds: taggedUsers.map((u) => u.id),
+        status: asDraft ? 'draft' : 'published',
       });
-      if (!result.canceled && result.assets?.[0]) {
-        const asset = result.assets[0];
-        setUploadError(null);
-        setCapturedMedia({
-          type: asset.type === 'video' ? 'video' : 'photo',
-          uri: asset.uri,
-          mimeType: (asset as any).mimeType || (asset.type === 'video' ? 'video/mp4' : 'image/jpeg'),
-        });
-      }
-    } catch {
-      setUploadError('Unable to open device media picker.');
-    }
-  };
 
-  // Retake captured media
-  const handleRetake = () => {
-    setCapturedMedia(null);
-    setIsRecording(false);
-    setRecordedSeconds(0);
-    progressAnim.setValue(0);
-    setCaption('');
-    setUploadError(null);
-  };
-
-  // Post Moment / Publish directly to Backend + S3
-  const handlePostMoment = async () => {
-    if (!capturedMedia?.uri) {
-      setUploadError('Please capture or upload a video or photo first.');
-      return;
-    }
-    setUploadError(null);
-    setIsSubmitting(true);
-    try {
-      const formData = new FormData();
-      formData.append('caption', caption || 'Shared on Besides');
-      formData.append('category', selectedCategory || 'General');
-      formData.append('mediaType', capturedMedia.type === 'photo' ? 'image' : 'video');
-      if (recordedSeconds > 0) {
-        formData.append('duration', String(recordedSeconds));
-      }
-
-      if (Platform.OS === 'web' && (capturedMedia.uri.startsWith('blob:') || capturedMedia.uri.startsWith('data:'))) {
-        const resp = await fetch(capturedMedia.uri);
-        const blob = await resp.blob();
-        const mime = capturedMedia.mimeType || blob.type || (capturedMedia.type === 'video' ? 'video/mp4' : 'image/jpeg');
-        const ext =
-          mime.includes('webm')
-            ? 'webm'
-            : mime.includes('quicktime')
-              ? 'mov'
-              : mime.includes('png')
-                ? 'png'
-                : capturedMedia.type === 'video'
-                  ? 'mp4'
-                  : 'jpg';
-        formData.append('video', blob as any, `upload_${Date.now()}.${ext}`);
-      } else if (capturedMedia.uri.startsWith('http')) {
-        formData.append('videoUrl', capturedMedia.uri);
+      setUploadProgress(100);
+      if (pubRes?.success) {
+        onPublishSuccess?.();
+        onClose();
       } else {
-        const mime = capturedMedia.mimeType || (capturedMedia.type === 'video' ? 'video/mp4' : 'image/jpeg');
-        const ext = capturedMedia.type === 'video' ? 'mp4' : 'jpg';
-        formData.append('video', {
-          uri: capturedMedia.uri,
-          name: `upload_${Date.now()}.${ext}`,
-          type: mime,
-        } as any);
+        setPublishError(pubRes?.message || 'Failed to publish Reel.');
       }
-
-      await api.post('/videos/upload', formData, { timeout: 120000 });
-      setIsSuccess(true);
-      setTimeout(() => {
-        onPublishSuccess();
-      }, 450);
     } catch (err: any) {
-      const msg = err?.response?.data?.message || err?.message || 'Upload failed. Please sign in and try again.';
-      setUploadError(msg);
+      setPublishError(err?.response?.data?.message || err?.message || 'Upload failed. Please retry.');
     } finally {
-      setIsSubmitting(false);
+      setPublishing(false);
     }
   };
 
-  const formatTimer = (secs: number) => {
-    const mins = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${mins < 10 ? '0' : ''}${mins}:${s < 10 ? '0' : ''}${s}`;
-  };
-
-  // =========================================================================
-  // VIEW 1: CAPTURED MEDIA REVIEW & POST (After Photo Snap or Video Recording)
-  // =========================================================================
-  if (capturedMedia) {
+  // ==================== VIEW 1: DEDICATED UPLOAD / RECORD REEL ====================
+  if (!videoUri) {
     return (
       <View style={styles.container}>
-        {/* Full-screen Captured Media Preview */}
-        {capturedMedia.type === 'video' ? (
-          <VideoPlayer
-            source={{ uri: capturedMedia.uri }}
-            style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
-            videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
-            resizeMode={ResizeMode.CONTAIN}
-            shouldPlay
-            isLooping
-            isMuted={false}
-            useNativeControls={false}
-          />
-        ) : (
-          <Image
-            source={{ uri: capturedMedia.uri }}
-            style={StyleSheet.absoluteFillObject}
-            resizeMode="contain"
-          />
-        )}
-
-        {/* Selected Filter Tint Overlay */}
-        <View style={[StyleSheet.absoluteFillObject, { backgroundColor: selectedFilter.color }]} pointerEvents="none" />
-
-        {/* Top Vignette Gradient */}
-        <LinearGradient
-          colors={['rgba(0,0,0,0.7)', 'transparent']}
-          style={styles.topVignette}
-          pointerEvents="none"
-        />
-
-        {/* Top Bar: Retake (Back) & Sound Pill */}
-        <View style={styles.topBar}>
-          <TouchableOpacity style={styles.topCircleBtn} onPress={handleRetake} activeOpacity={0.8}>
-            <RotateCcw size={20} color="#FFFFFF" strokeWidth={2.4} />
+        <View style={styles.topHeader}>
+          <TouchableOpacity onPress={onClose} style={styles.iconBtn}>
+            <X size={20} color="#FFFFFF" />
           </TouchableOpacity>
-
-          <View style={styles.addSoundPill}>
-            <Music size={14} color={colors.primary} style={{ marginRight: 6 }} />
-            <Text style={styles.addSoundText} numberOfLines={1}>
-              {selectedSound || 'Original sound • Beside'}
-            </Text>
+          <View style={styles.headerPill}>
+            <Film size={14} color={colors.primary} style={{ marginRight: 6 }} />
+            <Text style={styles.headerTitle}>Upload Reel</Text>
           </View>
-
-          <View style={{ width: 40 }} />
+          <View style={{ width: 36 }} />
         </View>
 
-        {/* Bottom Vignette Gradient */}
-        <LinearGradient
-          colors={['transparent', 'rgba(7, 5, 14, 0.95)']}
-          style={styles.bottomVignette}
-          pointerEvents="none"
-        />
-
-        {/* Bottom Post Form */}
-        <View style={styles.postCardContainer}>
-          {uploadError ? (
-            <View style={{ backgroundColor: 'rgba(239, 68, 68, 0.2)', borderColor: '#EF4444', borderWidth: 1, borderRadius: 10, padding: 8, marginBottom: 8 }}>
-              <Text style={{ color: '#FCA5A5', fontSize: 12, fontWeight: '600' }}>{uploadError}</Text>
-            </View>
-          ) : null}
-
-          {/* Category Chips */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ marginBottom: 10 }}
-            contentContainerStyle={{ gap: 6 }}
-          >
-            {REEL_CATEGORIES.map((cat) => {
-              const active = selectedCategory === cat;
-              return (
-                <TouchableOpacity
-                  key={cat}
-                  onPress={() => setSelectedCategory(cat)}
-                  style={{
-                    paddingHorizontal: 11,
-                    paddingVertical: 5,
-                    borderRadius: 14,
-                    backgroundColor: active ? colors.primary : 'rgba(255,255,255,0.12)',
-                  }}
-                >
-                  <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>{cat}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          {/* Caption Input */}
-          <View style={styles.captionInputWrapper}>
-            <TextInput
-              style={styles.captionInput}
-              placeholder="Add a caption to your moment... #beside"
-              placeholderTextColor="#94A3B8"
-              value={caption}
-              onChangeText={setCaption}
-              multiline
-              maxLength={150}
+        <View style={styles.captureStage}>
+          {isRecording && Platform.OS === 'web' ? (
+            // @ts-ignore web video element
+            <video
+              ref={liveVideoRef}
+              autoPlay
+              muted
+              playsInline
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'contain',
+                transform: 'scaleX(-1)',
+              }}
             />
+          ) : (
+            <View style={styles.emptyStage}>
+              <View style={styles.stageIconCircle}>
+                <Film size={40} color={colors.primary} />
+              </View>
+              <Text style={styles.stageHeadline}>Create a New Reel</Text>
+              <Text style={styles.stageSub}>
+                Record up to 60s with your camera or upload a video from your device (9:16 & landscape supported)
+              </Text>
+            </View>
+          )}
+
+          {isRecording && (
+            <View style={styles.recBadge}>
+              <View style={styles.recDot} />
+              <Text style={styles.recText}>0:{recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds} / 1:00</Text>
+            </View>
+          )}
+        </View>
+
+        {cameraError && (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{cameraError}</Text>
           </View>
+        )}
 
-          {/* Action Buttons: Retake & Post Moment */}
-          <View style={styles.postButtonsRow}>
-            <TouchableOpacity style={styles.secondaryRetakeBtn} onPress={handleRetake} activeOpacity={0.8}>
-              <Text style={styles.secondaryRetakeText}>Retake</Text>
-            </TouchableOpacity>
+        <View style={styles.captureFooter}>
+          <TouchableOpacity style={styles.galleryBtn} onPress={handlePickVideo} activeOpacity={0.85}>
+            <Upload size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
+            <Text style={styles.galleryBtnText}>Upload Video</Text>
+          </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.primaryPostBtn}
-              onPress={handlePostMoment}
-              disabled={isSubmitting}
-              activeOpacity={0.88}
+          <TouchableOpacity style={styles.recordBtnWrap} onPress={handleStartRecord} activeOpacity={0.85}>
+            <LinearGradient
+              colors={isRecording ? ['#EF4444', '#DC2626'] : [colors.gradientStart, colors.gradientEnd]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.recordBtnGrad}
             >
-              <LinearGradient
-                colors={[colors.gradientStart, colors.gradientEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.primaryPostGradient}
-              >
-                {isSubmitting ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : isSuccess ? (
-                  <View style={styles.successRow}>
-                    <Check size={18} color="#FFFFFF" strokeWidth={3} style={{ marginRight: 6 }} />
-                    <Text style={styles.primaryPostText}>Published!</Text>
-                  </View>
-                ) : (
-                  <View style={styles.successRow}>
-                    <Send size={16} color="#FFFFFF" style={{ marginRight: 8 }} />
-                    <Text style={styles.primaryPostText}>Post Moment</Text>
-                  </View>
-                )}
-              </LinearGradient>
-            </TouchableOpacity>
-          </View>
+              {isRecording ? (
+                <>
+                  <Square size={16} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 7 }} />
+                  <Text style={styles.recordBtnText}>Stop Recording</Text>
+                </>
+              ) : (
+                <>
+                  <Camera size={18} color="#FFFFFF" style={{ marginRight: 7 }} />
+                  <Text style={styles.recordBtnText}>Record Reel</Text>
+                </>
+              )}
+            </LinearGradient>
+          </TouchableOpacity>
         </View>
       </View>
     );
   }
 
-  // =========================================================================
-  // VIEW 2: TIKTOK CAMERA RECORDING INTERFACE (Matches User Screenshot Exactly)
-  // =========================================================================
+  // ==================== VIEW 2: EDIT, TAG, PRIVACY & PUBLISH ====================
   return (
     <View style={styles.container}>
-      {/* 1. CAMERA VIEWFINDER SURFACE */}
-      <TouchableOpacity
-        activeOpacity={1}
-        onPress={handleViewfinderTap}
-        style={styles.cameraViewfinder}
-      >
-        {/* Web live video element if running in browser */}
-        {Platform.OS === 'web' ? (
-          <video
-            ref={webcamVideoRef}
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              width: '100%',
-              height: '100%',
-              objectFit: 'contain',
-              transform: isFrontCamera ? 'scaleX(-1)' : 'none',
-            }}
-            autoPlay
-            playsInline
-            muted
-          />
-        ) : null}
+      <View style={styles.topHeader}>
+        <TouchableOpacity
+          onPress={() => {
+            setVideoUri(null);
+            setVideoFile(null);
+            setThumbBlob(null);
+          }}
+          style={styles.iconBtn}
+        >
+          <RotateCcw size={18} color="#FFFFFF" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Edit & Publish Reel</Text>
+        <TouchableOpacity onPress={onClose} style={styles.iconBtn}>
+          <X size={20} color="#FFFFFF" />
+        </TouchableOpacity>
+      </View>
 
-        {/* Camera Unavailable Placeholder (no dummy stock portrait) */}
-        {(!hasLiveWebcam || Platform.OS !== 'web') && (
-          <View
-            style={[
-              StyleSheet.absoluteFillObject,
-              { backgroundColor: '#120D1D', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 },
-            ]}
-          >
-            <Camera size={42} color={colors.primary} style={{ marginBottom: 12 }} />
-            <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700', textAlign: 'center', marginBottom: 6 }}>
-              {cameraNotice || 'Camera ready'}
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Video Preview */}
+        <View style={styles.previewBox}>
+          <VideoPlayer
+            source={{ uri: videoUri }}
+            style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
+            videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
+            resizeMode={ResizeMode.CONTAIN}
+            shouldPlay
+            isLooping
+            isMuted={originalVolume === 0}
+            useNativeControls={false}
+          />
+          <View style={[StyleSheet.absoluteFillObject, { backgroundColor: selectedFilter.color }]} pointerEvents="none" />
+          {textOverlay.trim() ? (
+            <View style={styles.overlayTextPill} pointerEvents="none">
+              <Text style={styles.overlayText}>{textOverlay}</Text>
+            </View>
+          ) : null}
+          <View style={styles.metaBadge}>
+            <Text style={styles.metaBadgeText}>
+              {durationSec}s {fileSizeMb > 0 ? `• ${fileSizeMb} MB` : ''} • {dimensions.width}×{dimensions.height}
             </Text>
+          </View>
+        </View>
+
+        {/* Filters */}
+        <Text style={styles.sectionLabel}>
+          <Sparkles size={13} color={colors.primary} /> Filter & Overlay
+        </Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+          {FILTERS.map((f) => (
             <TouchableOpacity
-              onPress={handleUploadFromGallery}
-              style={{
-                marginTop: 8,
-                backgroundColor: colors.primary,
-                paddingHorizontal: 18,
-                paddingVertical: 10,
-                borderRadius: 20,
-              }}
+              key={f.id}
+              onPress={() => setSelectedFilter(f)}
+              style={[styles.chip, selectedFilter.id === f.id && styles.chipActive]}
             >
-              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
-                Upload Reel or Image
-              </Text>
+              <Text style={styles.chipText}>{f.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        <View style={styles.inputRow}>
+          <Type size={15} color="#94A3B8" style={{ marginRight: 8 }} />
+          <TextInput
+            value={textOverlay}
+            onChangeText={setTextOverlay}
+            placeholder="Optional on-screen text overlay..."
+            placeholderTextColor="#64748B"
+            style={styles.input}
+          />
+        </View>
+
+        {/* Trim & Audio Volume */}
+        <Text style={styles.sectionLabel}>
+          <Scissors size={13} color={colors.primary} /> Trim & Audio
+        </Text>
+        <View style={styles.trimRow}>
+          <Text style={styles.trimText}>Start: {trimStart}s</Text>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity onPress={() => setTrimStart((s) => Math.max(0, s - 1))} style={styles.stepBtn}>
+              <Text style={styles.stepBtnText}>-</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setTrimStart((s) => Math.min(trimEnd - 1, s + 1))} style={styles.stepBtn}>
+              <Text style={styles.stepBtnText}>+</Text>
             </TouchableOpacity>
           </View>
-        )}
-
-        {/* Selected Filter Tint */}
-        <View style={[StyleSheet.absoluteFillObject, { backgroundColor: selectedFilter.color }]} />
-
-        {/* Beauty Soft Glow Overlay (neutral lighting, zero pink color cast) */}
-        {isBeautyOn && (
-          <LinearGradient
-            colors={['rgba(255, 255, 255, 0.08)', 'transparent', 'rgba(255, 255, 255, 0.05)']}
-            style={StyleSheet.absoluteFillObject}
-            pointerEvents="none"
-          />
-        )}
-
-        {/* 3x3 Rule-of-Thirds Grid Overlay */}
-        {isGridOn && (
-          <View style={styles.gridOverlay} pointerEvents="none">
-            <View style={[styles.gridLineH, { top: '33.33%' }]} />
-            <View style={[styles.gridLineH, { top: '66.66%' }]} />
-            <View style={[styles.gridLineV, { left: '33.33%' }]} />
-            <View style={[styles.gridLineV, { left: '66.66%' }]} />
+          <Text style={styles.trimText}>End: {trimEnd}s</Text>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity onPress={() => setTrimEnd((e) => Math.max(trimStart + 1, e - 1))} style={styles.stepBtn}>
+              <Text style={styles.stepBtnText}>-</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setTrimEnd((e) => Math.min(durationSec || 60, e + 1))} style={styles.stepBtn}>
+              <Text style={styles.stepBtnText}>+</Text>
+            </TouchableOpacity>
           </View>
-        )}
+        </View>
 
-        {/* Animated Center Focus Reticle [ ] */}
-        <Animated.View
-          style={[
-            styles.focusReticle,
-            { transform: [{ scale: focusScaleAnim }] },
-          ]}
-          pointerEvents="none"
-        >
-          <View style={[styles.reticleCorner, styles.cornerTL, { borderColor: colors.primary }]} />
-          <View style={[styles.reticleCorner, styles.cornerTR, { borderColor: colors.primary }]} />
-          <View style={[styles.reticleCorner, styles.cornerBL, { borderColor: colors.primary }]} />
-          <View style={[styles.reticleCorner, styles.cornerBR, { borderColor: colors.primary }]} />
-        </Animated.View>
+        <View style={styles.switchRow}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Music size={15} color="#00F2FE" />
+            <Text style={styles.switchLabel}>Original Video Audio</Text>
+          </View>
+          <Switch
+            value={originalVolume > 0}
+            onValueChange={(v) => setOriginalVolume(v ? 100 : 0)}
+            trackColor={{ false: '#334155', true: colors.primary }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
 
-        {/* White Screen Flash Effect for Photo Snap */}
-        <Animated.View
-          style={[styles.flashOverlay, { opacity: flashAnim }]}
-          pointerEvents="none"
+        {/* Title & Caption */}
+        <Text style={styles.sectionLabel}>
+          <Hash size={13} color={colors.primary} /> Title & Caption
+        </Text>
+        <TextInput
+          value={title}
+          onChangeText={setTitle}
+          placeholder="Reel title (optional)"
+          placeholderTextColor="#64748B"
+          style={[styles.textBox, { marginBottom: 8 }]}
+        />
+        <TextInput
+          value={caption}
+          onChangeText={setCaption}
+          placeholder="Write a caption, add #hashtags and @mentions..."
+          placeholderTextColor="#64748B"
+          multiline
+          numberOfLines={3}
+          style={[styles.textBox, { minHeight: 74, textAlignVertical: 'top', marginBottom: 12 }]}
         />
 
-        {/* Live Countdown Overlay */}
-        {countdownNum !== null && (
-          <View style={styles.countdownCenter}>
-            <Text style={[styles.countdownText, { color: colors.primary }]}>{countdownNum}</Text>
-          </View>
-        )}
-
-        {/* Timer Notification Pill */}
-        {showTimerNotice && (
-          <View style={styles.timerNoticePill}>
-            <Timer size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
-            <Text style={styles.timerNoticeText}>{showTimerNotice}</Text>
-          </View>
-        )}
-      </TouchableOpacity>
-
-      {/* 2. TOP RECORDING PROGRESS BAR (Video Modes) */}
-      {isRecording && (
-        <View style={styles.topProgressTrack}>
-          <Animated.View
-            style={[
-              styles.topProgressFill,
-              {
-                width: progressAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: ['0%', '100%'],
-                }),
-                backgroundColor: colors.primary,
-              },
-            ]}
-          />
-        </View>
-      )}
-
-      {/* 3. TOP CONTROLS BAR: [✕ Close] · [🎵 Add sound] · [Timer/Badge] */}
-      <View style={styles.topBar}>
-        {/* Close Button ('✕') */}
-        <TouchableOpacity style={styles.topCircleBtn} onPress={onClose} activeOpacity={0.75}>
-          <X size={22} color="#FFFFFF" strokeWidth={2.4} />
-        </TouchableOpacity>
-
-        {/* Add Sound Pill (TikTok Style) */}
-        <TouchableOpacity
-          style={styles.addSoundPill}
-          onPress={() => setShowSoundModal(true)}
-          activeOpacity={0.8}
-        >
-          <Music size={14} color={selectedSound ? colors.primary : '#FFFFFF'} style={{ marginRight: 6 }} />
-          <Text style={styles.addSoundText} numberOfLines={1}>
-            {selectedSound || 'Add sound'}
-          </Text>
-        </TouchableOpacity>
-
-        {/* Balance spacer */}
-        <View style={{ width: 42 }} />
-      </View>
-
-      {/* 4. RIGHT VERTICAL TOOLBAR (TikTok Tools Column) */}
-      <View style={styles.rightToolbarColumn}>
-        {/* Tool 1: Flip Camera */}
-        <TouchableOpacity style={styles.toolbarIconBtn} onPress={handleFlipCamera} activeOpacity={0.75}>
-          <View style={styles.toolbarIconCircle}>
-            <RotateCw size={21} color="#FFFFFF" strokeWidth={2.2} />
-          </View>
-          <Text style={styles.toolbarLabel}>Flip</Text>
-        </TouchableOpacity>
-
-        {/* Tool 2: Beauty / Sparkles */}
-        <TouchableOpacity style={styles.toolbarIconBtn} onPress={handleToggleBeauty} activeOpacity={0.75}>
-          <View style={[styles.toolbarIconCircle, isBeautyOn && { backgroundColor: colors.primary }]}>
-            <Sparkles size={20} color="#FFFFFF" strokeWidth={2.2} />
-          </View>
-          <Text style={[styles.toolbarLabel, isBeautyOn && { color: colors.primary, fontWeight: '700' }]}>
-            Beauty
-          </Text>
-        </TouchableOpacity>
-
-        {/* Tool 3: Timer */}
-        <TouchableOpacity style={styles.toolbarIconBtn} onPress={handleCycleTimer} activeOpacity={0.75}>
-          <View style={[styles.toolbarIconCircle, timerSeconds > 0 && { backgroundColor: colors.primary }]}>
-            <Timer size={20} color="#FFFFFF" strokeWidth={2.2} />
-          </View>
-          <Text style={[styles.toolbarLabel, timerSeconds > 0 && { color: colors.primary, fontWeight: '700' }]}>
-            {timerSeconds > 0 ? `${timerSeconds}s` : 'Timer'}
-          </Text>
-        </TouchableOpacity>
-
-        {/* Tool 4: Grid Layout */}
-        <TouchableOpacity
-          style={styles.toolbarIconBtn}
-          onPress={() => setIsGridOn((prev) => !prev)}
-          activeOpacity={0.75}
-        >
-          <View style={[styles.toolbarIconCircle, isGridOn && { backgroundColor: colors.primary }]}>
-            <LayoutGrid size={20} color="#FFFFFF" strokeWidth={2.2} />
-          </View>
-          <Text style={styles.toolbarLabel}>Grid</Text>
-        </TouchableOpacity>
-
-        {/* Tool 5: Zoom / Aspect Ratio */}
-        <TouchableOpacity
-          style={styles.toolbarIconBtn}
-          onPress={() => setIsFullAspect((prev) => !prev)}
-          activeOpacity={0.75}
-        >
-          <View style={styles.toolbarIconCircle}>
-            <Maximize2 size={19} color="#FFFFFF" strokeWidth={2.2} />
-          </View>
-          <Text style={styles.toolbarLabel}>Zoom</Text>
-        </TouchableOpacity>
-
-        {/* Tool 6: Filters */}
-        <TouchableOpacity
-          style={styles.toolbarIconBtn}
-          onPress={() => setShowFilterPicker((prev) => !prev)}
-          activeOpacity={0.75}
-        >
-          <View style={[styles.toolbarIconCircle, showFilterPicker && { backgroundColor: colors.primary }]}>
-            <Palette size={20} color="#FFFFFF" strokeWidth={2.2} />
-          </View>
-          <Text style={styles.toolbarLabel}>Filters</Text>
-        </TouchableOpacity>
-
-        {/* Tool 7: More Tools */}
-        <TouchableOpacity
-          style={styles.toolbarIconBtn}
-          onPress={() => setShowSoundModal(true)}
-          activeOpacity={0.75}
-        >
-          <View style={styles.toolbarIconCircle}>
-            <ChevronDown size={20} color="#FFFFFF" strokeWidth={2.4} />
-          </View>
-        </TouchableOpacity>
-      </View>
-
-      {/* 5. FILTER SELECTOR DRAWER (When Filters Clicked) */}
-      {showFilterPicker && (
-        <View style={styles.filterDrawer}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filtersScroll}>
-            {FILTER_PRESETS.map((filter) => {
-              const isSelected = selectedFilter.id === filter.id;
-              return (
-                <TouchableOpacity
-                  key={filter.id}
-                  style={styles.filterItemBtn}
-                  onPress={() => setSelectedFilter(filter)}
-                  activeOpacity={0.8}
-                >
-                  <View
-                    style={[
-                      styles.filterAvatarRing,
-                      { backgroundColor: filter.swatch },
-                      isSelected && { borderColor: colors.primary, borderWidth: 2.5 },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.filterItemText,
-                      isSelected && { color: colors.primary, fontWeight: '700' },
-                    ]}
-                  >
-                    {filter.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
-      )}
-
-      {/* 6. BOTTOM CONTROLS SECTION */}
-      <View style={styles.bottomSectionWrapper}>
-        {/* Live Recording Badge with Pulsing Red Dot */}
-        {isRecording && (
-          <View style={styles.liveRecordingBadge}>
-            <View style={styles.recDotPulsing} />
-            <Text style={styles.liveRecordingText}>{formatTimer(recordedSeconds)}</Text>
-          </View>
-        )}
-
-        {/* 6A. MODE SELECTOR ROW: [10m · 60s · 15s · PHOTO · TEXT] */}
-        <View style={styles.modeSelectorRow}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.modeScrollContent}
-          >
-            {CAMERA_MODES.map((mode) => {
-              const isSelected = activeMode === mode;
-              return (
-                <TouchableOpacity
-                  key={mode}
-                  onPress={() => {
-                    if (!isRecording) setActiveMode(mode);
-                  }}
-                  style={[
-                    styles.modeTabPill,
-                    isSelected && styles.modeTabPillActive,
-                  ]}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.modeTabText,
-                      isSelected && styles.modeTabTextActive,
-                    ]}
-                  >
-                    {mode}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* 6B. SHUTTER & QUICK NORMAL / FILTERS CONTROLS */}
-        <View style={styles.shutterRow}>
-          {/* Left Quick Action: Reset to Normal (no filter) */}
-          <TouchableOpacity
-            style={styles.flankingAvatarBtn}
-            onPress={() => {
-              setSelectedFilter(FILTER_PRESETS[0]);
-              setIsBeautyOn(false);
-              setShowFilterPicker(false);
-            }}
-            activeOpacity={0.8}
-          >
-            <View
-              style={[
-                styles.flankingAvatarRing,
-                {
-                  backgroundColor: 'rgba(15, 23, 42, 0.85)',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderColor: selectedFilter.id === 'normal' && !isBeautyOn ? colors.primary : 'rgba(255,255,255,0.4)',
-                  borderWidth: selectedFilter.id === 'normal' && !isBeautyOn ? 2.5 : 1.5,
-                },
-              ]}
+        {/* Category & Challenge */}
+        <Text style={styles.sectionLabel}>Category</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+          {CATEGORIES.map((cat) => (
+            <TouchableOpacity
+              key={cat}
+              onPress={() => setSelectedCategory(cat)}
+              style={[styles.chip, selectedCategory === cat && styles.chipActive]}
             >
-              <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>Normal</Text>
-            </View>
+              <Text style={styles.chipText}>{cat}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        {challenges.length > 0 && (
+          <>
+            <Text style={styles.sectionLabel}>Challenge (Optional)</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              {challenges.map((ch) => {
+                const active = selectedChallengeId === ch.id;
+                return (
+                  <TouchableOpacity
+                    key={ch.id}
+                    onPress={() => setSelectedChallengeId(active ? null : ch.id)}
+                    style={[styles.chip, active && styles.chipActive]}
+                  >
+                    <Text style={styles.chipText}>#{ch.hashtag}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </>
+        )}
+
+        {/* Tag People */}
+        <Text style={styles.sectionLabel}>
+          <UserPlus size={13} color={colors.primary} /> Tag People
+        </Text>
+        <TextInput
+          value={tagQuery}
+          onChangeText={setTagQuery}
+          placeholder="Search @username to tag..."
+          placeholderTextColor="#64748B"
+          style={[styles.textBox, { marginBottom: 6 }]}
+        />
+        {tagResults.length > 0 && (
+          <View style={styles.tagDropdown}>
+            {tagResults.map((u) => (
+              <TouchableOpacity
+                key={u.id}
+                onPress={() => {
+                  if (!taggedUsers.some((t) => t.id === u.id)) {
+                    setTaggedUsers((prev) => [...prev, u]);
+                  }
+                  setTagQuery('');
+                  setTagResults([]);
+                }}
+                style={styles.tagRow}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>@{u.username}</Text>
+                <Text style={{ color: '#94A3B8', fontSize: 11.5 }}>{u.fullName}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+        {taggedUsers.length > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+            {taggedUsers.map((u) => (
+              <TouchableOpacity
+                key={u.id}
+                onPress={() => setTaggedUsers((prev) => prev.filter((t) => t.id !== u.id))}
+                style={styles.taggedChip}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>@{u.username} ✕</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        {/* Location */}
+        <Text style={styles.sectionLabel}>Location (Optional)</Text>
+        <LocationAutocompleteField
+          value={locationVal}
+          onChange={setLocationVal}
+          placeholder="Add city or place..."
+        />
+
+        {/* Privacy & Audience */}
+        <Text style={styles.sectionLabel}>Audience & Interaction Controls</Text>
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+          <TouchableOpacity
+            onPress={() => setAudience('public')}
+            style={[styles.audienceBtn, audience === 'public' && styles.chipActive]}
+          >
+            <Globe size={14} color="#FFFFFF" />
+            <Text style={styles.chipText}>Public</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setAudience('followers')}
+            style={[styles.audienceBtn, audience === 'followers' && styles.chipActive]}
+          >
+            <Users size={14} color="#FFFFFF" />
+            <Text style={styles.chipText}>Followers Only</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.switchRow}>
+          <Text style={styles.switchLabel}>Allow Comments</Text>
+          <Switch value={commentsEnabled} onValueChange={setCommentsEnabled} trackColor={{ false: '#334155', true: colors.primary }} thumbColor="#FFF" />
+        </View>
+        <View style={styles.switchRow}>
+          <Text style={styles.switchLabel}>Allow Sharing</Text>
+          <Switch value={sharingEnabled} onValueChange={setSharingEnabled} trackColor={{ false: '#334155', true: colors.primary }} thumbColor="#FFF" />
+        </View>
+        <View style={styles.switchRow}>
+          <Text style={styles.switchLabel}>Allow Downloads</Text>
+          <Switch value={downloadsEnabled} onValueChange={setDownloadsEnabled} trackColor={{ false: '#334155', true: colors.primary }} thumbColor="#FFF" />
+        </View>
+        <View style={styles.switchRow}>
+          <Text style={styles.switchLabel}>Allow Remixing</Text>
+          <Switch value={remixEnabled} onValueChange={setRemixEnabled} trackColor={{ false: '#334155', true: colors.primary }} thumbColor="#FFF" />
+        </View>
+
+        {publishError && (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{publishError}</Text>
+          </View>
+        )}
+
+        {/* Publish & Draft Actions */}
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+          <TouchableOpacity
+            onPress={() => handlePublish(true)}
+            disabled={publishing}
+            style={styles.draftBtn}
+          >
+            <Lock size={15} color="#CBD5E1" style={{ marginRight: 6 }} />
+            <Text style={{ color: '#CBD5E1', fontWeight: '700', fontSize: 13 }}>Save Draft</Text>
           </TouchableOpacity>
 
-          {/* Center Main Shutter Button */}
           <TouchableOpacity
-            onPress={handleShutterPress}
-            activeOpacity={0.88}
-            style={styles.shutterTouchable}
+            onPress={() => handlePublish(false)}
+            disabled={publishing}
+            style={{ flex: 1, borderRadius: 14, overflow: 'hidden' }}
           >
             <LinearGradient
               colors={[colors.gradientStart, colors.gradientEnd]}
               start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.shutterOuterGlowRing}
+              end={{ x: 1, y: 0 }}
+              style={styles.publishGrad}
             >
-              <Animated.View
-                style={[
-                  styles.shutterInnerCircle,
-                  activeMode !== 'PHOTO' && { backgroundColor: '#EF4444' },
-                  isRecording && styles.shutterRecordingSquare,
-                  { transform: [{ scale: pulseAnim }] },
-                ]}
-              >
-                {isRecording && <Square size={18} color="#FFFFFF" fill="#FFFFFF" />}
-              </Animated.View>
+              {publishing ? (
+                <>
+                  <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 8 }} />
+                  <Text style={styles.publishText}>Uploading {uploadProgress}%</Text>
+                </>
+              ) : (
+                <>
+                  <Send size={16} color="#FFFFFF" style={{ marginRight: 8 }} />
+                  <Text style={styles.publishText}>Publish Reel</Text>
+                </>
+              )}
             </LinearGradient>
           </TouchableOpacity>
-
-          {/* Right Quick Action: Open Filters Drawer */}
-          <TouchableOpacity
-            style={styles.flankingAvatarBtn}
-            onPress={() => setShowFilterPicker((prev) => !prev)}
-            activeOpacity={0.8}
-          >
-            <View
-              style={[
-                styles.flankingAvatarRing,
-                {
-                  backgroundColor: selectedFilter.id === 'normal' ? 'rgba(15, 23, 42, 0.85)' : selectedFilter.swatch,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderColor: showFilterPicker ? colors.primary : 'rgba(255,255,255,0.4)',
-                },
-              ]}
-            >
-              <Palette size={17} color="#FFFFFF" />
-            </View>
-          </TouchableOpacity>
         </View>
-
-        {/* 6C. BOTTOM NAVIGATION BAR: [Upload] · [CAMERA | UPLOAD REEL] */}
-        <View style={styles.bottomNavRow}>
-          {/* Upload Real Video or Image Button */}
-          <TouchableOpacity
-            style={[
-              styles.galleryUploadBtn,
-              {
-                width: 'auto',
-                paddingHorizontal: 11,
-                backgroundColor: 'rgba(224, 40, 125, 0.28)',
-                borderColor: colors.primary,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 5,
-              },
-            ]}
-            onPress={handleUploadFromGallery}
-            activeOpacity={0.8}
-          >
-            <ImageIcon size={16} color="#FFFFFF" />
-            <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>Upload</Text>
-          </TouchableOpacity>
-
-          {/* Center Tabs: [CAMERA · UPLOAD REEL] */}
-          <View style={styles.centerBottomTabs}>
-            <TouchableOpacity
-              onPress={() => setActiveBottomTab('CAMERA')}
-              style={styles.bottomTabItem}
-              activeOpacity={0.7}
-            >
-              <Text
-                style={[
-                  styles.bottomTabText,
-                  activeBottomTab === 'CAMERA' && styles.bottomTabTextActive,
-                ]}
-              >
-                CAMERA
-              </Text>
-              {activeBottomTab === 'CAMERA' && (
-                <View style={[styles.activeTabDot, { backgroundColor: colors.primary }]} />
-              )}
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => {
-                setActiveBottomTab('CREATE');
-                void handleUploadFromGallery();
-              }}
-              style={styles.bottomTabItem}
-              activeOpacity={0.7}
-            >
-              <Text
-                style={[
-                  styles.bottomTabText,
-                  activeBottomTab === 'CREATE' && styles.bottomTabTextActive,
-                ]}
-              >
-                UPLOAD REEL
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Right Spacer for optical centering */}
-          <View style={{ width: 64 }} />
-        </View>
-      </View>
-
-      {/* 7. SOUND PICKER MODAL */}
-      {showSoundModal && (
-        <View style={styles.modalBackdrop}>
-          <View style={styles.soundModalSheet}>
-            <View style={styles.soundModalHeader}>
-              <Text style={styles.soundModalTitle}>Sounds for Moments</Text>
-              <TouchableOpacity onPress={() => setShowSoundModal(false)} style={styles.modalCloseBtn}>
-                <X size={18} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView style={{ maxHeight: 260 }}>
-              {SOUND_TRACKS.map((track) => (
-                <TouchableOpacity
-                  key={track.id}
-                  style={[
-                    styles.soundTrackRow,
-                    selectedSound === track.title && { borderColor: colors.primary, backgroundColor: 'rgba(224, 40, 125, 0.12)' },
-                  ]}
-                  onPress={() => {
-                    setSelectedSound(track.title);
-                    setShowSoundModal(false);
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.soundTrackIconBox}>
-                    <Music size={16} color={colors.primary} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.soundTrackTitle} numberOfLines={1}>{track.title}</Text>
-                    <Text style={styles.soundTrackArtist}>{track.artist} • {track.duration}</Text>
-                  </View>
-                  {selectedSound === track.title && (
-                    <Check size={18} color={colors.primary} strokeWidth={2.6} />
-                  )}
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
-        </View>
-      )}
+      </ScrollView>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#000000',
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  cameraViewfinder: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#0A0713',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  flashOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#FFFFFF',
-    zIndex: 90,
-  },
-
-  // Focus reticle [ ]
-  focusReticle: {
-    width: 72,
-    height: 72,
-    position: 'relative',
-  },
-  reticleCorner: {
-    position: 'absolute',
-    width: 14,
-    height: 14,
-  },
-  cornerTL: { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2 },
-  cornerTR: { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2 },
-  cornerBL: { bottom: 0, left: 0, borderBottomWidth: 2, borderLeftWidth: 2 },
-  cornerBR: { bottom: 0, right: 0, borderBottomWidth: 2, borderRightWidth: 2 },
-
-  // Grid
-  gridOverlay: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  gridLineH: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
-  },
-  gridLineV: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
-  },
-
-  // Countdown & Notices
-  countdownCenter: {
-    position: 'absolute',
-    alignSelf: 'center',
-    zIndex: 80,
-  },
-  countdownText: {
-    fontSize: 96,
-    fontWeight: '900',
-    textShadowColor: 'rgba(0,0,0,0.8)',
-    textShadowOffset: { width: 0, height: 4 },
-    textShadowRadius: 10,
-  },
-  timerNoticePill: {
-    position: 'absolute',
-    top: 100,
-    alignSelf: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 7,
-    flexDirection: 'row',
-    alignItems: 'center',
-    zIndex: 80,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
-  },
-  timerNoticeText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-
-  // Top Progress Bar
-  topProgressTrack: {
-    position: 'absolute',
-    top: Platform.OS === 'ios' ? 44 : 12,
-    left: 12,
-    right: 12,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
-    zIndex: 80,
-    overflow: 'hidden',
-  },
-  topProgressFill: {
-    height: '100%',
-  },
-
-  // Top Bar
-  topBar: {
-    position: 'absolute',
-    top: Platform.OS === 'ios' ? 52 : 20,
-    left: 16,
-    right: 16,
+  container: { flex: 1, backgroundColor: '#0B0814' },
+  topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    zIndex: 70,
-  },
-  topCircleBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(0, 0, 0, 0.42)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
-  },
-  addSoundPill: {
-    backgroundColor: 'rgba(0, 0, 0, 0.52)',
-    borderRadius: 22,
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    maxWidth: 220,
-    shadowColor: '#000',
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
+    paddingTop: 14,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.08)',
   },
-  addSoundText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
-
-  // Right Vertical Toolbar
-  rightToolbarColumn: {
-    position: 'absolute',
-    top: Platform.OS === 'ios' ? 100 : 70,
-    right: 12,
-    alignItems: 'center',
-    gap: 13,
-    zIndex: 70,
-  },
-  toolbarIconBtn: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 50,
-  },
-  toolbarIconCircle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(0, 0, 0, 0.42)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.4,
-    shadowRadius: 4,
-  },
-  toolbarLabel: {
-    color: '#FFFFFF',
-    fontSize: 10.5,
-    fontWeight: '600',
-    marginTop: 3,
-    textShadowColor: 'rgba(0,0,0,0.8)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-
-  // Filter Selector Drawer
-  filterDrawer: {
-    position: 'absolute',
-    bottom: 190,
-    left: 0,
-    right: 0,
-    backgroundColor: 'rgba(11, 8, 20, 0.88)',
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.12)',
-    zIndex: 75,
-  },
-  filtersScroll: {
-    paddingHorizontal: 16,
-    gap: 14,
-  },
-  filterItemBtn: {
-    alignItems: 'center',
-    width: 68,
-  },
-  filterAvatarRing: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.3)',
-    overflow: 'hidden',
-  },
-  filterAvatarImg: {
-    width: '100%',
-    height: '100%',
-  },
-  filterItemText: {
-    color: '#CBD5E1',
-    fontSize: 11,
-    marginTop: 5,
-    textAlign: 'center',
-  },
-
-  // Bottom Section Wrapper
-  bottomSectionWrapper: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingBottom: Platform.OS === 'ios' ? 26 : 14,
-    zIndex: 70,
-  },
-
-  // Live Recording Badge
-  liveRecordingBadge: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.5)',
-  },
-  recDotPulsing: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#EF4444',
-    marginRight: 6,
-  },
-  liveRecordingText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-
-  // Mode Selector Row (10m · 60s · 15s · PHOTO · TEXT)
-  modeSelectorRow: {
-    marginBottom: 16,
-  },
-  modeScrollContent: {
-    paddingHorizontal: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-  },
-  modeTabPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 5.5,
-    borderRadius: 16,
-    backgroundColor: 'transparent',
-  },
-  modeTabPillActive: {
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#FFFFFF',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-  },
-  modeTabText: {
-    color: '#CBD5E1',
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-    textShadowColor: 'rgba(0,0,0,0.85)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-  modeTabTextActive: {
-    color: '#000000',
-    fontWeight: '800',
-    textShadowRadius: 0,
-  },
-
-  // Shutter & Flanking Avatars Row
-  shutterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-evenly',
-    paddingHorizontal: 24,
-    marginBottom: 14,
-  },
-  flankingAvatarBtn: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    overflow: 'hidden',
-  },
-  flankingAvatarRing: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.7)',
-    overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.5,
-    shadowRadius: 5,
-  },
-  flankingAvatarImg: {
-    width: '100%',
-    height: '100%',
-  },
-  shutterTouchable: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shutterOuterGlowRing: {
-    width: 82,
-    height: 82,
-    borderRadius: 41,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 4,
-    shadowColor: '#E0287D',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.65,
-    shadowRadius: 10,
-    elevation: 8,
-  },
-  shutterInnerCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shutterRecordingSquare: {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
-    backgroundColor: '#EF4444',
-  },
-
-  // Bottom Navigation Bar (LIVE · CAMERA · CREATE)
-  bottomNavRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 4,
-  },
-  galleryUploadBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
-    borderWidth: 1.8,
-    borderColor: '#FFFFFF',
-    overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.4,
-    shadowRadius: 4,
-  },
-  galleryThumbImg: {
-    width: '100%',
-    height: '100%',
-  },
-  centerBottomTabs: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 20,
-  },
-  bottomTabItem: {
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  bottomTabText: {
-    color: '#94A3B8',
-    fontSize: 12.5,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-  },
-  bottomTabTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '800',
-  },
-  activeTabDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    marginTop: 3,
-  },
-
-  // Sound Modal
-  modalBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-    justifyContent: 'flex-end',
-    zIndex: 95,
-  },
-  soundModalSheet: {
-    backgroundColor: '#110D20',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    paddingHorizontal: 18,
-    paddingTop: 16,
-    paddingBottom: 34,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  soundModalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  soundModalTitle: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  modalCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  soundTrackRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    marginBottom: 6,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  soundTrackIconBox: {
+  iconBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
   },
-  soundTrackTitle: {
-    color: '#FFFFFF',
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  soundTrackArtist: {
-    color: '#94A3B8',
-    fontSize: 11.5,
-    marginTop: 2,
-  },
-
-  // Post Captured Review Screen Styles
-  topVignette: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 120,
-    zIndex: 60,
-  },
-  bottomVignette: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 220,
-    zIndex: 60,
-  },
-  postCardContainer: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 18,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 22,
-    zIndex: 70,
-  },
-  captionInputWrapper: {
-    backgroundColor: 'rgba(18, 14, 32, 0.88)',
-    borderRadius: 16,
+  headerPill: { flexDirection: 'row', alignItems: 'center' },
+  headerTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  captureStage: {
+    flex: 1,
+    margin: 16,
+    borderRadius: 22,
+    backgroundColor: '#130E26',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyStage: { alignItems: 'center', paddingHorizontal: 28 },
+  stageIconCircle: {
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    backgroundColor: 'rgba(224,40,125,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 14,
   },
-  captionInput: {
-    color: '#FFFFFF',
-    fontSize: 13.5,
-    lineHeight: 18,
-  },
-  postButtonsRow: {
+  stageHeadline: { color: '#FFFFFF', fontSize: 19, fontWeight: '800', marginBottom: 8 },
+  stageSub: { color: '#94A3B8', fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  recBadge: {
+    position: 'absolute',
+    top: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
   },
-  secondaryRetakeBtn: {
+  recDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#EF4444', marginRight: 6 },
+  recText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' },
+  captureFooter: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 24,
+  },
+  galleryBtn: {
     flex: 1,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryRetakeText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  primaryPostBtn: {
-    flex: 2,
-    height: 48,
-    borderRadius: 24,
-    overflow: 'hidden',
-    shadowColor: '#E0287D',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.45,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  primaryPostGradient: {
-    width: '100%',
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryPostText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-  successRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 16,
+    paddingVertical: 14,
   },
+  galleryBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  recordBtnWrap: { flex: 1, borderRadius: 16, overflow: 'hidden' },
+  recordBtnGrad: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+  },
+  recordBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  previewBox: {
+    width: '100%',
+    height: 240,
+    borderRadius: 18,
+    backgroundColor: '#000000',
+    overflow: 'hidden',
+    marginBottom: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  overlayTextPill: {
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  overlayText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  metaBadge: {
+    position: 'absolute',
+    bottom: 8,
+    right: 8,
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  metaBadgeText: { color: '#CBD5E1', fontSize: 10.5, fontWeight: '600' },
+  sectionLabel: { color: '#E2E8F0', fontSize: 12.5, fontWeight: '800', marginBottom: 7, marginTop: 4 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    marginRight: 8,
+  },
+  chipActive: { backgroundColor: 'rgba(224,40,125,0.28)', borderColor: '#E0287D' },
+  chipText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#161129',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    paddingHorizontal: 12,
+    height: 44,
+    marginBottom: 12,
+  },
+  input: { flex: 1, color: '#FFFFFF', fontSize: 13 },
+  textBox: {
+    backgroundColor: '#161129',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: '#FFFFFF',
+    fontSize: 13,
+  },
+  trimRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#161129',
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 8,
+  },
+  trimText: { color: '#CBD5E1', fontSize: 12, fontWeight: '700' },
+  stepBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepBtnText: { color: '#FFFFFF', fontWeight: '800' },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    borderBottomWidth: 0.5,
+    borderBottomColor: 'rgba(255,255,255,0.08)',
+  },
+  switchLabel: { color: '#E2E8F0', fontSize: 13, fontWeight: '600' },
+  tagDropdown: {
+    backgroundColor: '#161129',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    marginBottom: 8,
+  },
+  tagRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: 0.5,
+    borderBottomColor: 'rgba(255,255,255,0.06)',
+  },
+  taggedChip: {
+    backgroundColor: 'rgba(224,40,125,0.22)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  audienceBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  draftBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  publishGrad: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+  },
+  publishText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  errorBox: {
+    backgroundColor: 'rgba(239,68,68,0.16)',
+    borderRadius: 12,
+    padding: 10,
+    marginHorizontal: 16,
+    marginTop: 8,
+  },
+  errorText: { color: '#FCA5A5', fontSize: 12, fontWeight: '600', textAlign: 'center' },
 });

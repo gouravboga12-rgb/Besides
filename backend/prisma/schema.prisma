@@ -52,6 +52,7 @@ model User {
   receivedRequests  MessageRequest[]     @relation("RequestRecipient")
   searchHistories   SearchHistory[]
   userLocation      UserLocation?
+  taggedInVideos    VideoTag[]           @relation("TaggedUserInVideo")
 
   @@index([email])
   @@index([phone])
@@ -97,34 +98,75 @@ model VoiceBio {
 }
 
 model Video {
-  id           String        @id @default(uuid())
-  userId       String
-  videoUrl     String
-  thumbnailUrl String?
-  caption      String?
-  category     String?
-  mediaType    String        @default("video") // "video" | "image"
-  status       String        @default("published") // "published" | "restricted" | "removed"
-  isFeatured   Boolean       @default(false)
-  duration     Float?
-  viewCount    Int           @default(0)
-  likeCount    Int           @default(0)
-  commentCount Int           @default(0)
-  shareCount   Int           @default(0)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id               String        @id @default(uuid())
+  userId           String
+  videoUrl         String
+  thumbnailUrl     String?
+  title            String?
+  caption          String?
+  category         String?
+  mediaType        String        @default("video") // "video" | "image"
+  status           String        @default("published") // "draft" | "processing" | "published" | "restricted" | "removed"
+  originalS3Key    String?
+  thumbnailS3Key   String?
+  width            Int?
+  height           Int?
+  locationName     String?
+  latitude         Float?
+  longitude        Float?
+  challengeId      String?
+  musicTrackId     String?
+  audience         String        @default("public") // "public" | "followers"
+  commentsEnabled  Boolean       @default(true)
+  sharingEnabled   Boolean       @default(true)
+  downloadsEnabled Boolean       @default(true)
+  remixEnabled     Boolean       @default(true)
+  publishedAt      DateTime?
+  isFeatured       Boolean       @default(false)
+  duration         Float?
+  viewCount        Int           @default(0)
+  likeCount        Int           @default(0)
+  commentCount     Int           @default(0)
+  shareCount       Int           @default(0)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
 
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  likes        VideoLike[]
-  saves        SavedVideo[]
-  comments     Comment[]
-  views        VideoView[]
-  hashtags     VideoHashtag[]
-  sharedInChat Message[]      @relation("SharedVideoReel")
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  likes            VideoLike[]
+  saves            SavedVideo[]
+  comments         Comment[]
+  views            VideoView[]
+  hashtags         VideoHashtag[]
+  tags             VideoTag[]
+  sharedInChat     Message[]      @relation("SharedVideoReel")
 
   @@index([status, isFeatured, createdAt])
   @@index([userId, status, createdAt])
   @@index([category])
+  @@index([challengeId])
+}
+
+model VideoTag {
+  id           String   @id @default(uuid())
+  videoId      String
+  taggedUserId String
+  createdAt    DateTime @default(now())
+
+  video        Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  taggedUser   User     @relation("TaggedUserInVideo", fields: [taggedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([videoId, taggedUserId])
+  @@index([taggedUserId])
+}
+
+model Challenge {
+  id          String   @id @default(uuid())
+  title       String
+  slug        String   @unique
+  description String?
+  hashtag     String
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
 }
 
 model VideoLike {

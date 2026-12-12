@@ -88,6 +88,11 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
         hashtags: {
           include: { hashtag: true },
         },
+        tags: {
+          include: {
+            taggedUser: { select: { id: true, username: true, fullName: true } },
+          },
+        },
         _count: {
           select: { likes: true, comments: true },
         },
@@ -130,9 +135,18 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
         id: v.id,
         videoUrl: v.videoUrl,
         thumbnailUrl: v.thumbnailUrl,
+        title: v.title,
         caption: v.caption,
         category: v.category,
         mediaType: v.mediaType,
+        locationName: v.locationName,
+        challengeId: v.challengeId,
+        musicTrackId: v.musicTrackId,
+        audience: v.audience,
+        commentsEnabled: v.commentsEnabled,
+        sharingEnabled: v.sharingEnabled,
+        downloadsEnabled: v.downloadsEnabled,
+        remixEnabled: v.remixEnabled,
         isFeatured: v.isFeatured,
         duration: v.duration,
         viewCount: v.viewCount,
@@ -142,6 +156,7 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
         createdAt: v.createdAt,
         user: v.user,
         hashtags: v.hashtags.map((h) => h.hashtag.name),
+        taggedUsers: (v.tags || []).map((t) => t.taggedUser),
         isLiked: likedVideoIds.has(v.id),
         isFollowing: rel?.isFollowing ?? followingUserIds.has(v.userId),
         relationshipStatus: rel?.status ?? (followingUserIds.has(v.userId) ? 'FOLLOWING' : 'NOT_FOLLOWING'),
@@ -150,14 +165,213 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
       };
     });
 
+    const visibleFormatted = formatted.filter(
+      (item) =>
+        item.audience !== 'followers' ||
+        item.user.id === currentUserId ||
+        followingUserIds.has(item.user.id)
+    );
+
     if (feedType === 'for_you') {
-      formatted.sort((a, b) => b.recommendationScore - a.recommendationScore);
+      visibleFormatted.sort((a, b) => b.recommendationScore - a.recommendationScore);
     }
 
-    return res.json({ success: true, videos: formatted, page, hasMore: videos.length === limit });
+    return res.json({ success: true, videos: visibleFormatted, page, hasMore: videos.length === limit });
   } catch (error: any) {
     console.error('Feed error:', error);
     return res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+});
+
+// List active challenges (auto-seeds defaults if empty)
+router.get('/challenges', async (_req: Request, res: Response) => {
+  try {
+    let challenges = await prisma.challenge.findMany({
+      where: { isActive: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (challenges.length === 0) {
+      const defaults = [
+        { title: 'Besides 2026', slug: 'besides-2026', description: 'Show your best daily moment on Besides', hashtag: 'besides2026' },
+        { title: 'Street Food Hunt', slug: 'street-food-hunt', description: 'Share your favorite local food spot', hashtag: 'streetfood' },
+        { title: 'City After Dark', slug: 'city-after-dark', description: 'Nightlife, neon & cityscapes', hashtag: 'cityafterdark' },
+        { title: 'Fit Check', slug: 'fit-check', description: 'Daily style & outfit transitions', hashtag: 'fitcheck' },
+      ];
+      for (const c of defaults) {
+        await prisma.challenge.upsert({ where: { slug: c.slug }, update: {}, create: c });
+      }
+      challenges = await prisma.challenge.findMany({ where: { isActive: true }, orderBy: { createdAt: 'desc' } });
+    }
+    return res.json({ success: true, challenges });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to load challenges' });
+  }
+});
+
+// Generate S3 pre-signed PUT URLs for direct Reel + thumbnail upload
+router.post('/presign', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { videoContentType = 'video/mp4', thumbnailContentType = 'image/jpeg' } = req.body || {};
+    const videoPresign = await createPresignedUploadUrl('videos', `reel_${Date.now()}.mp4`, String(videoContentType));
+    const thumbPresign = await createPresignedUploadUrl('thumbnails', `thumb_${Date.now()}.jpg`, String(thumbnailContentType));
+    return res.json({
+      success: true,
+      video: videoPresign,
+      thumbnail: thumbPresign,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: 'Failed to generate upload URLs' });
+  }
+});
+
+// Publish or save draft Reel metadata after S3 upload
+router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.userId!;
+    const {
+      videoUrl,
+      thumbnailUrl,
+      originalS3Key,
+      thumbnailS3Key,
+      title,
+      caption,
+      category,
+      duration,
+      width,
+      height,
+      locationName,
+      latitude,
+      longitude,
+      challengeId,
+      musicTrackId,
+      audience = 'public',
+      commentsEnabled = true,
+      sharingEnabled = true,
+      downloadsEnabled = true,
+      remixEnabled = true,
+      taggedUserIds = [],
+      hashtags: rawHashtags = [],
+      status = 'published',
+    } = req.body || {};
+
+    if (!videoUrl) {
+      return res.status(400).json({ success: false, message: 'videoUrl is required' });
+    }
+
+    const finalStatus = status === 'draft' ? 'draft' : 'published';
+    const captionStr = String(caption || '').trim();
+    const extractedFromCaption = (captionStr.match(/#([a-zA-Z0-9_]+)/g) || []).map((t) =>
+      t.slice(1).toLowerCase()
+    );
+    const extraTags = Array.isArray(rawHashtags)
+      ? rawHashtags.map((h: any) => String(h).trim().replace(/^#/, '').toLowerCase()).filter(Boolean)
+      : [];
+    const uniqueHashtags = Array.from(new Set([...extractedFromCaption, ...extraTags])).slice(0, 15);
+
+    const video = await prisma.video.create({
+      data: {
+        userId,
+        videoUrl: String(videoUrl),
+        thumbnailUrl: thumbnailUrl ? String(thumbnailUrl) : null,
+        originalS3Key: originalS3Key ? String(originalS3Key) : null,
+        thumbnailS3Key: thumbnailS3Key ? String(thumbnailS3Key) : null,
+        title: title ? String(title).trim().slice(0, 120) : null,
+        caption: captionStr || 'Shared on Besides',
+        category: category ? String(category) : 'General',
+        mediaType: 'video',
+        status: finalStatus,
+        publishedAt: finalStatus === 'published' ? new Date() : null,
+        duration: duration ? Number(duration) : null,
+        width: width ? Number(width) : null,
+        height: height ? Number(height) : null,
+        locationName: locationName ? String(locationName).slice(0, 180) : null,
+        latitude: latitude !== undefined && latitude !== null ? Number(latitude) : null,
+        longitude: longitude !== undefined && longitude !== null ? Number(longitude) : null,
+        challengeId: challengeId ? String(challengeId) : null,
+        musicTrackId: musicTrackId ? String(musicTrackId) : null,
+        audience: audience === 'followers' ? 'followers' : 'public',
+        commentsEnabled: Boolean(commentsEnabled),
+        sharingEnabled: Boolean(sharingEnabled),
+        downloadsEnabled: Boolean(downloadsEnabled),
+        remixEnabled: Boolean(remixEnabled),
+      },
+      include: {
+        user: {
+          select: { id: true, username: true, fullName: true, profile: { select: { avatarUrl: true } } },
+        },
+      },
+    });
+
+    for (const tagName of uniqueHashtags) {
+      const hashtag = await prisma.hashtag.upsert({
+        where: { name: tagName },
+        update: { videoCount: { increment: 1 } },
+        create: { name: tagName, videoCount: 1 },
+      });
+      await prisma.videoHashtag.create({ data: { videoId: video.id, hashtagId: hashtag.id } }).catch(() => {});
+    }
+
+    if (Array.isArray(taggedUserIds) && taggedUserIds.length > 0) {
+      const cleanIds = Array.from(new Set(taggedUserIds.map((id: any) => String(id)))).filter(
+        (id) => id !== userId
+      );
+      for (const tid of cleanIds.slice(0, 15)) {
+        await prisma.videoTag.create({ data: { videoId: video.id, taggedUserId: tid } }).catch(() => {});
+        if (finalStatus === 'published') {
+          await prisma.notification
+            .create({
+              data: {
+                userId: tid,
+                actorId: userId,
+                type: 'tag',
+                title: 'Tagged in a Reel',
+                body: `@${video.user.username} tagged you in a Reel.`,
+                referenceId: video.id,
+              },
+            })
+            .catch(() => {});
+        }
+      }
+    }
+
+    return res.status(201).json({ success: true, video });
+  } catch (error: any) {
+    console.error('Publish reel error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to publish reel' });
+  }
+});
+
+// Edit Reel metadata after publishing (owner-only)
+router.patch('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.userId!;
+    const { id } = req.params;
+    const existing = await prisma.video.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ success: false, message: 'Reel not found' });
+    if (existing.userId !== userId) {
+      return res.status(403).json({ success: false, message: 'Not authorized to edit this reel' });
+    }
+
+    const { title, caption, category, audience, commentsEnabled, sharingEnabled, downloadsEnabled, remixEnabled } =
+      req.body || {};
+
+    const updated = await prisma.video.update({
+      where: { id },
+      data: {
+        ...(title !== undefined ? { title: title ? String(title).trim().slice(0, 120) : null } : {}),
+        ...(caption !== undefined ? { caption: String(caption).trim() } : {}),
+        ...(category !== undefined ? { category: String(category) } : {}),
+        ...(audience === 'public' || audience === 'followers' ? { audience } : {}),
+        ...(commentsEnabled !== undefined ? { commentsEnabled: Boolean(commentsEnabled) } : {}),
+        ...(sharingEnabled !== undefined ? { sharingEnabled: Boolean(sharingEnabled) } : {}),
+        ...(downloadsEnabled !== undefined ? { downloadsEnabled: Boolean(downloadsEnabled) } : {}),
+        ...(remixEnabled !== undefined ? { remixEnabled: Boolean(remixEnabled) } : {}),
+      },
+    });
+
+    return res.json({ success: true, video: updated });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to update reel' });
   }
 });
 

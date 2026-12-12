@@ -175,6 +175,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             commentCount: v.commentCount || 0,
             shareCount: v.shareCount || 0,
             countLabel: `${idx + 1}/${Math.max(1, live.length)}`,
+            locationName: v.locationName || null,
+            taggedUsers: Array.isArray(v.taggedUsers) ? v.taggedUsers : [],
+            commentsEnabled: v.commentsEnabled !== false,
+            sharingEnabled: v.sharingEnabled !== false,
             isLiked: Boolean(v.isLiked),
             isFollowing: Boolean(v.isFollowing),
             relationshipStatus: v.relationshipStatus || (v.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
@@ -818,6 +822,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <Text style={styles.captionText} numberOfLines={2}>
               {item.caption}
             </Text>
+
+            {(item.locationName || (item.taggedUsers && item.taggedUsers.length > 0)) && (
+              <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '600', marginTop: 3 }} numberOfLines={1}>
+                {item.locationName ? `📍 ${item.locationName}` : ''}
+                {item.locationName && item.taggedUsers?.length ? ' • ' : ''}
+                {item.taggedUsers?.length
+                  ? `with ${item.taggedUsers.map((t: any) => `@${t.username}`).join(', ')}`
+                  : ''}
+              </Text>
+            )}
 
             {/* Music Row */}
             <View style={styles.musicRow}>

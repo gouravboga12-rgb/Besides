@@ -164,6 +164,29 @@ export const deleteVideoReply = async (videoId: string, replyId: string) => {
   return res.data;
 };
 
+export const fetchChallenges = async () => {
+  const res = await api.get('/videos/challenges');
+  return res.data?.challenges || [];
+};
+
+export const presignReelUpload = async (
+  videoContentType = 'video/mp4',
+  thumbnailContentType = 'image/jpeg'
+) => {
+  const res = await api.post('/videos/presign', { videoContentType, thumbnailContentType });
+  return res.data;
+};
+
+export const publishReel = async (payload: Record<string, any>) => {
+  const res = await api.post('/videos/publish', payload);
+  return res.data;
+};
+
+export const updateReelMetadata = async (videoId: string, payload: Record<string, any>) => {
+  const res = await api.patch(`/videos/${encodeURIComponent(videoId)}`, payload);
+  return res.data;
+};
+
 export const fetchLiveStories = async () => {
   const res = await api.get(`/stories`, {
     params: { _t: Date.now() },
