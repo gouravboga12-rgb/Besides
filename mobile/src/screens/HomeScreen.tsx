@@ -676,29 +676,74 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
         ) : null}
 
-        {/* Full-screen Video Player */}
-        <Video
-          key={`${item.id}-${retryKeyById[item.id] || 0}`}
-          source={{ uri: item.videoUrl }}
-          style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
-          videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
-          resizeMode={ResizeMode.CONTAIN}
-          shouldPlay={isFocused && !isPaused}
-          isLooping
-          isMuted={isMuted}
-          useNativeControls={false}
-          onLoadStart={() => {
-            setBufferingById((prev) => ({ ...prev, [item.id]: true }));
-            setErrorById((prev) => ({ ...prev, [item.id]: false }));
-          }}
-          onReadyForDisplay={() => {
-            setBufferingById((prev) => ({ ...prev, [item.id]: false }));
-          }}
-          onError={() => {
-            setBufferingById((prev) => ({ ...prev, [item.id]: false }));
-            setErrorById((prev) => ({ ...prev, [item.id]: true }));
-          }}
-        />
+        {/* Full-screen Video Player (native HTML5 <video> on web for reliable autoplay; expo-av on native) */}
+        {Platform.OS === 'web' ? (
+          // @ts-ignore react-native-web renders native HTML5 video
+          <video
+            key={`${item.id}-${retryKeyById[item.id] || 0}`}
+            src={item.videoUrl}
+            poster={item.thumbnailUrl || undefined}
+            autoPlay={isFocused && !isPaused}
+            loop
+            muted={isMuted}
+            playsInline
+            preload="auto"
+            ref={(el: any) => {
+              if (!el) return;
+              el.muted = isMuted;
+              if (isFocused && !isPaused) {
+                el.play?.().catch(() => {});
+              } else {
+                el.pause?.();
+              }
+            }}
+            onLoadStart={() => {
+              setBufferingById((prev) => ({ ...prev, [item.id]: true }));
+              setErrorById((prev) => ({ ...prev, [item.id]: false }));
+            }}
+            onCanPlay={() => {
+              setBufferingById((prev) => ({ ...prev, [item.id]: false }));
+            }}
+            onPlaying={() => {
+              setBufferingById((prev) => ({ ...prev, [item.id]: false }));
+            }}
+            onError={() => {
+              setBufferingById((prev) => ({ ...prev, [item.id]: false }));
+              setErrorById((prev) => ({ ...prev, [item.id]: true }));
+            }}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'contain',
+              backgroundColor: '#000000',
+            }}
+          />
+        ) : (
+          <Video
+            key={`${item.id}-${retryKeyById[item.id] || 0}`}
+            source={{ uri: item.videoUrl }}
+            style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
+            videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
+            resizeMode={ResizeMode.CONTAIN}
+            shouldPlay={isFocused && !isPaused}
+            isLooping
+            isMuted={isMuted}
+            useNativeControls={false}
+            onLoadStart={() => {
+              setBufferingById((prev) => ({ ...prev, [item.id]: true }));
+              setErrorById((prev) => ({ ...prev, [item.id]: false }));
+            }}
+            onReadyForDisplay={() => {
+              setBufferingById((prev) => ({ ...prev, [item.id]: false }));
+            }}
+            onError={() => {
+              setBufferingById((prev) => ({ ...prev, [item.id]: false }));
+              setErrorById((prev) => ({ ...prev, [item.id]: true }));
+            }}
+          />
+        )}
 
         {isFocused && bufferingById[item.id] && !errorById[item.id] && (
           <View style={styles.centerPlayPauseOverlay} pointerEvents="none">
