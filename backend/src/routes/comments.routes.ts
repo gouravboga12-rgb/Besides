@@ -104,11 +104,11 @@ router.post('/:commentId/video-reply', authenticateToken, upload.single('video')
     const { commentId } = req.params;
     const duration = parseFloat(req.body.duration || '0');
 
-    // Strict 10-second limit check
-    if (duration > 10.5) {
+    // Strict 15-second limit check
+    if (duration > 15.5) {
       return res.status(400).json({
         success: false,
-        message: 'Video reply duration cannot exceed 10 seconds.',
+        message: 'Video reply duration cannot exceed 15 seconds.',
       });
     }
 
@@ -128,7 +128,7 @@ router.post('/:commentId/video-reply', authenticateToken, upload.single('video')
         userId,
         commentId,
         videoUrl,
-        thumbnailUrl: thumbnailUrl || 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=300',
+        thumbnailUrl: thumbnailUrl || null,
         duration: duration || 8.0,
       },
       include: {

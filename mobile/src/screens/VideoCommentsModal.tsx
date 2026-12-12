@@ -56,8 +56,8 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
 
   if (!visible) return null;
 
-  const parentUsername = parentVideo?.user?.username || 'maya.films';
-  const totalCount = replies.length || 15;
+  const parentUsername = parentVideo?.user?.username || 'creator';
+  const totalCount = replies.length;
 
   const renderReplyCard = ({ item, index }: { item: VideoReplyItem; index: number }) => {
     const isViewing = currentViewingIndex === index;
@@ -73,11 +73,17 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
         onPress={() => onSelectReply(index)}
         activeOpacity={0.82}
       >
-        <Image
-          source={{ uri: item.thumbnailUrl }}
-          style={styles.replyThumbnail}
-          resizeMode="cover"
-        />
+        {item.thumbnailUrl ? (
+          <Image
+            source={{ uri: item.thumbnailUrl }}
+            style={styles.replyThumbnail}
+            resizeMode="cover"
+          />
+        ) : (
+          <View style={[styles.replyThumbnail, { backgroundColor: '#1B1433', alignItems: 'center', justifyContent: 'center' }]}>
+            <VideoIcon size={24} color="rgba(255,255,255,0.45)" />
+          </View>
+        )}
 
         {/* Top-Right Play Badge */}
         <View style={styles.playBadge}>
@@ -106,9 +112,17 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
           <View style={styles.metaRow}>
             {/* Left: Avatar + Username */}
             <View style={styles.userLeftCol}>
-              <Image source={{ uri: item.user.avatarUrl }} style={styles.avatarImg} />
+              {item.user?.avatarUrl ? (
+                <Image source={{ uri: item.user.avatarUrl }} style={styles.avatarImg} />
+              ) : (
+                <View style={[styles.avatarImg, { backgroundColor: '#3B2863', alignItems: 'center', justifyContent: 'center' }]}>
+                  <Text style={{ color: '#FFF', fontSize: 9, fontWeight: '800' }}>
+                    {(item.user?.username || 'U').charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+              )}
               <Text style={styles.usernameText} numberOfLines={1}>
-                {item.user.username.replace('@', '')}
+                {(item.user?.username || 'user').replace('@', '')}
               </Text>
             </View>
 
@@ -185,15 +199,35 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
         </View>
 
         {/* 3-Column Video Comments Grid */}
-        <FlatList
-          data={replies}
-          renderItem={renderReplyCard}
-          keyExtractor={(item) => item.id}
-          numColumns={3}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.gridContentContainer}
-          columnWrapperStyle={styles.gridRowWrapper}
-        />
+        {replies.length === 0 ? (
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>
+            <VideoIcon size={36} color="rgba(255,255,255,0.35)" style={{ marginBottom: 12 }} />
+            <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700', marginBottom: 6 }}>
+              No video replies yet
+            </Text>
+            <Text style={{ color: '#94A3B8', fontSize: 12.5, textAlign: 'center', marginBottom: 16 }}>
+              Be the first to record or upload a 15s video reply to @{parentUsername.replace('@', '')}
+            </Text>
+            {onOpenRecordReply && (
+              <TouchableOpacity
+                onPress={onOpenRecordReply}
+                style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: 18, backgroundColor: colors.primary }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>Record Video Reply</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : (
+          <FlatList
+            data={replies}
+            renderItem={renderReplyCard}
+            keyExtractor={(item) => item.id}
+            numColumns={3}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.gridContentContainer}
+            columnWrapperStyle={styles.gridRowWrapper}
+          />
+        )}
       </View>
     </View>
   );

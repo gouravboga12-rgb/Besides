@@ -1,39 +1,104 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  TextInput,
-  Modal,
-  Platform,
-  Image,
   ActivityIndicator,
   Animated,
+  Platform,
   ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { Video as VideoPlayer, ResizeMode } from 'expo-av';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as ImagePicker from 'expo-image-picker';
 import {
-  X,
   Camera,
-  Upload,
-  Video as VideoIcon,
   Check,
   RotateCcw,
-  Play,
   Square,
-  Sparkles,
+  Upload,
+  Video as VideoIcon,
+  X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { useAuth } from '../context/AuthContext';
+import { postVideoReply } from '../services/api';
+import { MobileModal } from '../components/MobileModal';
 
 interface NewReplyModalProps {
   visible: boolean;
   video: any;
   onClose: () => void;
-  onReplyPosted?: (replyData: any) => void;
+  onReplyPosted?: (replyData: any, nextCommentCount?: number) => void;
 }
+
+const captureCanvasFrameFromUrl = (videoUrl: string): Promise<{ blob: Blob | null; duration: number }> => {
+  if (typeof document === 'undefined') {
+    return Promise.resolve({ blob: null, duration: 5 });
+  }
+  return new Promise((resolve) => {
+    const vid = document.createElement('video');
+    vid.crossOrigin = 'anonymous';
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.preload = 'auto';
+    let settled = false;
+
+    const finish = (blob: Blob | null, dur: number) => {
+      if (settled) return;
+      settled = true;
+      vid.src = '';
+      resolve({ blob, duration: dur > 0 && Number.isFinite(dur) ? dur : 5 });
+    };
+
+    const timer = setTimeout(() => finish(null, 5), 3500);
+
+    vid.onloadedmetadata = () => {
+      const targetTime = vid.duration && Number.isFinite(vid.duration) ? Math.min(0.4, vid.duration / 3) : 0;
+      try {
+        vid.currentTime = targetTime;
+      } catch {
+        // Ignore seek failure
+      }
+    };
+
+    vid.onseeked = () => {
+      try {
+        const w = vid.videoWidth || 480;
+        const h = vid.videoHeight || 640;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          clearTimeout(timer);
+          finish(null, vid.duration);
+          return;
+        }
+        ctx.drawImage(vid, 0, 0, w, h);
+        canvas.toBlob(
+          (blob) => {
+            clearTimeout(timer);
+            finish(blob, vid.duration);
+          },
+          'image/jpeg',
+          0.82
+        );
+      } catch {
+        clearTimeout(timer);
+        finish(null, vid.duration);
+      }
+    };
+
+    vid.onerror = () => {
+      clearTimeout(timer);
+      finish(null, 5);
+    };
+
+    vid.src = videoUrl;
+  });
+};
 
 export const NewReplyModal: React.FC<NewReplyModalProps> = ({
   visible,
@@ -42,148 +107,388 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
   onReplyPosted,
 }) => {
   const { colors } = useTheme();
-  const { user } = useAuth();
 
   const [caption, setCaption] = useState('');
   const [hasRecordedMedia, setHasRecordedMedia] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [recordedVideoUri, setRecordedVideoUri] = useState<string | null>(null);
+  const [selectedVideoFile, setSelectedVideoFile] = useState<File | Blob | null>(null);
+  const [selectedThumbBlob, setSelectedThumbBlob] = useState<Blob | null>(null);
+  const [videoDurationSec, setVideoDurationSec] = useState<number>(5);
+  const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
-  // Recording timer ref
   const timerRef = useRef<any>(null);
   const progressAnim = useRef(new Animated.Value(0)).current;
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const liveVideoRef = useRef<any>(null);
+  const latestThumbRef = useRef<Blob | null>(null);
+  const secondsRef = useRef(0);
 
-  // Cleanup on unmount or close
-  useEffect(() => {
-    if (!visible) {
-      resetState();
+  const stopCameraStream = () => {
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {}
+    mediaRecorderRef.current = null;
+    try {
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    } catch {}
+    mediaStreamRef.current = null;
+    if (liveVideoRef.current) {
+      try {
+        liveVideoRef.current.srcObject = null;
+      } catch {}
     }
-  }, [visible]);
+  };
 
   const resetState = () => {
     if (timerRef.current) clearInterval(timerRef.current);
+    stopCameraStream();
+    if (recordedVideoUri && recordedVideoUri.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(recordedVideoUri);
+      } catch {}
+    }
     setIsRecording(false);
     setRecordSeconds(0);
+    secondsRef.current = 0;
     setHasRecordedMedia(false);
     setRecordedVideoUri(null);
+    setSelectedVideoFile(null);
+    setSelectedThumbBlob(null);
+    latestThumbRef.current = null;
+    setVideoDurationSec(5);
     setCaption('');
+    setErrorMessage('');
     setIsSubmitting(false);
     setIsSuccess(false);
     progressAnim.setValue(0);
   };
 
-  // 15-second recording simulation
-  const handleStartRecording = () => {
+  useEffect(() => {
+    if (!visible) {
+      resetState();
+    }
+    return () => {
+      stopCameraStream();
+    };
+  }, [visible]);
+
+  const stopRecording = () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    if (Platform.OS === 'web' && mediaRecorderRef.current) {
+      // Grab live camera frame before stopping stream
+      try {
+        const vid = liveVideoRef.current as HTMLVideoElement | null;
+        if (vid && vid.videoWidth > 0 && typeof document !== 'undefined') {
+          const canvas = document.createElement('canvas');
+          canvas.width = vid.videoWidth;
+          canvas.height = vid.videoHeight;
+          const ctx = canvas.getContext('2d');
+          ctx?.drawImage(vid, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob(
+            (blob) => {
+              if (blob) {
+                latestThumbRef.current = blob;
+                setSelectedThumbBlob(blob);
+              }
+            },
+            'image/jpeg',
+            0.82
+          );
+        }
+      } catch {}
+
+      try {
+        if (mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {}
+    }
+    setIsRecording(false);
+  };
+
+  const handleStartRecording = async () => {
+    setErrorMessage('');
     if (isRecording) {
       stopRecording();
       return;
     }
 
-    setIsRecording(true);
-    setRecordSeconds(0);
-    setHasRecordedMedia(false);
-    progressAnim.setValue(0);
-
-    Animated.timing(progressAnim, {
-      toValue: 1,
-      duration: 15000,
-      useNativeDriver: false,
-    }).start();
-
-    timerRef.current = setInterval(() => {
-      setRecordSeconds((prev) => {
-        if (prev >= 14) {
-          stopRecording();
-          return 15;
+    if (Platform.OS !== 'web') {
+      try {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          setErrorMessage('Camera permission is required to record a video reply.');
+          return;
         }
-        return prev + 1;
+        const picked = await ImagePicker.launchCameraAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+          videoMaxDuration: 15,
+          quality: 0.8,
+        });
+        if (!picked.canceled && picked.assets?.[0]) {
+          const asset = picked.assets[0];
+          const dur = asset.duration ? Math.min(15, Math.max(1, Math.round(asset.duration / 1000))) : 5;
+          setRecordedVideoUri(asset.uri);
+          setVideoDurationSec(dur);
+          setHasRecordedMedia(true);
+        }
+      } catch (err: any) {
+        setErrorMessage(err?.message || 'Unable to open camera.');
+      }
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setErrorMessage('Camera recording is unavailable in this browser. Use Upload video instead.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 1280 } },
+        audio: true,
       });
-    }, 1000);
+      mediaStreamRef.current = stream;
+      recordedChunksRef.current = [];
+      secondsRef.current = 0;
+      setRecordSeconds(0);
+      setHasRecordedMedia(false);
+      setIsRecording(true);
+      progressAnim.setValue(0);
+
+      setTimeout(() => {
+        if (liveVideoRef.current) {
+          liveVideoRef.current.srcObject = stream;
+          liveVideoRef.current.play?.().catch(() => {});
+        }
+      }, 60);
+
+      const mimeCandidates = [
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm',
+        'video/mp4',
+      ];
+      const chosenMime = mimeCandidates.find((m) => {
+        try {
+          return MediaRecorder.isTypeSupported(m);
+        } catch {
+          return false;
+        }
+      });
+
+      const recorder = chosenMime
+        ? new MediaRecorder(stream, { mimeType: chosenMime })
+        : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          recordedChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        const mime = recorder.mimeType || chosenMime || 'video/webm';
+        const blob = new Blob(recordedChunksRef.current, { type: mime });
+        try {
+          stream.getTracks().forEach((t) => t.stop());
+        } catch {}
+        mediaStreamRef.current = null;
+        if (blob.size === 0) {
+          setErrorMessage('Recorded clip was empty. Please record for at least 1 second.');
+          setIsRecording(false);
+          return;
+        }
+        const blobUrl = URL.createObjectURL(blob);
+        setSelectedVideoFile(blob);
+        setRecordedVideoUri(blobUrl);
+        setVideoDurationSec(Math.max(1, Math.min(15, secondsRef.current || 3)));
+        setHasRecordedMedia(true);
+        if (!latestThumbRef.current) {
+          const meta = await captureCanvasFrameFromUrl(blobUrl);
+          if (meta.blob) setSelectedThumbBlob(meta.blob);
+        }
+      };
+
+      recorder.start(250);
+
+      Animated.timing(progressAnim, {
+        toValue: 1,
+        duration: 15000,
+        useNativeDriver: false,
+      }).start();
+
+      timerRef.current = setInterval(() => {
+        setRecordSeconds((prev) => {
+          const next = prev + 1;
+          secondsRef.current = next;
+          if (next >= 15) {
+            stopRecording();
+            return 15;
+          }
+          return next;
+        });
+      }, 1000);
+    } catch (err: any) {
+      stopCameraStream();
+      setIsRecording(false);
+      setErrorMessage(err?.message || 'Camera access denied. Allow camera/microphone or upload a video.');
+    }
   };
 
-  const stopRecording = () => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    setIsRecording(false);
-    setHasRecordedMedia(true);
-    // Sample response video URI
-    setRecordedVideoUri(
-      'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'
-    );
-  };
+  const handleUploadVideo = async () => {
+    setErrorMessage('');
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'video/*';
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        const objectUrl = URL.createObjectURL(file);
+        const meta = await captureCanvasFrameFromUrl(objectUrl);
+        if (meta.duration > 15.5) {
+          URL.revokeObjectURL(objectUrl);
+          setErrorMessage('Video replies can be up to 15 seconds long.');
+          return;
+        }
+        setSelectedVideoFile(file);
+        setSelectedThumbBlob(meta.blob);
+        setVideoDurationSec(Math.max(1, Math.min(15, Math.round(meta.duration))));
+        setRecordedVideoUri(objectUrl);
+        setHasRecordedMedia(true);
+      };
+      input.click();
+      return;
+    }
 
-  // Upload video simulation
-  const handleUploadVideo = () => {
-    setHasRecordedMedia(true);
-    setRecordedVideoUri(
-      'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'
-    );
+    try {
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+        videoMaxDuration: 15,
+        quality: 0.8,
+      });
+      if (!picked.canceled && picked.assets?.[0]) {
+        const asset = picked.assets[0];
+        const dur = asset.duration ? Math.min(15, Math.max(1, Math.round(asset.duration / 1000))) : 5;
+        setRecordedVideoUri(asset.uri);
+        setVideoDurationSec(dur);
+        setHasRecordedMedia(true);
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to pick video.');
+    }
   };
 
   const handleRetake = () => {
+    stopCameraStream();
+    if (recordedVideoUri && recordedVideoUri.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(recordedVideoUri);
+      } catch {}
+    }
     setHasRecordedMedia(false);
     setRecordedVideoUri(null);
+    setSelectedVideoFile(null);
+    setSelectedThumbBlob(null);
+    latestThumbRef.current = null;
     setRecordSeconds(0);
+    secondsRef.current = 0;
+    setErrorMessage('');
     progressAnim.setValue(0);
   };
 
-  const handlePostReply = () => {
-    if (!hasRecordedMedia && !caption.trim()) {
-      // Allow posting quick text or video
-      setCaption('Great video! Here is my reply ✨');
+  const handlePostReply = async () => {
+    setErrorMessage('');
+    if (!video?.id) {
+      setErrorMessage('Cannot reply: reel reference missing.');
+      return;
+    }
+    if (!hasRecordedMedia || !recordedVideoUri) {
+      setErrorMessage('Please record a 15s reply or upload a video first.');
+      return;
     }
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setIsSuccess(true);
-      if (onReplyPosted) {
-        onReplyPosted({
-          id: `reply-${Date.now()}`,
-          videoId: video?.id,
-          caption,
-          videoUrl: recordedVideoUri,
-          user: user?.profile || {
-            username: 'user_11c2796d',
-            avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
-          },
-        });
+    try {
+      const formData = new FormData();
+      if (Platform.OS === 'web') {
+        const blobToUpload =
+          selectedVideoFile || (await (await fetch(recordedVideoUri)).blob());
+        const mime = blobToUpload.type || 'video/webm';
+        const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+        formData.append('video', blobToUpload as any, `reply_${Date.now()}.${ext}`);
+        const thumbToUpload = selectedThumbBlob || latestThumbRef.current;
+        if (thumbToUpload) {
+          formData.append('thumbnail', thumbToUpload as any, `reply_thumb_${Date.now()}.jpg`);
+        }
+      } else {
+        formData.append('video', {
+          uri: recordedVideoUri,
+          name: `reply_${Date.now()}.mp4`,
+          type: 'video/mp4',
+        } as any);
       }
-      setTimeout(() => {
-        onClose();
-      }, 700);
-    }, 600);
+
+      formData.append('caption', caption.trim() || 'Video Reply');
+      formData.append('duration', String(Math.max(1, Math.min(15, videoDurationSec || 5))));
+
+      const res = await postVideoReply(video.id, formData);
+      if (res?.success && res?.reply) {
+        setIsSuccess(true);
+        onReplyPosted?.(res.reply, res.commentCount);
+        setTimeout(() => {
+          onClose();
+        }, 550);
+      } else {
+        setErrorMessage(res?.message || 'Failed to upload video reply.');
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.response?.data?.message || err?.message || 'Upload failed. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  if (!visible) return null;
-
   return (
-    <View style={styles.modalOverlay}>
-      <TouchableOpacity
-        style={styles.backdropDismiss}
-        onPress={onClose}
-        activeOpacity={1}
-      />
-      <View style={styles.container}>
-        {/* 1. Header (New Reply + Close Button) */}
-        <View style={styles.headerRow}>
-          <Text style={styles.headerTitle}>New Reply</Text>
-          <TouchableOpacity
-            onPress={onClose}
-            style={styles.closeBtn}
-            activeOpacity={0.7}
-          >
-            <X size={20} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
+    <MobileModal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <View style={styles.modalOverlay}>
+        <TouchableOpacity style={styles.backdropDismiss} onPress={onClose} activeOpacity={1} />
+        <View style={styles.container}>
+          <View style={styles.headerRow}>
+            <Text style={styles.headerTitle}>New Video Reply</Text>
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
+              <X size={20} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
 
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.scrollContent}
-        >
-            {/* 2. Main Camera / Recording Preview Box */}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            {errorMessage ? (
+              <View style={styles.errorBanner}>
+                <Text style={styles.errorText}>{errorMessage}</Text>
+              </View>
+            ) : null}
+
             <View style={styles.cameraPreviewBox}>
               {hasRecordedMedia && recordedVideoUri ? (
                 <View style={StyleSheet.absoluteFillObject}>
@@ -197,49 +502,47 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                     useNativeControls={false}
                   />
                   <LinearGradient
-                    colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.7)']}
+                    colors={['rgba(0,0,0,0.35)', 'transparent', 'rgba(0,0,0,0.65)']}
                     style={StyleSheet.absoluteFillObject}
                     pointerEvents="none"
                   />
-                  {/* Badge: 15s Video Reply */}
                   <View style={styles.recordedBadge}>
                     <VideoIcon size={12} color="#FFFFFF" style={{ marginRight: 4 }} />
-                    <Text style={styles.recordedBadgeText}>15s Video Ready</Text>
+                    <Text style={styles.recordedBadgeText}>{videoDurationSec}s Reply Ready</Text>
                   </View>
-                  {/* Retake Button */}
-                  <TouchableOpacity
-                    style={styles.retakeButton}
-                    onPress={handleRetake}
-                    activeOpacity={0.8}
-                  >
+                  <TouchableOpacity style={styles.retakeButton} onPress={handleRetake} activeOpacity={0.8}>
                     <RotateCcw size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
                     <Text style={styles.retakeText}>Retake</Text>
                   </TouchableOpacity>
                 </View>
               ) : isRecording ? (
                 <View style={[StyleSheet.absoluteFillObject, styles.recordingActiveContainer]}>
-                  {/* Red pulsing record indicator */}
+                  {Platform.OS === 'web' && (
+                    // @ts-ignore react-native-web renders native HTML video
+                    <video
+                      ref={liveVideoRef}
+                      autoPlay
+                      muted
+                      playsInline
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        transform: 'scaleX(-1)',
+                      }}
+                    />
+                  )}
                   <View style={styles.recordingHeader}>
                     <View style={styles.redDot} />
                     <Text style={styles.recordingTimerText}>
                       0:{recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds} / 0:15
                     </Text>
                   </View>
-
-                  <Text style={styles.recordingPromptText}>
-                    Recording your video reply...
-                  </Text>
-
-                  {/* Stop button */}
-                  <TouchableOpacity
-                    style={styles.stopRecordingBtn}
-                    onPress={stopRecording}
-                    activeOpacity={0.85}
-                  >
+                  <TouchableOpacity style={styles.stopRecordingBtn} onPress={stopRecording} activeOpacity={0.85}>
                     <Square size={22} color="#FFFFFF" fill="#FFFFFF" />
                   </TouchableOpacity>
-
-                  {/* Bottom progress bar */}
                   <View style={styles.progressBarBg}>
                     <Animated.View
                       style={[
@@ -257,31 +560,30 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
               ) : (
                 <View style={styles.placeholderContainer}>
                   <View style={styles.cameraIconCircle}>
-                    <Camera size={44} color="rgba(255, 255, 255, 0.45)" strokeWidth={1.8} />
+                    <Camera size={40} color="rgba(255, 255, 255, 0.5)" strokeWidth={1.8} />
                   </View>
                   <Text style={styles.placeholderSubtext}>
-                    Record a 15-second video reply or upload from gallery
+                    Record a 15-second camera reply or upload a real video from your device
                   </Text>
                 </View>
               )}
             </View>
 
-            {/* 3. Action Buttons Row (Upload video & Record • 15 s) */}
             <View style={styles.actionButtonsRow}>
-              {/* Left: Upload video */}
               <TouchableOpacity
                 style={styles.uploadBtn}
                 onPress={handleUploadVideo}
+                disabled={isRecording || isSubmitting}
                 activeOpacity={0.8}
               >
                 <Upload size={16} color="#FFFFFF" style={{ marginRight: 7 }} />
                 <Text style={styles.uploadBtnText}>Upload video</Text>
               </TouchableOpacity>
 
-              {/* Right: Record • 15 s (Using Besides Brand Gradient / Pink!) */}
               <TouchableOpacity
                 style={styles.recordBtnWrapper}
                 onPress={handleStartRecording}
+                disabled={isSubmitting}
                 activeOpacity={0.85}
               >
                 <LinearGradient
@@ -305,13 +607,12 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
               </TouchableOpacity>
             </View>
 
-            {/* 4. Caption Section */}
             <View style={styles.captionSection}>
               <Text style={styles.captionLabel}>Caption</Text>
               <TextInput
                 style={styles.captionInput}
                 multiline
-                numberOfLines={4}
+                numberOfLines={3}
                 placeholder="Write a caption for your video reply..."
                 placeholderTextColor="#64748B"
                 value={caption}
@@ -319,9 +620,8 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
               />
             </View>
 
-            {/* 5. Post Reply Button */}
             <TouchableOpacity
-              style={styles.postReplyBtn}
+              style={[styles.postReplyBtn, (!hasRecordedMedia || isSubmitting) && { opacity: 0.7 }]}
               onPress={handlePostReply}
               disabled={isSubmitting || isSuccess}
               activeOpacity={0.85}
@@ -351,13 +651,13 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
           </ScrollView>
         </View>
       </View>
+    </MobileModal>
   );
 };
 
 const styles = StyleSheet.create({
   modalOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    zIndex: 260,
+    flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.75)',
     justifyContent: 'flex-end',
   },
@@ -371,12 +671,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(224, 40, 125, 0.35)',
     maxHeight: '92%',
-    paddingBottom: 85,
-    shadowColor: '#E0287D',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 14,
-    elevation: 20,
     overflow: 'hidden',
   },
   headerRow: {
@@ -391,7 +685,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     color: '#FFFFFF',
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '800',
     letterSpacing: -0.3,
   },
@@ -406,13 +700,25 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 12,
-    paddingBottom: 90,
+    paddingBottom: 32,
   },
-
-  // 2. Camera Preview Box
+  errorBanner: {
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.4)',
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 12,
+  },
+  errorText: {
+    color: '#FCA5A5',
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
   cameraPreviewBox: {
     width: '100%',
-    height: 200,
+    height: 220,
     borderRadius: 20,
     backgroundColor: '#130E26',
     borderWidth: 1.5,
@@ -425,36 +731,35 @@ const styles = StyleSheet.create({
   placeholderContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 30,
+    paddingHorizontal: 28,
   },
   cameraIconCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 74,
+    height: 74,
+    borderRadius: 37,
     backgroundColor: 'rgba(255, 255, 255, 0.05)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   placeholderSubtext: {
     color: '#94A3B8',
-    fontSize: 13,
+    fontSize: 12.5,
     textAlign: 'center',
     lineHeight: 18,
     fontWeight: '500',
   },
-
-  // Recording State
   recordingActiveContainer: {
     backgroundColor: '#0D081E',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
+    paddingBottom: 22,
   },
   recordingHeader: {
     position: 'absolute',
-    top: 16,
+    top: 14,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.65)',
@@ -462,14 +767,15 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.4)',
+    borderColor: 'rgba(239, 68, 68, 0.45)',
+    zIndex: 10,
   },
   redDot: {
-    width: 10,
-    height: 10,
+    width: 9,
+    height: 9,
     borderRadius: 5,
     backgroundColor: '#EF4444',
-    marginRight: 8,
+    marginRight: 7,
   },
   recordingTimerText: {
     color: '#FFFFFF',
@@ -477,24 +783,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
-  recordingPromptText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 20,
-  },
   stopRecordingBtn: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: '#EF4444',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#EF4444',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.6,
-    shadowRadius: 10,
-    elevation: 8,
+    zIndex: 10,
   },
   progressBarBg: {
     position: 'absolute',
@@ -503,17 +799,16 @@ const styles = StyleSheet.create({
     right: 0,
     height: 5,
     backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    zIndex: 10,
   },
   progressBarFill: {
     height: '100%',
     backgroundColor: '#E0287D',
   },
-
-  // Recorded preview badges
   recordedBadge: {
     position: 'absolute',
-    top: 14,
-    left: 14,
+    top: 12,
+    left: 12,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.65)',
@@ -530,8 +825,8 @@ const styles = StyleSheet.create({
   },
   retakeButton: {
     position: 'absolute',
-    top: 14,
-    right: 14,
+    top: 12,
+    right: 12,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.65)',
@@ -546,8 +841,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
   },
-
-  // 3. Action Buttons Row
   actionButtonsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -574,11 +867,6 @@ const styles = StyleSheet.create({
     flex: 1,
     borderRadius: 14,
     overflow: 'hidden',
-    shadowColor: '#E0287D',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.5,
-    shadowRadius: 10,
-    elevation: 6,
   },
   recordBtnGradient: {
     flexDirection: 'row',
@@ -592,14 +880,12 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '800',
   },
-
-  // 4. Caption Section
   captionSection: {
-    marginTop: 18,
+    marginTop: 16,
   },
   captionLabel: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
     marginBottom: 8,
   },
@@ -608,23 +894,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.14)',
     borderRadius: 14,
-    padding: 14,
+    padding: 12,
     color: '#FFFFFF',
     fontSize: 14,
-    minHeight: 90,
+    minHeight: 76,
     textAlignVertical: 'top',
   },
-
-  // 5. Post Reply Button
   postReplyBtn: {
-    marginTop: 18,
+    marginTop: 16,
     borderRadius: 14,
     overflow: 'hidden',
-    shadowColor: '#E0287D',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.5,
-    shadowRadius: 12,
-    elevation: 8,
   },
   postReplyGradient: {
     alignItems: 'center',

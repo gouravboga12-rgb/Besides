@@ -787,4 +787,67 @@ router.get(
   }
 );
 
+// Get video replies posted by target user (enforces private account gate)
+router.get(
+  '/:id/video-replies',
+  optionalAuthenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const targetUser = await resolveUserByIdentifier(req.params.id);
+      if (!targetUser) {
+        return res.json({ success: true, replies: [] });
+      }
+
+      const viewerId = req.userId || null;
+      const canView = await canViewerAccessPrivateAccount(
+        viewerId,
+        targetUser.id,
+        targetUser.accountType
+      );
+      if (!canView) {
+        return res.json({ success: true, isPrivateLocked: true, replies: [] });
+      }
+
+      const replies = await prisma.videoReply.findMany({
+        where: { userId: targetUser.id },
+        orderBy: { createdAt: 'desc' },
+        take: 40,
+        include: {
+          comment: { select: { id: true, videoId: true, content: true } },
+          user: {
+            select: {
+              id: true,
+              username: true,
+              fullName: true,
+              profile: { select: { avatarUrl: true } },
+            },
+          },
+        },
+      });
+
+      return res.json({
+        success: true,
+        replies: replies.map((r) => ({
+          id: r.id,
+          videoId: r.comment.videoId,
+          commentId: r.commentId,
+          videoUrl: r.videoUrl,
+          thumbnailUrl: r.thumbnailUrl,
+          caption: r.comment.content,
+          duration: r.duration,
+          createdAt: r.createdAt,
+          user: {
+            id: r.user.id,
+            username: r.user.username,
+            fullName: r.user.fullName,
+            avatarUrl: r.user.profile?.avatarUrl || null,
+          },
+        })),
+      });
+    } catch {
+      return res.status(500).json({ success: false, message: 'Internal server error' });
+    }
+  }
+);
+
 export default router;

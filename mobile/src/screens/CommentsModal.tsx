@@ -21,6 +21,7 @@ interface CommentsModalProps {
   video: any;
   onClose: () => void;
   onCommentAdded?: () => void;
+  onOpenRecordReply?: () => void;
 }
 
 export const CommentsModal: React.FC<CommentsModalProps> = ({
@@ -28,6 +29,7 @@ export const CommentsModal: React.FC<CommentsModalProps> = ({
   video,
   onClose,
   onCommentAdded,
+  onOpenRecordReply,
 }) => {
   const { colors, isDark } = useTheme();
   const { user } = useAuth();
@@ -44,11 +46,11 @@ export const CommentsModal: React.FC<CommentsModalProps> = ({
   const fetchComments = async () => {
     try {
       const res = await api.get(`/comments/video/${video.id}`);
-      if (res.data?.success && res.data.comments?.length > 0) {
+      if (res.data?.success && Array.isArray(res.data.comments)) {
         setComments(res.data.comments);
       }
-    } catch (err) {
-      // Keep MOCK_COMMENTS
+    } catch {
+      // Keep fallback only if offline
     }
   };
 
@@ -106,46 +108,12 @@ export const CommentsModal: React.FC<CommentsModalProps> = ({
     setIsSubmitting(false);
   };
 
-  // Submit a Video Reply (strictly restricted to <= 10s)
-  const handleCreateVideoReply = async (commentId: string) => {
-    setIsSubmitting(true);
-    try {
-      const res = await api.post(`/comments/${commentId}/video-reply`, {
-        videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4',
-        thumbnailUrl: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=300',
-        duration: 8.0, // Strictly <= 10 seconds
-      });
-
-      if (res.data?.success) {
-        setRecordingVideoReply(false);
-        fetchComments();
-        if (onCommentAdded) onCommentAdded();
-        setIsSubmitting(false);
-        return;
-      }
-    } catch (err) {
-      // Standalone / Vercel fallback
+  // Open real video recorder/uploader instead of posting mock media
+  const handleCreateVideoReply = async () => {
+    if (onOpenRecordReply) {
+      onClose();
+      onOpenRecordReply();
     }
-
-    const newVideoReply = {
-      id: `vr-${Date.now()}`,
-      thumbnailUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300',
-      videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4',
-      duration: 8.0,
-      user: user || MOCK_USERS.harshitha,
-    };
-
-    setComments((prev) =>
-      prev.map((c) =>
-        c.id === commentId
-          ? { ...c, videoReplies: [...(c.videoReplies || []), newVideoReply] }
-          : c
-      )
-    );
-
-    setRecordingVideoReply(false);
-    if (onCommentAdded) onCommentAdded();
-    setIsSubmitting(false);
   };
 
   if (!visible) return null;
@@ -209,37 +177,39 @@ export const CommentsModal: React.FC<CommentsModalProps> = ({
                       </Text>
                     </TouchableOpacity>
 
-                    {/* Camera button to trigger <=10s video reply */}
+                    {/* Camera button to open real video reply recorder/uploader */}
                     <TouchableOpacity
-                      onPress={() => handleCreateVideoReply(comment.id)}
+                      onPress={handleCreateVideoReply}
                       style={styles.videoReplyTrigger}
                     >
                       <Camera size={13} color={colors.primary} />
                       <Text style={[styles.videoReplyTriggerText, { color: colors.primary }]}>
-                        Video Reply (≤10s)
+                        Video Reply (≤15s)
                       </Text>
                     </TouchableOpacity>
                   </View>
 
-                  {/* Dedicated Video Reply (<= 10s) card matching the screenshot */}
+                  {/* Dedicated Video Reply card */}
                   {comment.videoReplies && comment.videoReplies.length > 0 && (
                     <View style={[styles.videoReplyCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
                       <Text style={[styles.videoReplyLabel, { color: colors.primary }]}>
-                        Video Reply (≤ 10s)
+                        Video Reply
                       </Text>
                       <View style={styles.videoReplyThumbnailBox}>
-                        <Image
-                          source={{
-                            uri:
-                              comment.videoReplies[0].thumbnailUrl ||
-                              'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=300',
-                          }}
-                          style={styles.videoReplyThumbnail}
-                        />
+                        {comment.videoReplies[0].thumbnailUrl ? (
+                          <Image
+                            source={{ uri: comment.videoReplies[0].thumbnailUrl }}
+                            style={styles.videoReplyThumbnail}
+                          />
+                        ) : (
+                          <View style={[styles.videoReplyThumbnail, { backgroundColor: '#1B1433', alignItems: 'center', justifyContent: 'center' }]}>
+                            <Play size={18} color="#FFFFFF" />
+                          </View>
+                        )}
                         <View style={styles.durationPill}>
                           <Play size={8} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 3 }} />
                           <Text style={styles.durationText}>
-                            0:0{Math.round(comment.videoReplies[0].duration)}
+                            0:{Math.round(comment.videoReplies[0].duration || 5).toString().padStart(2, '0')}
                           </Text>
                         </View>
                       </View>
@@ -315,11 +285,7 @@ export const CommentsModal: React.FC<CommentsModalProps> = ({
             {/* Quick Camera button to record video reply */}
             <TouchableOpacity
               style={[styles.cameraButton, { backgroundColor: colors.surfaceLight }]}
-              onPress={() => {
-                if (comments.length > 0) {
-                  handleCreateVideoReply(comments[0].id);
-                }
-              }}
+              onPress={handleCreateVideoReply}
               activeOpacity={0.7}
             >
               <Camera size={18} color={colors.primary} />

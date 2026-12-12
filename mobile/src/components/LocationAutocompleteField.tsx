@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -48,6 +51,7 @@ export const LocationAutocompleteField: React.FC<LocationAutocompleteFieldProps>
   const [searching, setSearching] = useState(false);
   const [detectingGps, setDetectingGps] = useState(false);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const skipSearchRef = useRef(false);
 
   useEffect(() => {
@@ -70,6 +74,7 @@ export const LocationAutocompleteField: React.FC<LocationAutocompleteFieldProps>
 
     const timer = setTimeout(async () => {
       setSearching(true);
+      setSearchError(null);
       try {
         const token = getMapboxToken();
         if (token) {
@@ -77,26 +82,28 @@ export const LocationAutocompleteField: React.FC<LocationAutocompleteFieldProps>
             clean
           )}.json?access_token=${encodeURIComponent(token)}&autocomplete=true&limit=5`;
           const res = await fetch(url);
-          const data = await res.json();
-          if (Array.isArray(data?.features)) {
-            setSuggestions(
-              data.features.map((f: any) => {
-                const ctx = Array.isArray(f.context) ? f.context : [];
-                const findCtx = (prefix: string) =>
-                  ctx.find((c: any) => String(c.id || '').startsWith(prefix))?.text || null;
-                return {
-                  id: String(f.id),
-                  label: f.place_name || f.text,
-                  longitude: Number(f.center?.[0] || 0),
-                  latitude: Number(f.center?.[1] || 0),
-                  city: findCtx('place') || findCtx('locality') || f.text || null,
-                  state: findCtx('region'),
-                  country: findCtx('country'),
-                };
-              })
-            );
-            setSearching(false);
-            return;
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data?.features) && data.features.length > 0) {
+              setSuggestions(
+                data.features.map((f: any) => {
+                  const ctx = Array.isArray(f.context) ? f.context : [];
+                  const findCtx = (prefix: string) =>
+                    ctx.find((c: any) => String(c.id || '').startsWith(prefix))?.text || null;
+                  return {
+                    id: String(f.id),
+                    label: f.place_name || f.text,
+                    longitude: Number(f.center?.[0] || 0),
+                    latitude: Number(f.center?.[1] || 0),
+                    city: findCtx('place') || findCtx('locality') || f.text || null,
+                    state: findCtx('region'),
+                    country: findCtx('country'),
+                  };
+                })
+              );
+              setSearching(false);
+              return;
+            }
           }
         }
 
@@ -107,7 +114,7 @@ export const LocationAutocompleteField: React.FC<LocationAutocompleteFieldProps>
           )}`
         );
         const osmData = await osmRes.json();
-        if (Array.isArray(osmData)) {
+        if (Array.isArray(osmData) && osmData.length > 0) {
           setSuggestions(
             osmData.map((item: any) => ({
               id: String(item.place_id),
@@ -124,9 +131,13 @@ export const LocationAutocompleteField: React.FC<LocationAutocompleteFieldProps>
               country: item.address?.country || null,
             }))
           );
+        } else {
+          setSuggestions([]);
+          setSearchError('No matching locations found. Try a broader city or area name.');
         }
       } catch {
         setSuggestions([]);
+        setSearchError('Could not fetch places. Try tapping GPS or another city name.');
       } finally {
         setSearching(false);
       }
@@ -139,6 +150,7 @@ export const LocationAutocompleteField: React.FC<LocationAutocompleteFieldProps>
     skipSearchRef.current = true;
     setQuery(item.label);
     setSuggestions([]);
+    setSearchError(null);
     setGpsNotice(null);
     onChange({
       latitude: item.latitude,
@@ -274,30 +286,46 @@ export const LocationAutocompleteField: React.FC<LocationAutocompleteFieldProps>
             Location captured{value.city ? ` (${value.city})` : ''} — coordinates stored privately
           </Text>
         </View>
-      ) : gpsNotice ? (
-        <Text style={styles.noticeText}>{gpsNotice}</Text>
+      ) : gpsNotice || searchError ? (
+        <Text style={styles.noticeText}>{gpsNotice || searchError}</Text>
       ) : null}
 
       {suggestions.length > 0 && (
-        <View
+        <ScrollView
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="always"
           style={[
             styles.dropdown,
-            { backgroundColor: colors.card, borderColor: colors.cardBorder },
+            { backgroundColor: colors.card, borderColor: colors.cardBorder, maxHeight: 190 },
           ]}
         >
           {suggestions.map((s) => (
-            <TouchableOpacity
+            <Pressable
               key={s.id}
               onPress={() => handleSelectSuggestion(s)}
-              style={[styles.suggestionRow, { borderBottomColor: colors.cardBorder }]}
+              {...(Platform.OS === 'web'
+                ? {
+                    onMouseDown: (e: any) => {
+                      e.preventDefault?.();
+                      handleSelectSuggestion(s);
+                    },
+                  }
+                : {})}
+              style={({ pressed }) => [
+                styles.suggestionRow,
+                {
+                  borderBottomColor: colors.cardBorder,
+                  backgroundColor: pressed ? 'rgba(224, 40, 125, 0.14)' : 'transparent',
+                },
+              ]}
             >
               <MapPin size={14} color={colors.primary} style={{ marginRight: 8, marginTop: 2 }} />
               <Text style={[styles.suggestionText, { color: colors.text }]} numberOfLines={2}>
                 {s.label}
               </Text>
-            </TouchableOpacity>
+            </Pressable>
           ))}
-        </View>
+        </ScrollView>
       )}
     </View>
   );

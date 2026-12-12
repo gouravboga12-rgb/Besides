@@ -20,6 +20,7 @@ import notificationsRoutes from './routes/notifications.routes';
 import followRequestsRoutes from './routes/followRequests.routes';
 import { setupSocketHandlers } from './sockets/chat.socket';
 import { backfillMissingUsernames } from './utils/backfillUsernames';
+import { ensureDemoCreators } from './utils/ensureDemoCreators';
 import { initDatabasePragmas } from './prisma';
 import { syncAllFollowCounters } from './services/follow.service';
 
@@ -98,8 +99,13 @@ server.listen(PORT, async () => {
   await initDatabasePragmas();
   console.log(`🚀 Besides Backend Server running on http://localhost:${PORT}`);
   console.log(`📡 Socket.IO Real-time service active on port ${PORT}`);
-  void backfillMissingUsernames();
-  void syncAllFollowCounters();
+  void backfillMissingUsernames().then(() => {
+    if (process.env.SKIP_DEMO_SEED !== '1') {
+      void ensureDemoCreators();
+    } else {
+      void syncAllFollowCounters();
+    }
+  });
 });
 
 export { app, server, io };

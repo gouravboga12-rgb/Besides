@@ -14,7 +14,7 @@ const router = Router();
 // Get Video Feed (For You & Following) — enforces private-account visibility & blocks
 router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const feedType = (req.query.type as string) || 'for_you';
+    const feedType = (req.query.type as string) || (req.query.feedType as string) || 'for_you';
     const topic = ((req.query.topic as string) || '').trim();
     const randomize = req.query.randomize === '1' || req.query.randomize === 'true';
     const currentUserId = req.userId || null;
@@ -346,6 +346,169 @@ router.get('/saved', authenticateToken, async (req: AuthenticatedRequest, res: R
     return res.status(500).json({ success: false, message: 'Failed to load saved videos' });
   }
 });
+
+// List video replies for a reel (sorted newest first)
+router.get('/:videoId/replies', optionalAuthenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { videoId } = req.params;
+    const viewerId = req.userId || null;
+    const blockedIds = Array.from(await getBlockedUserIds(viewerId));
+
+    const replies = await prisma.videoReply.findMany({
+      where: {
+        comment: { videoId },
+        ...(blockedIds.length > 0 ? { userId: { notIn: blockedIds } } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+      include: {
+        comment: { select: { id: true, content: true } },
+        user: {
+          select: {
+            id: true,
+            username: true,
+            fullName: true,
+            profile: { select: { avatarUrl: true } },
+          },
+        },
+      },
+    });
+
+    const relMap = await getBatchRelationshipMap(
+      viewerId,
+      replies.map((r) => r.userId)
+    );
+
+    const formatted = replies.map((r) => {
+      const rel = relMap.get(r.userId);
+      return {
+        id: r.id,
+        videoId,
+        commentId: r.commentId,
+        videoUrl: r.videoUrl,
+        thumbnailUrl: r.thumbnailUrl || null,
+        caption: r.comment?.content || 'Video Reply',
+        duration: r.duration,
+        createdAt: r.createdAt,
+        likeCount: 0,
+        isFollowing: Boolean(rel?.isFollowing),
+        relationshipStatus: rel?.status || 'NOT_FOLLOWING',
+        user: {
+          id: r.user.id,
+          username: r.user.username,
+          fullName: r.user.fullName,
+          avatarUrl: r.user.profile?.avatarUrl || null,
+        },
+      };
+    });
+
+    return res.json({ success: true, replies: formatted });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: 'Failed to load video replies' });
+  }
+});
+
+// Upload and post a direct video reply to a reel (<= 15 seconds)
+router.post(
+  '/:videoId/replies',
+  authenticateToken,
+  upload.fields([
+    { name: 'video', maxCount: 1 },
+    { name: 'thumbnail', maxCount: 1 },
+  ]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const userId = req.userId!;
+      const { videoId } = req.params;
+      const caption = String(req.body?.caption || '').trim() || 'Video Reply';
+      const duration = Math.max(1, Math.min(15.5, parseFloat(req.body?.duration || '5') || 5));
+
+      const targetVideo = await prisma.video.findUnique({ where: { id: videoId }, select: { id: true } });
+      if (!targetVideo) {
+        return res.status(404).json({ success: false, message: 'Parent reel not found' });
+      }
+
+      const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
+      const videoFile = files?.video?.[0];
+      const thumbFile = files?.thumbnail?.[0];
+
+      let videoUrl = req.body?.videoUrl ? String(req.body.videoUrl) : '';
+      let thumbnailUrl: string | null = req.body?.thumbnailUrl ? String(req.body.thumbnailUrl) : null;
+
+      if (videoFile) {
+        videoUrl = await uploadFileToStorage(videoFile, 'videos');
+      }
+      if (thumbFile) {
+        thumbnailUrl = await uploadFileToStorage(thumbFile, 'thumbnails');
+      }
+
+      if (!videoUrl) {
+        return res.status(400).json({ success: false, message: 'A recorded or uploaded video file is required' });
+      }
+
+      const created = await prisma.$transaction(async (tx) => {
+        const comment = await tx.comment.create({
+          data: {
+            userId,
+            videoId,
+            content: caption.slice(0, 300),
+          },
+        });
+        const videoReply = await tx.videoReply.create({
+          data: {
+            userId,
+            commentId: comment.id,
+            videoUrl,
+            thumbnailUrl,
+            duration,
+          },
+          include: {
+            user: {
+              select: {
+                id: true,
+                username: true,
+                fullName: true,
+                profile: { select: { avatarUrl: true } },
+              },
+            },
+          },
+        });
+        const updatedVideo = await tx.video.update({
+          where: { id: videoId },
+          data: { commentCount: { increment: 1 } },
+          select: { commentCount: true },
+        });
+        return { comment, videoReply, commentCount: updatedVideo.commentCount };
+      });
+
+      return res.status(201).json({
+        success: true,
+        commentCount: created.commentCount,
+        reply: {
+          id: created.videoReply.id,
+          videoId,
+          commentId: created.comment.id,
+          videoUrl: created.videoReply.videoUrl,
+          thumbnailUrl: created.videoReply.thumbnailUrl,
+          caption: created.comment.content,
+          duration: created.videoReply.duration,
+          createdAt: created.videoReply.createdAt,
+          likeCount: 0,
+          relationshipStatus: 'SELF',
+          user: {
+            id: created.videoReply.user.id,
+            username: created.videoReply.user.username,
+            fullName: created.videoReply.user.fullName,
+            avatarUrl: created.videoReply.user.profile?.avatarUrl || null,
+          },
+        },
+      });
+    } catch (error: any) {
+      console.error('Reel video reply upload error:', error);
+      return res.status(500).json({ success: false, message: 'Failed to upload video reply' });
+    }
+  }
+);
 
 // Report a Video or Post
 router.post('/:id/report', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {

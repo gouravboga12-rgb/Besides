@@ -38,6 +38,7 @@ import api, {
   cancelFollowRequestApi,
   fetchFollowRequests,
   fetchUserLikedVideos,
+  fetchUserVideoReplies,
   fetchUserVideos,
   followUser,
   getSyncSocket,
@@ -82,48 +83,6 @@ const resolveProfileData = (targetId: string, authUser: any) => {
     };
   }
 
-  if (targetId === 'maya.films') {
-    return {
-      fullName: 'Maya Ortiz',
-      username: 'maya.films',
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500',
-      stats: { moments: 5, audience: 16, interests: 3 },
-    };
-  }
-
-  if (targetId === 'dia.de.ana') {
-    return {
-      fullName: 'Diana Ana',
-      username: 'dia.de.ana',
-      avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=500',
-      stats: { moments: 12, audience: '36.5K', interests: 145 },
-    };
-  }
-
-  const mockU = (MOCK_USERS as any)[targetId];
-  if (mockU) {
-    return {
-      fullName: mockU.fullName,
-      username: mockU.username,
-      avatarUrl: mockU.profile?.avatarUrl || mockU.avatarUrl,
-      stats: {
-        moments: mockU.stats?.videos || 8,
-        audience: mockU.stats?.audience || '14.2K',
-        interests: mockU.stats?.interests || 120,
-      },
-    };
-  }
-
-  const deckItem = MOCK_DECK_REELS.find((r: any) => r.user?.username === targetId);
-  if (deckItem) {
-    return {
-      fullName: deckItem.user.username.replace('.', ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()),
-      username: deckItem.user.username,
-      avatarUrl: deckItem.user.avatarUrl,
-      stats: { moments: 10, audience: '22.4K', interests: 98 },
-    };
-  }
-
   return {
     fullName: targetId.replace('.', ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()),
     username: targetId,
@@ -153,6 +112,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [pendingRequestCount, setPendingRequestCount] = useState(0);
   const [showUnfollowConfirm, setShowUnfollowConfirm] = useState(false);
   const [followLoading, setFollowLoading] = useState(false);
+  const [followError, setFollowError] = useState('');
   const [followModalTab, setFollowModalTab] = useState<FollowersModalTab | null>(null);
   const [profileData, setProfileData] = useState<any>(() => resolveProfileData(userId || '', authUser));
 
@@ -220,9 +180,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
 
     try {
-      const [videosList, likedList] = await Promise.all([
+      const [videosList, likedList, repliesList] = await Promise.all([
         fetchUserVideos(targetIdentifier),
         fetchUserLikedVideos(targetIdentifier).catch(() => []),
+        fetchUserVideoReplies(targetIdentifier).catch(() => []),
       ]);
 
       const mappedMoments = (Array.isArray(videosList) ? videosList : []).map((v: any) => ({
@@ -256,9 +217,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         caption: v.caption,
       }));
       setLikedMoments(mappedLiked);
+      setVideoComments(Array.isArray(repliesList) ? repliesList : []);
     } catch {
       setMoments([]);
       setLikedMoments([]);
+      setVideoComments([]);
     }
   };
 
@@ -530,6 +493,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const handleProfileFollowTap = async () => {
+    setFollowError('');
     const targetKey = profileData.id || userId || profileData.username;
     if (!targetKey || followLoading || relationshipStatus === 'BLOCKED') return;
 
@@ -561,7 +525,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           void syncProfileMoments();
         }
       }
-    } catch {}
+    } catch (err: any) {
+      setFollowError(err?.response?.data?.message || 'Sign in or try again to update follow status.');
+    }
     setFollowLoading(false);
   };
 
@@ -789,6 +755,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         )}
 
         {/* 4. ACTION BUTTONS ROW (Edit / Follow + Message, Share Profile, Settings Gear) */}
+        {followError ? (
+          <Text style={{ color: '#FCA5A5', fontSize: 11.5, textAlign: 'center', marginBottom: 8, paddingHorizontal: 16 }}>
+            {followError}
+          </Text>
+        ) : null}
         <View style={styles.actionsRow}>
           {isOtherUser ? (
             <>
@@ -1006,8 +977,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </View>
           )}
 
-          {/* TAB 2: VIDEO COMMENTS EMPTY STATE (Matching Screenshot 2) */}
-          {activeTab === 'video_comments' && (
+          {/* TAB 2: VIDEO COMMENTS */}
+          {activeTab === 'video_comments' && videoComments.length === 0 && (
             <View style={styles.emptyStateContainer}>
               <View style={styles.emptyIconBadge}>
                 <CornerDownRight size={28} color={colors.primary} strokeWidth={2.4} />
@@ -1016,6 +987,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <Text style={styles.emptySubtitle}>
                 Reply to a moment with a video and it'll live here.
               </Text>
+            </View>
+          )}
+          {activeTab === 'video_comments' && videoComments.length > 0 && (
+            <View style={styles.videoGrid}>
+              {videoComments.map((item, idx) => (
+                <TouchableOpacity
+                  key={item.id || idx}
+                  style={styles.gridCard}
+                  onPress={() => onSelectVideo && onSelectVideo(item)}
+                  activeOpacity={0.8}
+                >
+                  {item.thumbnailUrl ? (
+                    <Image source={{ uri: item.thumbnailUrl }} style={styles.gridThumb} />
+                  ) : (
+                    <View style={[styles.gridThumb, { backgroundColor: '#1B1433', alignItems: 'center', justifyContent: 'center' }]}>
+                      <Play size={20} color="#FFFFFF" />
+                    </View>
+                  )}
+                  <View style={styles.gridOverlay}>
+                    <Play size={10} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 4 }} />
+                    <Text style={styles.gridViews}>{Math.round(item.duration || 5)}s</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
             </View>
           )}
 
@@ -1062,7 +1057,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         onRequestClose={() => setShowEditModal(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, { maxHeight: '86%' }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Edit Profile</Text>
               <TouchableOpacity onPress={() => setShowEditModal(false)}>
@@ -1070,86 +1065,92 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </TouchableOpacity>
             </View>
 
-            {editError ? (
-              <View style={{ backgroundColor: 'rgba(239, 68, 68, 0.16)', padding: 10, borderRadius: 10, marginBottom: 12 }}>
-                <Text style={{ color: '#FCA5A5', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
-                  {editError}
-                </Text>
-              </View>
-            ) : null}
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Full Name</Text>
-              <TextInput
-                style={styles.modalInput}
-                value={editFullName}
-                onChangeText={setEditFullName}
-                placeholder="Your full name"
-                placeholderTextColor="#64748B"
-              />
-            </View>
-
-            <View style={styles.inputGroup}>
-              <TouchableOpacity
-                onPress={handleUploadAvatar}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  paddingVertical: 10,
-                  borderRadius: 12,
-                  backgroundColor: 'rgba(224, 40, 125, 0.16)',
-                  borderWidth: 1,
-                  borderColor: 'rgba(224, 40, 125, 0.45)',
-                  marginBottom: 14,
-                  marginTop: 12,
-                }}
-              >
-                <Camera size={16} color="#FFFFFF" />
-                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
-                  {uploadingAvatar ? 'Uploading Photo...' : 'Change Profile Photo'}
-                </Text>
-              </TouchableOpacity>
-              <Text style={styles.inputLabel}>Unique User ID</Text>
-              <UsernameField
-                value={editUsername}
-                onChangeUsername={setEditUsername}
-                onStatusChange={setEditUsernameStatus}
-                excludeUserId={authUser?.id}
-                currentUsername={authUser?.username}
-                placeholder="username"
-                compact
-              />
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Location / City</Text>
-              <LocationAutocompleteField
-                value={editLocation}
-                onChange={setEditLocation}
-                placeholder="Update city or address..."
-              />
-            </View>
-
-            <TouchableOpacity
-              style={[styles.saveModalButton, isSavingProfile && { opacity: 0.7 }]}
-              onPress={handleSaveProfile}
-              disabled={isSavingProfile}
-              activeOpacity={0.85}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 8 }}
             >
-              <LinearGradient
-                colors={[colors.gradientStart, colors.gradientEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.saveModalGradient}
+              {editError ? (
+                <View style={{ backgroundColor: 'rgba(239, 68, 68, 0.16)', padding: 10, borderRadius: 10, marginBottom: 12 }}>
+                  <Text style={{ color: '#FCA5A5', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
+                    {editError}
+                  </Text>
+                </View>
+              ) : null}
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Full Name</Text>
+                <TextInput
+                  style={styles.modalInput}
+                  value={editFullName}
+                  onChangeText={setEditFullName}
+                  placeholder="Your full name"
+                  placeholderTextColor="#64748B"
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <TouchableOpacity
+                  onPress={handleUploadAvatar}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                    paddingVertical: 10,
+                    borderRadius: 12,
+                    backgroundColor: 'rgba(224, 40, 125, 0.16)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(224, 40, 125, 0.45)',
+                    marginBottom: 14,
+                    marginTop: 12,
+                  }}
+                >
+                  <Camera size={16} color="#FFFFFF" />
+                  <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
+                    {uploadingAvatar ? 'Uploading Photo...' : 'Change Profile Photo'}
+                  </Text>
+                </TouchableOpacity>
+                <Text style={styles.inputLabel}>Unique User ID</Text>
+                <UsernameField
+                  value={editUsername}
+                  onChangeUsername={setEditUsername}
+                  onStatusChange={setEditUsernameStatus}
+                  excludeUserId={authUser?.id}
+                  currentUsername={authUser?.username}
+                  placeholder="username"
+                  compact
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Location / City</Text>
+                <LocationAutocompleteField
+                  value={editLocation}
+                  onChange={setEditLocation}
+                  placeholder="Update city or address..."
+                />
+              </View>
+
+              <TouchableOpacity
+                style={[styles.saveModalButton, isSavingProfile && { opacity: 0.7 }]}
+                onPress={handleSaveProfile}
+                disabled={isSavingProfile}
+                activeOpacity={0.85}
               >
-                <Check size={18} color="#FFFFFF" strokeWidth={2.5} style={{ marginRight: 6 }} />
-                <Text style={styles.saveModalText}>
-                  {isSavingProfile ? 'Saving...' : 'Save Changes'}
-                </Text>
-              </LinearGradient>
-            </TouchableOpacity>
+                <LinearGradient
+                  colors={[colors.gradientStart, colors.gradientEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.saveModalGradient}
+                >
+                  <Check size={18} color="#FFFFFF" strokeWidth={2.5} style={{ marginRight: 6 }} />
+                  <Text style={styles.saveModalText}>
+                    {isSavingProfile ? 'Saving...' : 'Save Changes'}
+                  </Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </ScrollView>
           </View>
         </View>
       </MobileModal>

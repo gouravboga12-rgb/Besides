@@ -130,6 +130,25 @@ export const fetchUserLikedVideos = async (identifier: string) => {
   return res.data?.videos || [];
 };
 
+export const fetchUserVideoReplies = async (identifier: string) => {
+  const res = await api.get(`/users/${encodeURIComponent(identifier)}/video-replies`, {
+    params: { _t: Date.now() },
+  });
+  return res.data?.replies || [];
+};
+
+export const fetchVideoReplies = async (videoId: string) => {
+  const res = await api.get(`/videos/${encodeURIComponent(videoId)}/replies`, {
+    params: { _t: Date.now() },
+  });
+  return res.data?.replies || [];
+};
+
+export const postVideoReply = async (videoId: string, formData: FormData) => {
+  const res = await api.post(`/videos/${encodeURIComponent(videoId)}/replies`, formData);
+  return res.data;
+};
+
 export const fetchLiveStories = async () => {
   const res = await api.get(`/stories`, {
     params: { _t: Date.now() },

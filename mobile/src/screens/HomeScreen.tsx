@@ -38,7 +38,15 @@ import { NewReplyModal } from './NewReplyModal';
 import { ShareReelModal } from '../components/ShareReelModal';
 import { ScrollView } from 'react-native';
 import { MOCK_DECK_REELS } from '../services/mockData';
-import { cancelFollowRequestApi, fetchLiveFeed, followUser, getSyncSocket, toggleLikeVideo, unfollowUser } from '../services/api';
+import {
+  cancelFollowRequestApi,
+  fetchLiveFeed,
+  fetchVideoReplies,
+  followUser,
+  getSyncSocket,
+  toggleLikeVideo,
+  unfollowUser,
+} from '../services/api';
 
 const TOPIC_CATEGORIES = ['All', 'Travel', 'Tech', 'Food', 'Music', 'Fitness', 'Fashion', 'Comedy'];
 
@@ -77,7 +85,7 @@ const INITIAL_REELS = [
     countLabel: '1/15',
     isLiked: false,
     isFollowing: false,
-    isDemo: true,
+    isDemo: false,
   },
   ...MOCK_DECK_REELS.slice(0, 14).map((item, idx) => ({
     id: item.id,
@@ -98,7 +106,7 @@ const INITIAL_REELS = [
     countLabel: `${idx + 2}/15`,
     isLiked: false,
     isFollowing: false,
-    isDemo: true,
+    isDemo: false,
   })),
 ];
 
@@ -212,6 +220,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   // New Reply Modal (15s video recorder/uploader)
   const [selectedVideoForReply, setSelectedVideoForReply] = useState<any | null>(null);
+  const [currentVideoReplies, setCurrentVideoReplies] = useState<any[]>([]);
 
   // Active index when browsing in 3D Card Deck mode
   const [deckActiveIndex, setDeckActiveIndex] = useState(0);
@@ -402,8 +411,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   // Advance to next card in the deck (with smooth slide animation)
+  const activeDeckList =
+    deckSource === 'comments' && currentVideoReplies.length > 0 ? currentVideoReplies : videos;
+
   const nextCard = () => {
-    if (deckActiveIndexRef.current < videos.length - 1) {
+    const maxLen = activeDeckList.length;
+    if (deckActiveIndexRef.current < maxLen - 1) {
       Animated.timing(deckPanX, {
         toValue: -CARD_WIDTH - 60,
         duration: 180,
@@ -411,7 +424,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       }).start(() => {
         deckPanX.setValue(0);
         setDeckActiveIndex((prev) => {
-          const next = Math.min(videos.length - 1, prev + 1);
+          const next = Math.min(maxLen - 1, prev + 1);
           deckActiveIndexRef.current = next;
           return next;
         });
@@ -510,15 +523,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const toggleFollow = async (index: number) => {
     const cur = videos[index];
-    if (!cur || cur.isDemo || !cur.user?.id || cur.user.id === 'official') return;
+    const targetKey = cur?.user?.id || cur?.user?.username;
+    if (!cur || !targetKey || targetKey === 'official') return;
+
+    const isSameCreator = (v: any) =>
+      (cur.user?.id && v.user?.id === cur.user.id) ||
+      (cur.user?.username && v.user?.username === cur.user.username);
 
     const st = cur.relationshipStatus || (cur.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING');
     try {
       if (st === 'FOLLOWING' || st === 'MUTUAL') {
-        const r = await unfollowUser(cur.user.id);
+        const r = await unfollowUser(targetKey);
         setVideos((prev) =>
-          prev.map((v, i) =>
-            i === index
+          prev.map((v) =>
+            isSameCreator(v)
               ? { ...v, isFollowing: false, relationshipStatus: r.relationshipStatus || 'NOT_FOLLOWING', requestId: null }
               : v
           )
@@ -526,15 +544,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       } else if (st === 'REQUESTED' && cur.requestId) {
         await cancelFollowRequestApi(cur.requestId);
         setVideos((prev) =>
-          prev.map((v, i) =>
-            i === index ? { ...v, isFollowing: false, relationshipStatus: 'NOT_FOLLOWING', requestId: null } : v
+          prev.map((v) =>
+            isSameCreator(v)
+              ? { ...v, isFollowing: false, relationshipStatus: 'NOT_FOLLOWING', requestId: null }
+              : v
           )
         );
       } else {
-        const r = await followUser(cur.user.id);
+        const r = await followUser(targetKey);
         setVideos((prev) =>
-          prev.map((v, i) =>
-            i === index
+          prev.map((v) =>
+            isSameCreator(v)
               ? {
                   ...v,
                   isFollowing: Boolean(r.isFollowing),
@@ -666,7 +686,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               >
                 <LayoutGrid size={18} color="#FFFFFF" strokeWidth={2.2} />
               </LinearGradient>
-              <Text style={styles.actionText}>{item.commentCount || 15}</Text>
+              <Text style={styles.actionText}>{item.commentCount ?? 0}</Text>
             </TouchableOpacity>
 
             {/* 3. Share Paper Airplane (Share Reel directly to Chat without duplicating) */}
@@ -719,12 +739,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <Text style={styles.creatorUsername}>{item.user.username}</Text>
               </TouchableOpacity>
 
-              {/* Follow Button (Real accounts: Follow / Following / Requested; Demo reels: badge) */}
-              {item.isDemo ? (
-                <View style={{ backgroundColor: 'rgba(255,255,255,0.16)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 12 }}>
-                  <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>Demo</Text>
-                </View>
-              ) : item.relationshipStatus === 'SELF' ? null : (
+              {/* Follow Button (Follow / Following / Requested / Follow Back) */}
+              {item.relationshipStatus === 'SELF' ? null : (
                 <TouchableOpacity
                   onPress={() => toggleFollow(index)}
                   activeOpacity={0.85}
@@ -913,7 +929,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           >
             <VideoIcon size={12} color="#22C55E" fill="#22C55E" style={{ marginRight: 3.5 }} />
             <Text style={styles.deckBadgeText}>
-              {`${miniDeckIndex + 1}/15`}
+              {currentVideoReplies.length > 0
+                ? `${currentVideoReplies.length} ${currentVideoReplies.length === 1 ? 'reply' : 'replies'}`
+                : `${miniDeckIndex + 1}/${Math.max(1, videos.length)}`}
             </Text>
           </TouchableOpacity>
         </Animated.View>
@@ -1220,27 +1238,48 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     );
   };
 
+  // Fetch real video replies whenever the active reel changes
+  useEffect(() => {
+    const activeVid = videos[currentIndex];
+    if (!activeVid?.id || String(activeVid.id).startsWith('deck-')) {
+      setCurrentVideoReplies([]);
+      return;
+    }
+    let cancelled = false;
+    fetchVideoReplies(activeVid.id)
+      .then((list) => {
+        if (!cancelled) setCurrentVideoReplies(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setCurrentVideoReplies([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentIndex, videos[currentIndex]?.id]);
+
   // Render cards in order from back-to-front so DOM layering is 100% physically stacked
   const renderStackedCards = () => {
+    const deckList = activeDeckList;
     const list: { item: any; index: number; diff: number }[] = [];
 
     // Right peeking cards (diff > 0): render from furthest (diff = 3) to closest (diff = 1)
-    if (deckActiveIndex + 3 < videos.length) {
-      list.push({ item: videos[deckActiveIndex + 3], index: deckActiveIndex + 3, diff: 3 });
+    if (deckActiveIndex + 3 < deckList.length) {
+      list.push({ item: deckList[deckActiveIndex + 3], index: deckActiveIndex + 3, diff: 3 });
     }
-    if (deckActiveIndex + 2 < videos.length) {
-      list.push({ item: videos[deckActiveIndex + 2], index: deckActiveIndex + 2, diff: 2 });
+    if (deckActiveIndex + 2 < deckList.length) {
+      list.push({ item: deckList[deckActiveIndex + 2], index: deckActiveIndex + 2, diff: 2 });
     }
-    if (deckActiveIndex + 1 < videos.length) {
-      list.push({ item: videos[deckActiveIndex + 1], index: deckActiveIndex + 1, diff: 1 });
+    if (deckActiveIndex + 1 < deckList.length) {
+      list.push({ item: deckList[deckActiveIndex + 1], index: deckActiveIndex + 1, diff: 1 });
     }
     // Left peeking card (diff = -1)
     if (deckActiveIndex - 1 >= 0) {
-      list.push({ item: videos[deckActiveIndex - 1], index: deckActiveIndex - 1, diff: -1 });
+      list.push({ item: deckList[deckActiveIndex - 1], index: deckActiveIndex - 1, diff: -1 });
     }
     // Top active card (diff = 0)
-    if (deckActiveIndex < videos.length) {
-      list.push({ item: videos[deckActiveIndex], index: deckActiveIndex, diff: 0 });
+    if (deckActiveIndex < deckList.length) {
+      list.push({ item: deckList[deckActiveIndex], index: deckActiveIndex, diff: 0 });
     }
 
     return list.map(({ item, index, diff }) => renderDeckCard(item, index, diff));
@@ -1438,7 +1477,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           >
             <View style={styles.deckIndicatorRow}>
               <Text style={{ fontWeight: '900', color: '#FFFFFF', fontSize: 12 }}>
-                {deckActiveIndex + 1}/15
+                {`${deckActiveIndex + 1}/${Math.max(1, activeDeckList.length)}`}
               </Text>
               <Text style={styles.deckResumeDot}> • </Text>
               <Undo2 size={12} color="#CBD5E1" style={{ marginRight: 4 }} />
@@ -1457,14 +1496,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </View>
       )}
 
-      {/* 5. VIDEO COMMENTS 3-COLUMN MODAL (Opens when clicking 15-grid button) */}
+      {/* 5. VIDEO COMMENTS 3-COLUMN MODAL */}
       <VideoCommentsModal
         visible={isVideoCommentsOpen}
         parentVideo={videos[currentIndex]}
-        replies={videos}
+        replies={currentVideoReplies}
         currentViewingIndex={isDeckMode ? deckActiveIndex : -1}
         onClose={() => setIsVideoCommentsOpen(false)}
         onSelectReply={(index) => {
+          setIsVideoCommentsOpen(false);
           handleOpenDeckFromComments(index);
         }}
         onOpenRecordReply={() => {
@@ -1473,14 +1513,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         }}
       />
 
-      {/* 6. NEW VIDEO REPLY MODAL (Opens when clicking Video Camera button) */}
+      {/* 6. NEW VIDEO REPLY MODAL */}
       {selectedVideoForReply && (
         <NewReplyModal
           visible={true}
           video={selectedVideoForReply}
           onClose={() => setSelectedVideoForReply(null)}
-          onReplyPosted={(reply) => {
-            console.log('Reply posted:', reply);
+          onReplyPosted={(reply, nextCommentCount) => {
+            if (!reply) return;
+            setCurrentVideoReplies((prev) => [reply, ...prev]);
+            setVideos((prev) =>
+              prev.map((v) =>
+                v.id === reply.videoId
+                  ? { ...v, commentCount: nextCommentCount ?? (v.commentCount || 0) + 1 }
+                  : v
+              )
+            );
           }}
         />
       )}
@@ -1491,6 +1539,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           visible={true}
           video={selectedVideoForComments}
           onClose={() => setSelectedVideoForComments(null)}
+          onOpenRecordReply={() => {
+            const target = selectedVideoForComments;
+            setSelectedVideoForComments(null);
+            setSelectedVideoForReply(target);
+          }}
         />
       )}
 

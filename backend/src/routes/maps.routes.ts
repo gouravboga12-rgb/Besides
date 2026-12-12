@@ -71,8 +71,8 @@ router.post('/nearby', authenticateToken, async (req: AuthenticatedRequest, res:
     const requestedRadius = Number(req.body?.radiusMeters);
     const MAX_RADIUS_METERS =
       Number.isFinite(requestedRadius) && requestedRadius >= 50
-        ? Math.min(5000, requestedRadius)
-        : 300;
+        ? Math.min(50000, requestedRadius)
+        : 2000;
 
     // Skip redundant DB write if user moved < 15m within last 60s and didn't explicitly pass city/address
     const existingLoc = await prisma.userLocation.findUnique({ where: { userId } });

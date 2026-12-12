@@ -40,6 +40,10 @@ import {
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import api, { cancelFollowRequestApi, followUser, unfollowUser } from '../services/api';
+import {
+  LocationAutocompleteField,
+  SelectedLocationValue,
+} from '../components/LocationAutocompleteField';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -60,7 +64,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onOpenSearch,
 }) => {
   const { colors } = useTheme();
-  const { user: authUser } = useAuth();
+  const { user: authUser, updateUser } = useAuth();
 
   // Top header toggle: 'following' | 'for_you'
   const [headerFeedTab, setHeaderFeedTab] = useState<'following' | 'for_you'>('for_you');
@@ -71,16 +75,29 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   // Location discovery permission state (enabled so map radar & people are interactive immediately)
   const [isLocationEnabled, setIsLocationEnabled] = useState(true);
 
-  // Filter distance (100m, 300m, 500m, 2km)
-  const [distanceFilter, setDistanceFilter] = useState('Within 100 m');
+  // Filter distance (100m, 500m, 2km, 25km)
+  const [distanceFilter, setDistanceFilter] = useState('Within 25 km');
   const [isDiscoverable, setIsDiscoverable] = useState(true);
   const [showDiscoverySettings, setShowDiscoverySettings] = useState(false);
   const [mapLayer, setMapLayer] = useState<'satellite' | 'streets'>('satellite');
+  const [selectedLocationMeta, setSelectedLocationMeta] = useState<SelectedLocationValue | null>(() =>
+    authUser?.userLocation
+      ? {
+          latitude: authUser.userLocation.latitude,
+          longitude: authUser.userLocation.longitude,
+          address: authUser.userLocation.address || null,
+          city: authUser.userLocation.city || null,
+          state: authUser.userLocation.state || null,
+          country: authUser.userLocation.country || null,
+        }
+      : null
+  );
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>(() => ({
     lat: authUser?.userLocation?.latitude ?? 17.4435,
     lng: authUser?.userLocation?.longitude ?? 78.3772,
   }));
   const [nearbyPeople, setNearbyPeople] = useState<any[]>([]);
+  const [allCreators, setAllCreators] = useState<any[]>([]);
 
   useEffect(() => {
     if (authUser?.userLocation?.latitude && authUser?.userLocation?.longitude) {
@@ -93,16 +110,34 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   const parseRadiusMeters = (label: string) => {
     if (label.includes('100')) return 100;
-    if (label.includes('300')) return 300;
     if (label.includes('500')) return 500;
+    if (label.includes('25')) return 25000;
     return 2000;
+  };
+
+  const applyLocationSelection = (loc: SelectedLocationValue | null) => {
+    if (!loc) return;
+    setSelectedLocationMeta(loc);
+    setUserCoords({ lat: loc.latitude, lng: loc.longitude });
+    if (updateUser) {
+      updateUser({ userLocation: loc });
+    }
   };
 
   const requestLiveLocation = () => {
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+          const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          setUserCoords(next);
+          setSelectedLocationMeta((prev) => ({
+            latitude: next.lat,
+            longitude: next.lng,
+            address: prev?.address || 'Live GPS Location',
+            city: prev?.city || 'Current Area',
+            state: prev?.state || null,
+            country: prev?.country || null,
+          }));
         },
         () => {},
         { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
@@ -115,6 +150,37 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   }, []);
 
   useEffect(() => {
+    api
+      .get('/explore', { params: { tab: 'users', _t: Date.now() } })
+      .then((res) => {
+        const list = Array.isArray(res.data?.users) ? res.data.users : [];
+        setAllCreators(
+          list
+            .filter((u: any) => u.id !== authUser?.id)
+            .map((u: any) => ({
+              id: u.id,
+              username: u.username,
+              fullName: u.fullName || u.username,
+              avatarUrl: u.avatarUrl || '',
+              isInitialAvatar: !u.avatarUrl,
+              initial: (u.fullName || u.username || 'U').charAt(0).toUpperCase(),
+              bio: u.bio || '',
+              accountType: u.accountType || 'public',
+              followerCount: u.followerCount ?? 0,
+              followingCount: u.followingCount ?? 0,
+              momentsCount: u._count?.videos ?? 0,
+              relationshipStatus: u.relationshipStatus || (u.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
+              requestId: u.requestId || null,
+              isFollowing: Boolean(u.isFollowing),
+              distanceLabel: 'Across Besides',
+              shortDistance: 'Creator',
+            }))
+        );
+      })
+      .catch(() => {});
+  }, [authUser?.id]);
+
+  useEffect(() => {
     if (!isLocationEnabled || !isDiscoverable) {
       setNearbyPeople([]);
       return;
@@ -125,6 +191,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         latitude: userCoords.lat,
         longitude: userCoords.lng,
         radiusMeters,
+        ...(selectedLocationMeta?.city ? { city: selectedLocationMeta.city } : {}),
+        ...(selectedLocationMeta?.address ? { address: selectedLocationMeta.address } : {}),
+        ...(selectedLocationMeta?.state ? { state: selectedLocationMeta.state } : {}),
+        ...(selectedLocationMeta?.country ? { country: selectedLocationMeta.country } : {}),
       })
       .then((res) => {
         const list = Array.isArray(res.data?.nearbyUsers) ? res.data.nearbyUsers : [];
@@ -146,27 +216,67 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             requestId: u.requestId || null,
             isFollowing: Boolean(u.isFollowing),
             distanceLabel: `~${u.distanceMeters || 0} m away`,
-            shortDistance: `~${u.distanceMeters || 0} m`,
-            isDemo: false,
+            shortDistance:
+              u.distanceMeters >= 1000
+                ? `${(u.distanceMeters / 1000).toFixed(1)} km`
+                : `~${u.distanceMeters || 0} m`,
           }))
         );
       })
       .catch(() => {});
   }, [userCoords.lat, userCoords.lng, distanceFilter, isLocationEnabled, isDiscoverable]);
 
+  const handleFollowTogglePerson = async (person: any) => {
+    if (!person?.id) return;
+    const curStatus = person.relationshipStatus || (person.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING');
+    const patchPerson = (p: any, next: Partial<any>) => (p.id === person.id ? { ...p, ...next } : p);
+
+    try {
+      if (curStatus === 'FOLLOWING' || curStatus === 'MUTUAL') {
+        const r = await unfollowUser(person.id);
+        const upd = {
+          isFollowing: false,
+          relationshipStatus: r.relationshipStatus || 'NOT_FOLLOWING',
+          requestId: null,
+          followerCount: r.followerCount ?? person.followerCount,
+        };
+        setNearbyPeople((prev) => prev.map((p) => patchPerson(p, upd)));
+        setAllCreators((prev) => prev.map((p) => patchPerson(p, upd)));
+        setSelectedUser((prev: any) => (prev && prev.id === person.id ? { ...prev, ...upd } : prev));
+      } else if (curStatus === 'REQUESTED' && person.requestId) {
+        await cancelFollowRequestApi(person.requestId);
+        const upd = { isFollowing: false, relationshipStatus: 'NOT_FOLLOWING', requestId: null };
+        setNearbyPeople((prev) => prev.map((p) => patchPerson(p, upd)));
+        setAllCreators((prev) => prev.map((p) => patchPerson(p, upd)));
+        setSelectedUser((prev: any) => (prev && prev.id === person.id ? { ...prev, ...upd } : prev));
+      } else {
+        const r = await followUser(person.id);
+        const upd = {
+          isFollowing: Boolean(r.isFollowing),
+          relationshipStatus: r.relationshipStatus || (r.isFollowing ? 'FOLLOWING' : 'REQUESTED'),
+          requestId: r.requestId || null,
+          followerCount: r.followerCount ?? person.followerCount,
+        };
+        setNearbyPeople((prev) => prev.map((p) => patchPerson(p, upd)));
+        setAllCreators((prev) => prev.map((p) => patchPerson(p, upd)));
+        setSelectedUser((prev: any) => (prev && prev.id === person.id ? { ...prev, ...upd } : prev));
+      }
+    } catch {}
+  };
+
   // Dynamic radar radius and avatar spacing according to selected distance
   const getDistanceMetrics = () => {
     switch (distanceFilter) {
       case 'Within 100 m':
         return { radarSize: 170, waveSize: 260, baseRadius: 85 };
-      case 'Within 300 m':
-        return { radarSize: 220, waveSize: 330, baseRadius: 110 };
       case 'Within 500 m':
-        return { radarSize: 270, waveSize: 400, baseRadius: 135 };
+        return { radarSize: 220, waveSize: 330, baseRadius: 110 };
       case 'Within 2 km':
+        return { radarSize: 270, waveSize: 400, baseRadius: 135 };
+      case 'Within 25 km':
         return { radarSize: 320, waveSize: 470, baseRadius: 160 };
       default:
-        return { radarSize: 220, waveSize: 330, baseRadius: 110 };
+        return { radarSize: 270, waveSize: 400, baseRadius: 135 };
     }
   };
 
@@ -176,7 +286,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
   const selectedUserRef = useRef<any | null>(null);
   selectedUserRef.current = selectedUser;
-  const [followedUsers, setFollowedUsers] = useState<{ [id: string]: boolean }>({});
 
   // Search mode toggle
   const [showSearchBar, setShowSearchBar] = useState(false);
@@ -333,16 +442,21 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   // Only reveal nearby people if location discovery is enabled and discoverable!
   const isLocationActive = isLocationEnabled && isDiscoverable;
 
-  const filteredPeople = isLocationActive
-    ? nearbyPeople.filter((p) => {
-        if (!searchQuery.trim()) return true;
-        const q = searchQuery.toLowerCase();
-        return (
-          p.fullName.toLowerCase().includes(q) ||
-          p.username.toLowerCase().includes(q)
-        );
-      })
-    : [];
+  const filterByHeaderAndSearch = (list: any[]) =>
+    list.filter((p) => {
+      if (headerFeedTab === 'following' && !p.isFollowing) return false;
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        p.fullName.toLowerCase().includes(q) ||
+        p.username.toLowerCase().includes(q)
+      );
+    });
+
+  const filteredPeople = isLocationActive ? filterByHeaderAndSearch(nearbyPeople) : [];
+  const filteredDirectory = filterByHeaderAndSearch(
+    allCreators.filter((c) => !nearbyPeople.some((n) => n.id === c.id))
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: '#0B0814' }]}>
@@ -530,6 +644,17 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
           <TouchableOpacity
             style={[styles.filterPill, { marginLeft: 8 }]}
+            onPress={() => setShowDiscoverySettings(true)}
+            activeOpacity={0.8}
+          >
+            <MapPin size={13} color="#00F2FE" style={{ marginRight: 5 }} />
+            <Text style={styles.filterPillText} numberOfLines={1}>
+              {selectedLocationMeta?.city || 'Set Location'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.filterPill, { marginLeft: 8 }]}
             onPress={() => setIsDiscoverable(!isDiscoverable)}
             activeOpacity={0.8}
           >
@@ -614,7 +739,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             </View>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 110 }}>
               {filteredPeople.map((person) => {
-                const isFollowed = Boolean(followedUsers[person.id]);
+                const isFollowingPerson = Boolean(person.isFollowing);
+                const isRequested = person.relationshipStatus === 'REQUESTED';
                 return (
                   <TouchableOpacity
                     key={person.id}
@@ -663,34 +789,37 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                       <View style={styles.peopleMeta}>
                         <View style={styles.nameRow}>
                           <Text style={styles.fullNameText}>{person.fullName}</Text>
-                          {person.isDemo && (
-                            <View style={styles.demoBadge}>
-                              <Text style={styles.demoBadgeText}>DEMO</Text>
-                            </View>
-                          )}
                         </View>
                         <Text style={styles.usernameText}>@{person.username}</Text>
                         <Text style={{ color: '#22C55E', fontSize: 11, fontWeight: '700', marginTop: 2 }}>
-                          {person.distance} away
+                          {person.distanceLabel || 'Nearby'}
                         </Text>
                       </View>
                     </View>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <TouchableOpacity
-                        onPress={() =>
-                          setFollowedUsers((prev) => ({ ...prev, [person.id]: !prev[person.id] }))
-                        }
+                        onPress={() => handleFollowTogglePerson(person)}
                         style={{
                           paddingHorizontal: 10,
                           paddingVertical: 6,
                           borderRadius: 12,
-                          backgroundColor: isFollowed ? 'rgba(34,197,94,0.18)' : 'rgba(224,40,125,0.22)',
+                          backgroundColor: isFollowingPerson
+                            ? 'rgba(34,197,94,0.18)'
+                            : isRequested
+                            ? 'rgba(245,158,11,0.18)'
+                            : 'rgba(224,40,125,0.22)',
                           borderWidth: 1,
-                          borderColor: isFollowed ? '#22C55E' : '#EC4899',
+                          borderColor: isFollowingPerson ? '#22C55E' : isRequested ? '#F59E0B' : '#EC4899',
                         }}
                       >
                         <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
-                          {isFollowed ? 'Connected' : '+ Connect'}
+                          {isFollowingPerson
+                            ? 'Following'
+                            : isRequested
+                            ? 'Requested'
+                            : person.relationshipStatus === 'FOLLOWED_BY'
+                            ? 'Follow Back'
+                            : '+ Follow'}
                         </Text>
                       </TouchableOpacity>
                       <TouchableOpacity
@@ -905,15 +1034,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                               <Image source={{ uri: person.avatarUrl }} style={styles.pinPhoto} />
                             )}
                           </View>
-                          {isSelected ? (
-                            <View style={styles.pinSelectedHandlePill}>
-                              <Text style={styles.pinSelectedHandleText}>@{person.username}</Text>
-                            </View>
-                          ) : (
-                            <View style={styles.pinDemoBadge}>
-                              <Text style={styles.pinDemoText}>DEMO</Text>
-                            </View>
-                          )}
+                          <View style={styles.pinSelectedHandlePill}>
+                            <Text style={styles.pinSelectedHandleText}>@{person.username}</Text>
+                          </View>
                         </TouchableOpacity>
                       );
                     })}
@@ -969,7 +1092,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
                 <TouchableOpacity
                   style={styles.mapControlButton}
-                  onPress={handleRecenter}
+                  onPress={() => {
+                    requestLiveLocation();
+                    handleRecenter();
+                  }}
                   activeOpacity={0.7}
                 >
                   <Crosshair size={18} color="#FFFFFF" />
@@ -977,7 +1103,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
                 <TouchableOpacity
                   style={styles.mapControlButton}
-                  onPress={handleRecenter}
+                  onPress={() => setShowDiscoverySettings(true)}
                   activeOpacity={0.7}
                 >
                   <Navigation size={18} color="#FFFFFF" />
@@ -1062,7 +1188,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                             <BadgeCheck size={16} color="#00F2FE" style={{ marginLeft: 5 }} />
                           </View>
                           <Text style={styles.previewHandleText}>
-                            @{selectedUser.username} • {selectedUser.distance} away
+                            @{selectedUser.username} • {selectedUser.distanceLabel || 'Nearby'}
                           </Text>
                         </TouchableOpacity>
                       </View>
@@ -1110,37 +1236,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                       <TouchableOpacity
                         style={[
                           styles.previewFollowBtn,
-                          (selectedUser.isFollowing || followedUsers[selectedUser.id]) && styles.previewFollowBtnActive,
+                          (selectedUser.isFollowing || selectedUser.relationshipStatus === 'REQUESTED') &&
+                            styles.previewFollowBtnActive,
                         ]}
-                        onPress={async () => {
-                          const curStatus = selectedUser.relationshipStatus || (selectedUser.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING');
-                          try {
-                            if (curStatus === 'FOLLOWING' || curStatus === 'MUTUAL') {
-                              const r = await unfollowUser(selectedUser.id);
-                              setSelectedUser((prev: any) =>
-                                prev ? { ...prev, isFollowing: false, relationshipStatus: r.relationshipStatus || 'NOT_FOLLOWING', followerCount: r.followerCount ?? prev.followerCount } : prev
-                              );
-                            } else if (curStatus === 'REQUESTED' && selectedUser.requestId) {
-                              await cancelFollowRequestApi(selectedUser.requestId);
-                              setSelectedUser((prev: any) =>
-                                prev ? { ...prev, isFollowing: false, relationshipStatus: 'NOT_FOLLOWING', requestId: null } : prev
-                              );
-                            } else {
-                              const r = await followUser(selectedUser.id);
-                              setSelectedUser((prev: any) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      isFollowing: Boolean(r.isFollowing),
-                                      relationshipStatus: r.relationshipStatus || (r.isFollowing ? 'FOLLOWING' : 'REQUESTED'),
-                                      requestId: r.requestId || null,
-                                      followerCount: r.followerCount ?? prev.followerCount,
-                                    }
-                                  : prev
-                              );
-                            }
-                          } catch {}
-                        }}
+                        onPress={() => handleFollowTogglePerson(selectedUser)}
                         activeOpacity={0.85}
                       >
                         <LinearGradient
@@ -1159,6 +1258,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                               ? 'Following'
                               : selectedUser.relationshipStatus === 'REQUESTED'
                                 ? 'Requested'
+                                : selectedUser.relationshipStatus === 'FOLLOWED_BY'
+                                ? 'Follow Back'
                                 : '+ Follow'}
                           </Text>
                         </LinearGradient>
@@ -1248,12 +1349,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                               <View style={styles.cardInfo}>
                                 <View style={styles.nameRow}>
                                   <Text style={styles.cardNameText}>{person.fullName}</Text>
-                                  <View style={styles.demoBadge}>
-                                    <Text style={styles.demoBadgeText}>DEMO</Text>
-                                  </View>
                                 </View>
                                 <Text style={styles.cardDistanceText}>
-                                  {person.distance} away
+                                  {person.distanceLabel || 'Nearby'}
                                 </Text>
                               </View>
                             </TouchableOpacity>
@@ -1338,21 +1436,85 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                       <View style={styles.peopleMeta}>
                         <View style={styles.nameRow}>
                           <Text style={styles.fullNameText}>{person.fullName}</Text>
-                          {person.isDemo && (
-                            <View style={styles.demoBadge}>
-                              <Text style={styles.demoBadgeText}>DEMO</Text>
-                            </View>
-                          )}
                         </View>
                         <Text style={styles.usernameText}>@{person.username}</Text>
                       </View>
                     </View>
 
                     <View style={styles.peopleCardRight}>
-                      <Text style={styles.distanceTag}>{person.distance}</Text>
+                      <Text style={styles.distanceTag}>{person.distanceLabel || 'Nearby'}</Text>
                     </View>
                   </TouchableOpacity>
                 ))}
+                {filteredDirectory.length > 0 && (
+                  <>
+                    <View style={[styles.peopleHeaderSection, { marginTop: 14 }]}>
+                      <Text style={styles.peopleListTitle}>
+                        Other Creators on Besides ({filteredDirectory.length})
+                      </Text>
+                    </View>
+                    {filteredDirectory.map((person) => (
+                      <TouchableOpacity
+                        key={`dir-${person.id}`}
+                        style={styles.peopleCard}
+                        onPress={() => onOpenProfile && onOpenProfile(person.id)}
+                        activeOpacity={0.8}
+                      >
+                        <View style={styles.peopleCardLeft}>
+                          {person.isInitialAvatar ? (
+                            <View
+                              style={[
+                                styles.avatarInitialCircle,
+                                { backgroundColor: '#1F1937', borderColor: colors.primary },
+                              ]}
+                            >
+                              <Text style={[styles.avatarInitialLetter, { color: colors.primary }]}>
+                                {person.initial}
+                              </Text>
+                            </View>
+                          ) : (
+                            <View style={[styles.avatarImageWrapper, { borderColor: colors.primary }]}>
+                              <Image source={{ uri: person.avatarUrl }} style={styles.avatarPhoto} />
+                            </View>
+                          )}
+                          <View style={styles.peopleMeta}>
+                            <Text style={styles.fullNameText}>{person.fullName}</Text>
+                            <Text style={styles.usernameText}>@{person.username}</Text>
+                          </View>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => handleFollowTogglePerson(person)}
+                          style={{
+                            paddingHorizontal: 11,
+                            paddingVertical: 6,
+                            borderRadius: 12,
+                            backgroundColor: person.isFollowing
+                              ? 'rgba(34,197,94,0.18)'
+                              : person.relationshipStatus === 'REQUESTED'
+                              ? 'rgba(245,158,11,0.18)'
+                              : 'rgba(224,40,125,0.22)',
+                            borderWidth: 1,
+                            borderColor: person.isFollowing
+                              ? '#22C55E'
+                              : person.relationshipStatus === 'REQUESTED'
+                              ? '#F59E0B'
+                              : '#EC4899',
+                          }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                            {person.isFollowing
+                              ? 'Following'
+                              : person.relationshipStatus === 'REQUESTED'
+                              ? 'Requested'
+                              : person.relationshipStatus === 'FOLLOWED_BY'
+                              ? 'Follow Back'
+                              : '+ Follow'}
+                          </Text>
+                        </TouchableOpacity>
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                )}
               </>
             ) : (
               <View style={styles.nearbyPermissionContainer}>
@@ -1396,79 +1558,89 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             activeOpacity={1}
             onPress={() => setShowDiscoverySettings(false)}
           />
-          <View style={styles.settingsModalCard}>
-            {/* Top Drag Indicator */}
+          <View style={[styles.settingsModalCard, { maxHeight: '86%' }]}>
             <View style={styles.settingsDragIndicator} />
-
-            {/* Header */}
-            <View style={styles.settingsHeader}>
-              <Text style={styles.settingsTitle}>Discovery settings</Text>
-              <Text style={styles.settingsSubtitle}>Your location stays private.</Text>
-            </View>
-
-            {/* Section 1: Discovery distance */}
-            <View style={styles.settingsSection}>
-              <Text style={styles.settingsSectionTitle}>Discovery distance</Text>
-              <View style={styles.distanceOptionsRow}>
-                {[
-                  { id: 'Within 100 m', label: '100 m' },
-                  { id: 'Within 300 m', label: '300 m' },
-                  { id: 'Within 500 m', label: '500 m' },
-                  { id: 'Within 2 km', label: '2 km' },
-                ].map((opt) => {
-                  const isActive = distanceFilter === opt.id;
-                  return (
-                    <TouchableOpacity
-                      key={opt.id}
-                      style={[
-                        styles.distancePillBtn,
-                        isActive && styles.distancePillBtnActive,
-                      ]}
-                      onPress={() => setDistanceFilter(opt.id)}
-                      activeOpacity={0.8}
-                    >
-                      <Text
-                        style={[
-                          styles.distancePillText,
-                          isActive && styles.distancePillTextActive,
-                        ]}
-                      >
-                        {opt.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="always">
+              <View style={styles.settingsHeader}>
+                <Text style={styles.settingsTitle}>Discovery & Location Settings</Text>
+                <Text style={styles.settingsSubtitle}>Choose a location or use GPS to find nearby creators.</Text>
               </View>
-            </View>
 
-            {/* Section 2: Nearby discovery Switch */}
-            <View style={styles.settingsSection}>
-              <View style={styles.nearbyDiscoveryRow}>
-                <View style={{ flex: 1, paddingRight: 16 }}>
-                  <Text style={styles.settingsSectionTitle}>Nearby discovery</Text>
-                  <Text style={styles.nearbyDiscoveryDesc}>
-                    When off, you cannot see nearby people and they cannot see you.
-                  </Text>
-                </View>
-                <Switch
-                  value={isDiscoverable}
-                  onValueChange={(val) => {
-                    setIsDiscoverable(val);
-                    api.post('/maps/visibility', { enabled: val }).catch(() => {});
+              <View style={styles.settingsSection}>
+                <Text style={styles.settingsSectionTitle}>Your Location</Text>
+                <LocationAutocompleteField
+                  value={selectedLocationMeta}
+                  onChange={(loc) => {
+                    if (loc) applyLocationSelection(loc);
                   }}
-                  trackColor={{ false: '#2D2548', true: colors.primary }}
-                  thumbColor="#FFFFFF"
+                  placeholder="Type city/area or tap GPS..."
                 />
               </View>
-            </View>
 
-            {/* Section 3: Privacy check note */}
-            <View style={styles.privacyGuaranteeRow}>
-              <CheckCircle size={18} color={colors.primary} style={{ marginTop: 2, marginRight: 10 }} />
-              <Text style={styles.privacyGuaranteeText}>
-                Only an approximate position and distance are shared. Location is requested while this page is open, never continuously tracked in the background.
-              </Text>
-            </View>
+              {/* Section 1: Discovery distance */}
+              <View style={styles.settingsSection}>
+                <Text style={styles.settingsSectionTitle}>Discovery distance</Text>
+                <View style={styles.distanceOptionsRow}>
+                  {[
+                    { id: 'Within 100 m', label: '100 m' },
+                    { id: 'Within 500 m', label: '500 m' },
+                    { id: 'Within 2 km', label: '2 km' },
+                    { id: 'Within 25 km', label: '25 km' },
+                  ].map((opt) => {
+                    const isActive = distanceFilter === opt.id;
+                    return (
+                      <TouchableOpacity
+                        key={opt.id}
+                        style={[
+                          styles.distancePillBtn,
+                          isActive && styles.distancePillBtnActive,
+                        ]}
+                        onPress={() => setDistanceFilter(opt.id)}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          style={[
+                            styles.distancePillText,
+                            isActive && styles.distancePillTextActive,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Section 2: Nearby discovery Switch */}
+              <View style={styles.settingsSection}>
+                <View style={styles.nearbyDiscoveryRow}>
+                  <View style={{ flex: 1, paddingRight: 16 }}>
+                    <Text style={styles.settingsSectionTitle}>Nearby discovery</Text>
+                    <Text style={styles.nearbyDiscoveryDesc}>
+                      When off, you cannot see nearby people and they cannot see you.
+                    </Text>
+                  </View>
+                  <Switch
+                    value={isDiscoverable}
+                    onValueChange={(val) => {
+                      setIsDiscoverable(val);
+                      api.post('/maps/visibility', { enabled: val }).catch(() => {});
+                    }}
+                    trackColor={{ false: '#2D2548', true: colors.primary }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+              </View>
+
+              {/* Section 3: Privacy check note */}
+              <View style={styles.privacyGuaranteeRow}>
+                <CheckCircle size={18} color={colors.primary} style={{ marginTop: 2, marginRight: 10 }} />
+                <Text style={styles.privacyGuaranteeText}>
+                  Only an approximate position and distance are shared. Location is requested while this page is open, never continuously tracked in the background.
+                </Text>
+              </View>
+            </ScrollView>
           </View>
         </View>
       )}
