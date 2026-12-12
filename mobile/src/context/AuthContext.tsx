@@ -280,8 +280,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginWithGoogle = async (): Promise<{ success: boolean; message?: string }> => {
     const clientId =
-      (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID) ||
-      '349264938582-gmq2nt6nj9mogd4utgrp790u1u7k811e.apps.googleusercontent.com';
+      (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID) || '';
+
+    if (!clientId) {
+      return {
+        success: false,
+        message: 'Google Sign-In is not configured. Set EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID in environment variables.',
+      };
+    }
 
     if (Platform.OS !== 'web' || typeof window === 'undefined') {
       return { success: false, message: 'Google Sign-In is currently configured for Web.' };

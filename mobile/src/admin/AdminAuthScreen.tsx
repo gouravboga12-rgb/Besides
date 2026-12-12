@@ -25,9 +25,8 @@ import {
 import { darkPalette } from '../theme/colors';
 
 interface AdminAuthScreenProps {
-  validPassword: string;
-  onUpdatePassword: (newPassword: string) => void;
-  onLoginSuccess: (adminEmail: string) => void;
+  onVerifyPasskey: (password: string) => Promise<boolean>;
+  onLoginSuccess: (adminEmail: string, passkey: string) => void;
 }
 
 const ALLOWED_ADMIN_EMAILS = [
@@ -38,11 +37,10 @@ const ALLOWED_ADMIN_EMAILS = [
 ];
 
 export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({
-  validPassword,
-  onUpdatePassword,
+  onVerifyPasskey,
   onLoginSuccess,
 }) => {
-  const [viewMode, setViewMode] = useState<'login' | 'forgot_email' | 'forgot_reset'>('login');
+  const [viewMode, setViewMode] = useState<'login' | 'forgot_email'>('login');
 
   // Login fields
   const [email, setEmail] = useState('admin@besides.app');
@@ -54,11 +52,8 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({
 
   // Forgot password fields
   const [resetEmail, setResetEmail] = useState('admin@besides.app');
-  const [otpCode, setOtpCode] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
     setErrorMsg('');
     setSuccessMsg('');
     const normalizedEmail = email.trim().toLowerCase();
@@ -68,30 +63,28 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({
       return;
     }
 
+    const isAllowedEmail =
+      ALLOWED_ADMIN_EMAILS.includes(normalizedEmail) || normalizedEmail.endsWith('@besides.app');
+
+    if (!isAllowedEmail) {
+      setErrorMsg('Unauthorized admin email. Use admin@besides.app');
+      return;
+    }
+
     setIsLoading(true);
-    setTimeout(() => {
+    try {
+      const ok = await onVerifyPasskey(password);
+      if (!ok) {
+        setErrorMsg('Invalid admin password.');
+        return;
+      }
+      onLoginSuccess(normalizedEmail, password);
+    } catch (err: any) {
+      const serverMsg = err?.response?.data?.message;
+      setErrorMsg(serverMsg || 'Invalid admin password or backend unreachable.');
+    } finally {
       setIsLoading(false);
-      const isAllowedEmail =
-        ALLOWED_ADMIN_EMAILS.includes(normalizedEmail) || normalizedEmail.endsWith('@besides.app');
-
-      if (!isAllowedEmail) {
-        setErrorMsg('Unauthorized admin email. Use admin@besides.app');
-        return;
-      }
-
-      if (password !== validPassword) {
-        setErrorMsg(`Invalid password. Temporary password is "${validPassword}"`);
-        return;
-      }
-
-      onLoginSuccess(normalizedEmail);
-    }, 350);
-  };
-
-  const handleFillDemo = () => {
-    setEmail('admin@besides.app');
-    setPassword(validPassword);
-    setErrorMsg('');
+    }
   };
 
   const handleSendResetCode = () => {
@@ -101,37 +94,9 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({
       setErrorMsg('Please enter a valid admin email address.');
       return;
     }
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-      setViewMode('forgot_reset');
-      setSuccessMsg('Verification code sent! (Demo OTP: 482910)');
-    }, 350);
-  };
-
-  const handleConfirmReset = () => {
-    setErrorMsg('');
-    if (otpCode.trim() !== '482910') {
-      setErrorMsg('Invalid verification code. Use demo code 482910.');
-      return;
-    }
-    if (newPassword.length < 6) {
-      setErrorMsg('New password must be at least 6 characters.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setErrorMsg('Passwords do not match.');
-      return;
-    }
-
-    onUpdatePassword(newPassword);
-    setPassword(newPassword);
-    setEmail(resetEmail.trim().toLowerCase());
-    setViewMode('login');
-    setOtpCode('');
-    setNewPassword('');
-    setConfirmPassword('');
-    setSuccessMsg('Password updated! You can now sign in with your new password.');
+    setSuccessMsg(
+      'Admin passkey resets are managed via the ADMIN_PASSKEY environment variable on your backend server.'
+    );
   };
 
   return (
@@ -176,27 +141,8 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({
           <View>
             <Text style={styles.formHeading}>Super Admin Sign In</Text>
             <Text style={styles.formSubheading}>
-              Sign in with your administrator email and password to access the control panel.
+              Sign in with your administrator email and the server ADMIN_PASSKEY to access the control panel.
             </Text>
-
-            {/* Temporary Password Info Box */}
-            <View style={styles.tempCredsBox}>
-              <View style={styles.tempCredsHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Sparkles size={14} color={darkPalette.primaryLight} />
-                  <Text style={styles.tempCredsTitle}>Temporary Admin Credentials</Text>
-                </View>
-                <TouchableOpacity onPress={handleFillDemo} style={styles.fillBtn} activeOpacity={0.8}>
-                  <Text style={styles.fillBtnText}>Auto-Fill</Text>
-                </TouchableOpacity>
-              </View>
-              <Text style={styles.tempCredsLine}>
-                Email: <Text style={styles.tempCredsValue}>admin@besides.app</Text>
-              </Text>
-              <Text style={styles.tempCredsLine}>
-                Temp Password: <Text style={styles.tempCredsValue}>{validPassword}</Text>
-              </Text>
-            </View>
 
             {/* Email Input */}
             <Text style={styles.inputLabel}>Admin Email</Text>
@@ -322,80 +268,6 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({
                 ) : (
                   <Text style={styles.primaryBtnText}>Send Reset Code</Text>
                 )}
-              </LinearGradient>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {viewMode === 'forgot_reset' && (
-          <View>
-            <TouchableOpacity
-              onPress={() => {
-                setErrorMsg('');
-                setViewMode('forgot_email');
-              }}
-              style={styles.backRow}
-            >
-              <ArrowLeft size={16} color={darkPalette.textSecondary} style={{ marginRight: 6 }} />
-              <Text style={styles.backText}>Back</Text>
-            </TouchableOpacity>
-
-            <Text style={styles.formHeading}>Set New Password</Text>
-            <Text style={styles.formSubheading}>
-              Enter the 6-digit code sent to {resetEmail} and choose a new password.
-            </Text>
-
-            <Text style={styles.inputLabel}>Verification Code (OTP)</Text>
-            <View style={styles.inputWrapper}>
-              <KeyRound size={18} color={darkPalette.textSecondary} style={{ marginRight: 10 }} />
-              <TextInput
-                style={styles.textInput}
-                value={otpCode}
-                onChangeText={setOtpCode}
-                placeholder="482910"
-                placeholderTextColor={darkPalette.textMuted}
-                keyboardType="number-pad"
-              />
-            </View>
-
-            <Text style={[styles.inputLabel, { marginTop: 12 }]}>New Password</Text>
-            <View style={styles.inputWrapper}>
-              <Lock size={18} color={darkPalette.textSecondary} style={{ marginRight: 10 }} />
-              <TextInput
-                style={styles.textInput}
-                value={newPassword}
-                onChangeText={setNewPassword}
-                placeholder="Min 6 characters"
-                placeholderTextColor={darkPalette.textMuted}
-                secureTextEntry
-              />
-            </View>
-
-            <Text style={[styles.inputLabel, { marginTop: 12 }]}>Confirm New Password</Text>
-            <View style={styles.inputWrapper}>
-              <Lock size={18} color={darkPalette.textSecondary} style={{ marginRight: 10 }} />
-              <TextInput
-                style={styles.textInput}
-                value={confirmPassword}
-                onChangeText={setConfirmPassword}
-                placeholder="Re-enter new password"
-                placeholderTextColor={darkPalette.textMuted}
-                secureTextEntry
-              />
-            </View>
-
-            <TouchableOpacity
-              onPress={handleConfirmReset}
-              activeOpacity={0.85}
-              style={{ marginTop: 18 }}
-            >
-              <LinearGradient
-                colors={[darkPalette.gradientStart, darkPalette.gradientEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.primaryBtn}
-              >
-                <Text style={styles.primaryBtnText}>Update Password & Continue</Text>
               </LinearGradient>
             </TouchableOpacity>
           </View>

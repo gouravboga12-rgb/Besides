@@ -32,7 +32,7 @@ import {
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { AdminAuthScreen } from './AdminAuthScreen';
-import { adminApi, setAdminPasskey } from '../services/api';
+import { adminApi, setAdminPasskey, verifyAdminPasskey } from '../services/api';
 import {
   AdminNavId,
   INITIAL_USERS,
@@ -92,14 +92,11 @@ const NAV_ITEMS: { id: AdminNavId; label: string; icon: React.ComponentType<any>
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
-const DEFAULT_TEMP_PASSWORD = 'Beside@2026';
-
 export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }) => {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 920;
 
-  // Auth State (with temporary password + Forgot Password update support)
-  const [adminPassword, setAdminPassword] = useState<string>(DEFAULT_TEMP_PASSWORD);
+  // Auth State
   const [loggedInAdminEmail, setLoggedInAdminEmail] = useState<string | null>(null);
   const [activeNav, setActiveNav] = useState<AdminNavId>('dashboard');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -122,7 +119,6 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
         const savedEmail = window.localStorage.getItem('besides_admin_email');
         const savedPass = window.localStorage.getItem('besides_admin_temp_pass');
         if (savedPass) {
-          setAdminPassword(savedPass);
           setAdminPasskey(savedPass);
         }
         if (savedEmail) setLoggedInAdminEmail(savedEmail);
@@ -211,39 +207,33 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
     ]);
   };
 
-  const handleLoginSuccess = (email: string) => {
+  const handleLoginSuccess = (email: string, passkey: string) => {
+    setAdminPasskey(passkey);
     setLoggedInAdminEmail(email);
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       try {
         window.localStorage.setItem('besides_admin_email', email);
-      } catch {}
-    }
-  };
-
-  const handleUpdatePassword = (newPass: string) => {
-    setAdminPassword(newPass);
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      try {
-        window.localStorage.setItem('besides_admin_temp_pass', newPass);
+        window.localStorage.setItem('besides_admin_temp_pass', passkey);
       } catch {}
     }
   };
 
   const handleLogout = () => {
+    setAdminPasskey('');
     setLoggedInAdminEmail(null);
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       try {
         window.localStorage.removeItem('besides_admin_email');
+        window.localStorage.removeItem('besides_admin_temp_pass');
       } catch {}
     }
   };
 
-  // If not authenticated, show Admin Login / Forgot Password Screen
+  // If not authenticated, show Admin Login Screen
   if (!loggedInAdminEmail) {
     return (
       <AdminAuthScreen
-        validPassword={adminPassword}
-        onUpdatePassword={handleUpdatePassword}
+        onVerifyPasskey={verifyAdminPasskey}
         onLoginSuccess={handleLoginSuccess}
       />
     );

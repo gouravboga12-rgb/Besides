@@ -8,8 +8,17 @@ import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
 
 const router = Router();
 
-const ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || 'besides_jwt_super_access_secret_2026';
-const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'besides_jwt_super_refresh_secret_2026';
+const getAccessSecret = () => {
+  const secret = process.env.JWT_ACCESS_SECRET;
+  if (!secret) throw new Error('JWT_ACCESS_SECRET environment variable is required');
+  return secret;
+};
+
+const getRefreshSecret = () => {
+  const secret = process.env.JWT_REFRESH_SECRET;
+  if (!secret) throw new Error('JWT_REFRESH_SECRET environment variable is required');
+  return secret;
+};
 
 const registerSchema = z.object({
   fullName: z.string().min(2, 'Full name must be at least 2 characters'),
@@ -24,8 +33,8 @@ const loginSchema = z.object({
 });
 
 const generateTokens = (userId: string, username: string, email: string) => {
-  const accessToken = jwt.sign({ userId, username, email }, ACCESS_SECRET, { expiresIn: '7d' });
-  const refreshToken = jwt.sign({ userId }, REFRESH_SECRET, { expiresIn: '30d' });
+  const accessToken = jwt.sign({ userId, username, email }, getAccessSecret(), { expiresIn: '7d' });
+  const refreshToken = jwt.sign({ userId }, getRefreshSecret(), { expiresIn: '30d' });
   return { accessToken, refreshToken };
 };
 
@@ -199,9 +208,10 @@ router.post('/google', async (req: Request, res: Response) => {
     let avatarUrl = '';
 
     if (idToken) {
-      const clientId =
-        process.env.GOOGLE_CLIENT_ID ||
-        '349264938582-gmq2nt6nj9mogd4utgrp790u1u7k811e.apps.googleusercontent.com';
+      const clientId = process.env.GOOGLE_CLIENT_ID;
+      if (!clientId) {
+        return res.status(500).json({ success: false, message: 'GOOGLE_CLIENT_ID environment variable is not configured' });
+      }
       const client = new OAuth2Client(clientId);
       const ticket = await client.verifyIdToken({ idToken, audience: clientId });
       const payload = ticket.getPayload();

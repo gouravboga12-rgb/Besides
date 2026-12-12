@@ -28,8 +28,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const { colors } = useTheme();
   const { login, loginWithGoogle, isLoading } = useAuth();
 
-  const [identifier, setIdentifier] = useState('harshitha');
-  const [password, setPassword] = useState('password123');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 

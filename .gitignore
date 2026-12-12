@@ -25,6 +25,7 @@ backend/.env
 mobile/.env
 !.env.example
 !backend/.env.example
+!mobile/.env.example
 *.pem
 
 # Temp & logs

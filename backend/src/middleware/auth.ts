@@ -18,7 +18,10 @@ export const authenticateToken = (req: AuthenticatedRequest, res: Response, next
     return res.status(401).json({ success: false, message: 'Authentication token required' });
   }
 
-  const secret = process.env.JWT_ACCESS_SECRET || 'besides_jwt_super_access_secret_2026';
+  const secret = process.env.JWT_ACCESS_SECRET;
+  if (!secret) {
+    return res.status(500).json({ success: false, message: 'Server JWT configuration missing' });
+  }
 
   jwt.verify(token, secret, (err, decoded: any) => {
     if (err) {

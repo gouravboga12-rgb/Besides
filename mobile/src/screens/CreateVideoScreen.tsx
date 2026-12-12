@@ -331,26 +331,10 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         }
       }
 
-      try {
-        await api.post('/videos/upload', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-          timeout: 60000,
-        });
-      } catch {
-        // Fallback to admin publish endpoint if user is in demo session
-        if (capturedMedia?.uri?.startsWith('http')) {
-          await api.post(
-            '/admin/videos',
-            {
-              caption: caption || 'Shared on Besides',
-              videoUrl: capturedMedia.uri,
-              mediaType: capturedMedia.type === 'video' ? 'video' : 'image',
-              category: 'General',
-            },
-            { headers: { 'X-Admin-Key': 'Beside@2026' } }
-          );
-        }
-      }
+      await api.post('/videos/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 60000,
+      });
     } catch {
       // Proceed cleanly even if offline
     } finally {

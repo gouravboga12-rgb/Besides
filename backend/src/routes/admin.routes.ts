@@ -6,7 +6,7 @@ import jwt from 'jsonwebtoken';
 
 const router = Router();
 
-const ADMIN_PASSKEY = process.env.ADMIN_PASSKEY || 'Beside@2026';
+const getAdminPasskey = () => process.env.ADMIN_PASSKEY || '';
 
 /**
  * Allows either a valid JWT for a user with role === 'admin' OR the X-Admin-Key header
@@ -14,8 +14,9 @@ const ADMIN_PASSKEY = process.env.ADMIN_PASSKEY || 'Beside@2026';
  */
 const requireAdmin = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const adminPasskey = getAdminPasskey();
     const adminKey = req.headers['x-admin-key'] as string | undefined;
-    if (adminKey && adminKey === ADMIN_PASSKEY) {
+    if (adminPasskey && adminKey && adminKey === adminPasskey) {
       return next();
     }
 
@@ -25,7 +26,10 @@ const requireAdmin = async (req: Request, res: Response, next: NextFunction) => 
       return res.status(401).json({ success: false, message: 'Admin authentication required' });
     }
 
-    const secret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || 'fallback_access_secret';
+    const secret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
+    if (!secret) {
+      return res.status(500).json({ success: false, message: 'Server JWT configuration missing' });
+    }
     const decoded = jwt.verify(token, secret) as { userId: string };
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },
@@ -88,8 +92,12 @@ const getOrCreateOfficialUser = async () => {
 
 // Admin Passcode Verification
 router.post('/login', (req: Request, res: Response) => {
+  const adminPasskey = getAdminPasskey();
+  if (!adminPasskey) {
+    return res.status(500).json({ success: false, message: 'ADMIN_PASSKEY is not configured on the server' });
+  }
   const { password } = req.body || {};
-  if (password === ADMIN_PASSKEY) {
+  if (password && password === adminPasskey) {
     return res.json({ success: true, message: 'Admin authenticated' });
   }
   return res.status(401).json({ success: false, message: 'Invalid admin password' });

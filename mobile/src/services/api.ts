@@ -41,7 +41,7 @@ const api = axios.create({
 });
 
 let storedToken: string | null = null;
-let storedAdminKey: string = 'Beside@2026';
+let storedAdminKey: string = '';
 
 export const setAuthToken = (token: string | null) => {
   storedToken = token;
@@ -55,7 +55,12 @@ export const setAuthToken = (token: string | null) => {
 export const getAuthToken = () => storedToken;
 
 export const setAdminPasskey = (key: string) => {
-  storedAdminKey = key || 'Beside@2026';
+  storedAdminKey = key;
+};
+
+export const verifyAdminPasskey = async (password: string): Promise<boolean> => {
+  const res = await api.post('/admin/login', { password });
+  return Boolean(res.data?.success);
 };
 
 let socketInstance: Socket | null = null;
