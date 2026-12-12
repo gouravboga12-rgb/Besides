@@ -36,10 +36,17 @@ model User {
   followers       Follow[]         @relation("FollowingUsers")
   following       Follow[]         @relation("FollowerUsers")
   
-  conversations   ConversationMember[]
-  messages        Message[]
-  searchHistories SearchHistory[]
-  userLocation    UserLocation?
+  conversations     ConversationMember[]
+  messages          Message[]
+  messageReceipts   MessageReceipt[]
+  chatMedia         ChatMedia[]
+  chatSettings      UserChatSettings?
+  blockedUsers      BlockedUser[]        @relation("BlockerUser")
+  blockedByUsers    BlockedUser[]        @relation("BlockedUser")
+  sentRequests      MessageRequest[]     @relation("RequestSender")
+  receivedRequests  MessageRequest[]     @relation("RequestRecipient")
+  searchHistories   SearchHistory[]
+  userLocation      UserLocation?
 
   @@index([email])
   @@index([phone])
@@ -108,6 +115,7 @@ model Video {
   comments     Comment[]
   views        VideoView[]
   hashtags     VideoHashtag[]
+  sharedInChat Message[]      @relation("SharedVideoReel")
 }
 
 model VideoLike {
@@ -206,43 +214,151 @@ model UserLocation {
 }
 
 model Conversation {
-  id           String               @id @default(uuid())
-  isGroup      Boolean              @default(false)
-  name         String?
-  avatarUrl    String?
-  createdAt    DateTime             @default(now())
-  updatedAt    DateTime             @updatedAt
+  id              String               @id @default(uuid())
+  isGroup         Boolean              @default(false)
+  name            String?
+  avatarUrl       String?
+  createdById     String?
+  lastMessageAt   DateTime             @default(now())
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
 
-  members      ConversationMember[]
-  messages     Message[]
+  members         ConversationMember[]
+  messages        Message[]
+  media           ChatMedia[]
+  messageRequests MessageRequest[]
+
+  @@index([lastMessageAt])
 }
 
 model ConversationMember {
-  id             String       @id @default(uuid())
-  conversationId String
-  userId         String
-  role           String       @default("member") // "admin" | "member"
-  unreadCount    Int          @default(0)
-  lastReadAt     DateTime     @default(now())
+  id              String       @id @default(uuid())
+  conversationId  String
+  userId          String
+  role            String       @default("member") // "admin" | "member"
+  unreadCount     Int          @default(0)
+  isMuted         Boolean      @default(false)
+  lastDeliveredAt DateTime?
+  lastReadAt      DateTime     @default(now())
+  joinedAt        DateTime     @default(now())
 
-  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([conversationId, userId])
+  @@index([userId, unreadCount])
 }
 
 model Message {
-  id               String       @id @default(uuid())
+  id               String           @id @default(uuid())
   conversationId   String
   senderId         String
+  messageType      String           @default("text") // "text" | "image" | "video" | "voice" | "audio" | "document" | "reel" | "system"
   text             String?
   mediaUrl         String?
-  mediaType        String?      // "image" | "video" | "voice"
-  videoReferenceId String?      // If sharing an in-app video
-  createdAt        DateTime     @default(now())
+  s3Key            String?
+  mediaType        String?          // "image" | "video" | "voice" | "audio" | "document"
+  mediaMimeType    String?
+  mediaSize        Int?
+  mediaFileName    String?
+  videoReferenceId String?          // Original Reel/Video ID (zero duplication)
+  replyToMessageId String?
+  clientMessageId  String?          // Idempotency key to prevent duplicate deliveries
+  editedAt         DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime         @default(now())
 
-  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  sender           User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  conversation     Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender           User             @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  sharedVideo      Video?           @relation("SharedVideoReel", fields: [videoReferenceId], references: [id], onDelete: SetNull)
+  replyToMessage   Message?         @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies          Message[]        @relation("MessageReplies")
+  receipts         MessageReceipt[]
+  chatMedia        ChatMedia[]
+
+  @@unique([conversationId, senderId, clientMessageId])
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+}
+
+model MessageReceipt {
+  id          String    @id @default(uuid())
+  messageId   String
+  userId      String
+  deliveredAt DateTime?
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  message     Message   @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId, readAt])
+}
+
+model UserChatSettings {
+  id                       String   @id @default(uuid())
+  userId                   String   @unique
+  showOnlineStatus         Boolean  @default(true)
+  showLastSeen             Boolean  @default(true)
+  readReceiptsEnabled      Boolean  @default(true)
+  allowMessageRequests     Boolean  @default(true)
+  showMessagePreviewInPush Boolean  @default(true)
+  lastSeenAt               DateTime @default(now())
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  user                     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model BlockedUser {
+  id        String   @id @default(uuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker   User     @relation("BlockerUser", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("BlockedUser", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model MessageRequest {
+  id             String       @id @default(uuid())
+  conversationId String
+  senderId       String
+  recipientId    String
+  status         String       @default("pending") // "pending" | "accepted" | "declined"
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation("RequestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient      User         @relation("RequestRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, recipientId])
+  @@index([recipientId, status])
+}
+
+model ChatMedia {
+  id             String       @id @default(uuid())
+  uploaderId     String
+  conversationId String
+  messageId      String?
+  s3Key          String
+  mediaType      String       // "image" | "video" | "voice" | "audio" | "document"
+  mimeType       String
+  fileName       String?
+  sizeBytes      Int
+  createdAt      DateTime     @default(now())
+
+  uploader       User         @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  message        Message?     @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt])
+  @@index([s3Key])
 }
 
 model MusicTrack {

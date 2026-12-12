@@ -38,13 +38,14 @@ import {
   UserPlus,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { MOCK_EXPLORE_PEOPLE } from '../services/mockData';
+import api from '../services/api';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 interface ExploreScreenProps {
   onOpenProfile?: (userId: string) => void;
   onOpenChat?: () => void;
+  onMessageUser?: (userId: string) => void;
   onOpenNotifications?: () => void;
   onOpenSearch?: () => void;
   onSelectVideo?: (video: any) => void;
@@ -53,6 +54,7 @@ interface ExploreScreenProps {
 export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onOpenProfile,
   onOpenChat,
+  onMessageUser,
   onOpenNotifications,
   onOpenSearch,
 }) => {
@@ -76,6 +78,14 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     lat: 17.4435,
     lng: 78.3772,
   });
+  const [nearbyPeople, setNearbyPeople] = useState<any[]>([]);
+
+  const parseRadiusMeters = (label: string) => {
+    if (label.includes('100')) return 100;
+    if (label.includes('300')) return 300;
+    if (label.includes('500')) return 500;
+    return 2000;
+  };
 
   useEffect(() => {
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
@@ -88,6 +98,38 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       );
     }
   }, []);
+
+  useEffect(() => {
+    if (!isLocationEnabled || !isDiscoverable) {
+      setNearbyPeople([]);
+      return;
+    }
+    const radiusMeters = parseRadiusMeters(distanceFilter);
+    api
+      .post('/maps/nearby', {
+        latitude: userCoords.lat,
+        longitude: userCoords.lng,
+        radiusMeters,
+      })
+      .then((res) => {
+        const list = Array.isArray(res.data?.nearbyUsers) ? res.data.nearbyUsers : [];
+        setNearbyPeople(
+          list.map((u: any) => ({
+            id: u.id,
+            username: u.username,
+            fullName: u.fullName || u.username,
+            avatarUrl: u.avatarUrl || '',
+            isInitialAvatar: !u.avatarUrl,
+            initial: (u.fullName || u.username || 'U').charAt(0).toUpperCase(),
+            bio: u.bio || '',
+            distanceLabel: `~${u.distanceMeters || 0} m away`,
+            shortDistance: `~${u.distanceMeters || 0} m`,
+            isDemo: false,
+          }))
+        );
+      })
+      .catch(() => {});
+  }, [userCoords.lat, userCoords.lng, distanceFilter, isLocationEnabled, isDiscoverable]);
 
   // Dynamic radar radius and avatar spacing according to selected distance
   const getDistanceMetrics = () => {
@@ -267,7 +309,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const isLocationActive = isLocationEnabled && isDiscoverable;
 
   const filteredPeople = isLocationActive
-    ? MOCK_EXPLORE_PEOPLE.filter((p) => {
+    ? nearbyPeople.filter((p) => {
         if (!searchQuery.trim()) return true;
         const q = searchQuery.toLowerCase();
         return (
@@ -627,7 +669,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                         </Text>
                       </TouchableOpacity>
                       <TouchableOpacity
-                        onPress={() => onOpenChat && onOpenChat()}
+                        onPress={() => (onMessageUser ? onMessageUser(person.id) : onOpenChat && onOpenChat())}
                         style={{
                           width: 32,
                           height: 32,
@@ -1069,7 +1111,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                       <TouchableOpacity
                         style={styles.previewMessageBtn}
                         onPress={() => {
-                          if (onOpenChat) onOpenChat();
+                          if (onMessageUser) onMessageUser(selectedUser.id);
+                          else if (onOpenChat) onOpenChat();
                         }}
                         activeOpacity={0.85}
                       >
@@ -1353,7 +1396,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                 </View>
                 <Switch
                   value={isDiscoverable}
-                  onValueChange={setIsDiscoverable}
+                  onValueChange={(val) => {
+                    setIsDiscoverable(val);
+                    api.post('/maps/visibility', { enabled: val }).catch(() => {});
+                  }}
                   trackColor={{ false: '#2D2548', true: colors.primary }}
                   thumbColor="#FFFFFF"
                 />

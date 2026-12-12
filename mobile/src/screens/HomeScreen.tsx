@@ -35,6 +35,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { CommentsModal } from './CommentsModal';
 import { VideoCommentsModal } from './VideoCommentsModal';
 import { NewReplyModal } from './NewReplyModal';
+import { ShareReelModal } from '../components/ShareReelModal';
 import { ScrollView } from 'react-native';
 import { MOCK_DECK_REELS } from '../services/mockData';
 import { fetchLiveFeed, getSyncSocket, toggleLikeVideo, followUser } from '../services/api';
@@ -48,6 +49,7 @@ const ITEM_WIDTH = CARD_WIDTH + CARD_SPACING;
 const CARD_HEIGHT = 440;
 
 interface HomeScreenProps {
+  focusedVideoId?: string | null;
   onOpenSearch?: () => void;
   onOpenNotifications?: () => void;
   onOpenChat?: () => void;
@@ -99,6 +101,7 @@ const INITIAL_REELS = [
 ];
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
+  focusedVideoId,
   onOpenSearch,
   onOpenNotifications,
   onOpenChat,
@@ -331,14 +334,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     setIsPaused((prev) => !prev);
   };
 
-  // Comments modal
+  // Comments & Share-to-Chat modals
   const [selectedVideoForComments, setSelectedVideoForComments] = useState<any | null>(null);
+  const [selectedVideoForShare, setSelectedVideoForShare] = useState<any | null>(null);
 
   // Screen container dimensions (initialized from window dimensions so there is 0 layout jump on start)
   const [containerHeight, setContainerHeight] = useState<number>(WINDOW_HEIGHT || 720);
   const [containerWidth, setContainerWidth] = useState<number>(WINDOW_WIDTH || 380);
 
   const flatListRef = useRef<FlatList>(null);
+
+  useEffect(() => {
+    if (!focusedVideoId || videos.length === 0) return;
+    const targetIdx = videos.findIndex((v) => v.id === focusedVideoId);
+    if (targetIdx >= 0) {
+      setIsDeckMode(false);
+      setCurrentIndex(targetIdx);
+      setTimeout(() => {
+        flatListRef.current?.scrollToIndex({ index: targetIdx, animated: true });
+      }, 150);
+    }
+  }, [focusedVideoId, videos]);
   const deckPanX = useRef(new Animated.Value(0)).current;
   const deckActiveIndexRef = useRef(0);
 
@@ -616,10 +632,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <Text style={styles.actionText}>{item.commentCount || 15}</Text>
             </TouchableOpacity>
 
-            {/* 3. Share Paper Airplane */}
+            {/* 3. Share Paper Airplane (Share Reel directly to Chat without duplicating) */}
             <TouchableOpacity
               style={styles.actionItem}
-              onPress={onOpenChat}
+              onPress={() => setSelectedVideoForShare(item)}
               activeOpacity={0.7}
             >
               <View style={styles.shareIconContainer}>
@@ -1428,6 +1444,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onClose={() => setSelectedVideoForComments(null)}
         />
       )}
+
+      {/* 8. SHARE REEL TO CHAT MODAL */}
+      <ShareReelModal
+        visible={Boolean(selectedVideoForShare)}
+        video={selectedVideoForShare}
+        onClose={() => setSelectedVideoForShare(null)}
+      />
     </View>
   );
 };

@@ -27,6 +27,7 @@ import {
   X,
   Check,
   ChevronLeft,
+  MessageCircle,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Audio } from 'expo-av';
@@ -46,6 +47,7 @@ interface ProfileScreenProps {
   onBack?: () => void;
   onSelectVideo?: (video: any) => void;
   onNavigateCreate?: () => void;
+  onMessageUser?: (userId: string) => void;
 }
 
 const resolveProfileData = (targetId: string, authUser: any) => {
@@ -116,6 +118,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onBack,
   onSelectVideo,
   onNavigateCreate,
+  onMessageUser,
 }) => {
   const { colors } = useTheme();
   const { user: authUser, updateUser, setSessionToken } = useAuth();
@@ -126,6 +129,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   useEffect(() => {
     setProfileData(resolveProfileData(userId || '', authUser));
+    if (userId && userId !== authUser?.id && userId !== authUser?.username) {
+      api
+        .get(`/users/${encodeURIComponent(userId)}`)
+        .then((res) => {
+          const u = res.data?.user;
+          if (u) {
+            setIsFollowing(Boolean(u.isFollowing));
+            setProfileData({
+              id: u.id,
+              fullName: u.fullName,
+              username: u.username,
+              avatarUrl:
+                u.profile?.avatarUrl ||
+                'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500',
+              stats: {
+                moments: u.stats?.videos || 0,
+                audience: u.stats?.audience || 0,
+                interests: u.stats?.interests || 0,
+              },
+            });
+          }
+        })
+        .catch(() => {});
+    }
   }, [userId, authUser]);
 
   // Tabs: 'moments' | 'video_comments' | 'liked'
@@ -587,30 +614,40 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
         </View>
 
-        {/* 4. ACTION BUTTONS ROW (Edit / Follow Profile, Share Profile, Settings Gear) */}
+        {/* 4. ACTION BUTTONS ROW (Edit / Follow + Message, Share Profile, Settings Gear) */}
         <View style={styles.actionsRow}>
           {isOtherUser ? (
-            /* Follow Button for Other Users */
-            <TouchableOpacity
-              style={styles.editProfileButtonWrapper}
-              onPress={() => setIsFollowing((prev) => !prev)}
-              activeOpacity={0.85}
-            >
-              <LinearGradient
-                colors={
-                  isFollowing
-                    ? ['rgba(255,255,255,0.25)', 'rgba(255,255,255,0.15)']
-                    : [colors.gradientStart, colors.gradientEnd]
-                }
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.editProfileGradient}
+            <>
+              <TouchableOpacity
+                style={styles.editProfileButtonWrapper}
+                onPress={() => setIsFollowing((prev) => !prev)}
+                activeOpacity={0.85}
               >
-                <Text style={styles.editProfileText}>
-                  {isFollowing ? 'Following' : 'Follow'}
-                </Text>
-              </LinearGradient>
-            </TouchableOpacity>
+                <LinearGradient
+                  colors={
+                    isFollowing
+                      ? ['rgba(255,255,255,0.25)', 'rgba(255,255,255,0.15)']
+                      : [colors.gradientStart, colors.gradientEnd]
+                  }
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.editProfileGradient}
+                >
+                  <Text style={styles.editProfileText}>
+                    {isFollowing ? 'Following' : 'Follow'}
+                  </Text>
+                </LinearGradient>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.shareProfileButton}
+                onPress={() => onMessageUser?.(profileData.id || userId || profileData.username)}
+                activeOpacity={0.85}
+              >
+                <MessageCircle size={15} color="#FFFFFF" strokeWidth={2.2} style={{ marginRight: 6 }} />
+                <Text style={styles.shareProfileText}>Message</Text>
+              </TouchableOpacity>
+            </>
           ) : (
             /* A. Edit Profile Button for Self */
             <TouchableOpacity
@@ -630,14 +667,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           )}
 
           {/* B. Share Profile Button */}
-          <TouchableOpacity
-            style={styles.shareProfileButton}
-            onPress={handleShareProfile}
-            activeOpacity={0.8}
-          >
-            <Share2 size={15} color="#FFFFFF" strokeWidth={2.2} style={{ marginRight: 6 }} />
-            <Text style={styles.shareProfileText}>Share Profile</Text>
-          </TouchableOpacity>
+          {!isOtherUser && (
+            <TouchableOpacity
+              style={styles.shareProfileButton}
+              onPress={handleShareProfile}
+              activeOpacity={0.8}
+            >
+              <Share2 size={15} color="#FFFFFF" strokeWidth={2.2} style={{ marginRight: 6 }} />
+              <Text style={styles.shareProfileText}>Share Profile</Text>
+            </TouchableOpacity>
+          )}
 
           {/* C. Secondary Settings Icon Button */}
           <TouchableOpacity

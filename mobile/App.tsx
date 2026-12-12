@@ -7,6 +7,7 @@ import { MobileFrame } from './src/components/MobileFrame';
 import { BottomNavBar, TabName } from './src/components/BottomNavBar';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { AdminApp } from './src/admin/AdminApp';
+import { chatApi } from './src/services/chatApi';
 
 // Screens
 import { SplashScreen } from './src/screens/SplashScreen';
@@ -47,11 +48,25 @@ const MainNavigator: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabName>('home');
   const [selectedConversation, setSelectedConversation] = useState<any | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
+  const [focusedReelId, setFocusedReelId] = useState<string | null>(null);
   const [lastMessageEvent, setLastMessageEvent] = useState<{
     conversationId: string;
     text: string;
     timestamp: number;
   } | null>(null);
+
+  const handleOpenDirectChat = async (targetUserId: string) => {
+    try {
+      const conv = await chatApi.openDirect(targetUserId);
+      if (conv) {
+        setSelectedConversation(conv);
+        setCurrentScreen('chat_detail');
+        return;
+      }
+    } catch {}
+    setActiveTab('chat');
+    setCurrentScreen('main');
+  };
 
   // If user is authenticated (including Google OAuth redirect), enter main feed automatically
   useEffect(() => {
@@ -133,7 +148,7 @@ const MainNavigator: React.FC = () => {
     );
   }
 
-  // 6. 1-on-1 Chat Detail Screen (Friend Chat conversation)
+  // 6. 1-on-1 or Group Chat Detail Screen
   if (currentScreen === 'chat_detail' && selectedConversation) {
     return (
       <MobileFrame>
@@ -143,6 +158,15 @@ const MainNavigator: React.FC = () => {
           onMessageSent={(conversationId, text) =>
             setLastMessageEvent({ conversationId, text, timestamp: Date.now() })
           }
+          onOpenProfile={(id) => {
+            setSelectedProfileId(id);
+            setCurrentScreen('view_profile');
+          }}
+          onOpenReel={(videoId) => {
+            setFocusedReelId(videoId);
+            setActiveTab('home');
+            setCurrentScreen('main');
+          }}
         />
       </MobileFrame>
     );
@@ -186,6 +210,7 @@ const MainNavigator: React.FC = () => {
           userId={selectedProfileId}
           onBack={() => setCurrentScreen('main')}
           onOpenSettings={() => setCurrentScreen('settings')}
+          onMessageUser={handleOpenDirectChat}
         />
       </MobileFrame>
     );
@@ -270,6 +295,7 @@ const MainNavigator: React.FC = () => {
           {/* Tab 1: Immersive Video Feed Home Page */}
           <View style={[styles.tabContentPane, activeTab !== 'home' && styles.hiddenPane]}>
             <HomeScreen
+              focusedVideoId={focusedReelId}
               onOpenSearch={() => setCurrentScreen('search')}
               onOpenNotifications={() => setCurrentScreen('notifications')}
               onOpenChat={() => setActiveTab('chat')}
@@ -315,6 +341,7 @@ const MainNavigator: React.FC = () => {
                 setCurrentScreen('view_profile');
               }}
               onOpenChat={() => setActiveTab('chat')}
+              onMessageUser={handleOpenDirectChat}
               onOpenNotifications={() => setCurrentScreen('notifications')}
               onOpenSearch={() => setCurrentScreen('search')}
             />

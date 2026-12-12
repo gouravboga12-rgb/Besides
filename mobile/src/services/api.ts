@@ -48,6 +48,15 @@ export const setAuthToken = (token: string | null) => {
   } else {
     delete api.defaults.headers.common['Authorization'];
   }
+  if (socketInstance) {
+    socketInstance.auth = token ? { token } : {};
+    if (socketInstance.connected) {
+      socketInstance.disconnect();
+    }
+    if (token) {
+      socketInstance.connect();
+    }
+  }
 };
 
 export const getAuthToken = () => storedToken;
@@ -68,7 +77,14 @@ export const getSyncSocket = (): Socket => {
     socketInstance = io(SOCKET_URL, {
       transports: ['websocket', 'polling'],
       autoConnect: true,
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 8000,
+      auth: storedToken ? { token: storedToken } : {},
     });
+  } else if (storedToken && (socketInstance.auth as any)?.token !== storedToken) {
+    socketInstance.auth = { token: storedToken };
   }
   return socketInstance;
 };

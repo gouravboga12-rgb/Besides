@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,25 +7,27 @@ import {
   Image,
   ScrollView,
   TextInput,
-  Dimensions,
   Modal,
   Switch,
+  ActivityIndicator,
 } from 'react-native';
 import {
   Search,
   Edit3,
-  MoreHorizontal,
-  ChevronDown,
-  Briefcase,
   Globe,
   ArrowLeft,
-  Camera,
+  Users,
+  UserPlus,
+  Check,
+  X,
+  BellOff,
+  MapPin,
 } from 'lucide-react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import { MOCK_INSTAGRAM_CHATS } from '../services/mockData';
-import api from '../services/api';
+import api, { getSyncSocket } from '../services/api';
+import { chatApi, ChatUserSummary } from '../services/chatApi';
+import { loadCachedConversations, saveCachedConversations } from '../services/chatStorage';
 
 interface ChatScreenProps {
   onBack?: () => void;
@@ -33,6 +35,18 @@ interface ChatScreenProps {
   onOpenMap?: () => void;
   lastMessageEvent?: { conversationId: string; text: string; timestamp: number } | null;
 }
+
+const formatRelativeTime = (iso?: string) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const diffMin = Math.floor((Date.now() - d.getTime()) / 60000);
+  if (diffMin < 1) return 'Now';
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+};
 
 export const ChatScreen: React.FC<ChatScreenProps> = ({
   onBack,
@@ -43,31 +57,121 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const { colors, isDark } = useTheme();
   const { user } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<'all' | 'primary' | 'general' | 'requests'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'direct' | 'groups' | 'requests'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [conversations, setConversations] = useState<any[]>(MOCK_INSTAGRAM_CHATS);
+  const [conversations, setConversations] = useState<any[]>(() => loadCachedConversations(user?.id));
+  const [loading, setLoading] = useState(false);
+  const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
 
-  // "Your Note" live composer state
-  const [myNote, setMyNote] = useState<string>('Obsessed with...');
-  const [locationLive, setLocationLive] = useState<boolean>(false);
+  // "Your Note" composer
+  const [myNote, setMyNote] = useState<string>('Share a note...');
+  const [locationLive, setLocationLive] = useState<boolean>(user?.profile?.locationVisibility ?? false);
   const [showNoteModal, setShowNoteModal] = useState<boolean>(false);
   const [noteInput, setNoteInput] = useState<string>('');
 
-  // Sync sent messages from ChatDetailScreen -> update preview & move thread to top
+  // Compose New Chat / New Group Modal
+  const [showComposeModal, setShowComposeModal] = useState(false);
+  const [composeMode, setComposeMode] = useState<'direct' | 'group'>('direct');
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<ChatUserSummary[]>([]);
+  const [nearbyPeople, setNearbyPeople] = useState<any[]>([]);
+  const [searchingUsers, setSearchingUsers] = useState(false);
+  const [groupName, setGroupName] = useState('');
+  const [selectedGroupMembers, setSelectedGroupMembers] = useState<ChatUserSummary[]>([]);
+  const [composeError, setComposeError] = useState('');
+  const [creatingConv, setCreatingConv] = useState(false);
+
+  const loadConversations = useCallback(async () => {
+    if (!user?.id) return;
+    setLoading((prev) => (conversations.length === 0 ? true : prev));
+    try {
+      const list = await chatApi.getConversations(activeTab, searchQuery);
+      setConversations(list);
+      if (activeTab === 'all' && !searchQuery.trim()) {
+        saveCachedConversations(user.id, list);
+      }
+    } catch {
+      // Keep cached conversations if offline
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.id, activeTab, searchQuery]);
+
   useEffect(() => {
-    if (!lastMessageEvent) return;
-    setConversations((prev) => {
-      const target = prev.find((c) => c.id === lastMessageEvent.conversationId);
-      if (!target) return prev;
-      const updatedTarget = {
-        ...target,
-        lastMessage: `You: ${lastMessageEvent.text}`,
-        timeLabel: 'Just now',
-        unread: false,
+    loadConversations();
+  }, [loadConversations, lastMessageEvent]);
+
+  // Real-time socket updates for conversation list & online presence
+  useEffect(() => {
+    if (!user?.id) return;
+    let socket: any;
+    try {
+      socket = getSyncSocket();
+      socket.emit('user_connected', user.id);
+
+      const onOnlineList = (ids: string[]) => {
+        if (Array.isArray(ids)) setOnlineIds(new Set(ids));
       };
-      return [updatedTarget, ...prev.filter((c) => c.id !== lastMessageEvent.conversationId)];
-    });
-  }, [lastMessageEvent]);
+      const onConvUpdated = () => {
+        void loadConversations();
+      };
+      const onPresence = ({ userId: uid, isOnline }: { userId: string; isOnline: boolean }) => {
+        setOnlineIds((prev) => {
+          const next = new Set(prev);
+          if (isOnline) next.add(uid);
+          else next.delete(uid);
+          return next;
+        });
+      };
+
+      socket.on('online_users_list', onOnlineList);
+      socket.on('conversation:updated', onConvUpdated);
+      socket.on('presence:update', onPresence);
+
+      return () => {
+        socket.off('online_users_list', onOnlineList);
+        socket.off('conversation:updated', onConvUpdated);
+        socket.off('presence:update', onPresence);
+      };
+    } catch {}
+  }, [user?.id, loadConversations]);
+
+  // Search users inside New Chat / Group Modal
+  useEffect(() => {
+    if (!showComposeModal) return;
+    setSearchingUsers(true);
+    const t = setTimeout(() => {
+      chatApi
+        .searchUsers(userSearchQuery)
+        .then(setSearchResults)
+        .catch(() => setSearchResults([]))
+        .finally(() => setSearchingUsers(false));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [showComposeModal, userSearchQuery]);
+
+  // Also fetch nearby people for quick chat shortcut in Compose modal
+  useEffect(() => {
+    if (!showComposeModal) return;
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          api
+            .post('/maps/nearby', {
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              radiusMeters: 2000,
+            })
+            .then((r) => {
+              if (r.data?.nearbyUsers) setNearbyPeople(r.data.nearbyUsers);
+            })
+            .catch(() => {});
+        },
+        () => {},
+        { timeout: 3000 }
+      );
+    }
+  }, [showComposeModal]);
 
   const handleSaveNote = async () => {
     const trimmed = noteInput.trim() || 'Share a note...';
@@ -78,42 +182,97 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     } catch {}
   };
 
-  const filtered = conversations.filter(
-    (c) =>
-      c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.username.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.lastMessage.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const handleStartDirectChat = async (targetId: string) => {
+    setComposeError('');
+    setCreatingConv(true);
+    try {
+      const conv = await chatApi.openDirect(targetId);
+      setShowComposeModal(false);
+      setUserSearchQuery('');
+      if (conv) onOpenConversation(conv);
+    } catch (err: any) {
+      setComposeError(err?.response?.data?.message || 'Unable to start conversation');
+    } finally {
+      setCreatingConv(false);
+    }
+  };
+
+  const handleCreateGroup = async () => {
+    setComposeError('');
+    if (!groupName.trim()) {
+      setComposeError('Please enter a group name');
+      return;
+    }
+    if (selectedGroupMembers.length === 0) {
+      setComposeError('Select at least 1 member');
+      return;
+    }
+    setCreatingConv(true);
+    try {
+      const conv = await chatApi.createGroup(
+        groupName.trim(),
+        selectedGroupMembers.map((m) => m.id)
+      );
+      setShowComposeModal(false);
+      setGroupName('');
+      setSelectedGroupMembers([]);
+      if (conv) onOpenConversation(conv);
+    } catch (err: any) {
+      setComposeError(err?.response?.data?.message || 'Failed to create group');
+    } finally {
+      setCreatingConv(false);
+    }
+  };
+
+  const handleRespondRequest = async (requestId: string, action: 'accept' | 'decline') => {
+    try {
+      await chatApi.respondRequest(requestId, action);
+      void loadConversations();
+    } catch {}
+  };
+
+  const requestCount = conversations.filter((c) => c.isRequest).length;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* 1. Header (Image 3 Match: Briefcase, username ⌵, ..., compose) */}
-      <View style={[styles.header, { borderBottomColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' }]}>
+      {/* 1. Header */}
+      <View
+        style={[
+          styles.header,
+          { borderBottomColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' },
+        ]}
+      >
         <View style={styles.headerLeft}>
           {onBack ? (
             <TouchableOpacity onPress={onBack} style={styles.headerBtn}>
               <ArrowLeft size={22} color={colors.text} />
             </TouchableOpacity>
-          ) : (
-            <TouchableOpacity style={styles.headerBtn}>
-              <Briefcase size={20} color={colors.text} />
-            </TouchableOpacity>
-          )}
-
-          <TouchableOpacity style={styles.usernameDropdown} activeOpacity={0.7}>
-            <Text style={[styles.headerUsername, { color: colors.text }]} numberOfLines={1}>
-              {user?.username || 'harshitha'}
-            </Text>
-            <ChevronDown size={16} color={colors.text} style={{ marginLeft: 4 }} />
-          </TouchableOpacity>
+          ) : null}
+          <Text style={[styles.headerUsername, { color: colors.text }]} numberOfLines={1}>
+            @{user?.username || 'chats'}
+          </Text>
         </View>
 
         <View style={styles.headerRight}>
-          <TouchableOpacity style={styles.headerBtn}>
-            <MoreHorizontal size={22} color={colors.text} />
+          <TouchableOpacity
+            style={styles.headerBtn}
+            onPress={() => {
+              setComposeMode('group');
+              setComposeError('');
+              setShowComposeModal(true);
+            }}
+          >
+            <Users size={20} color={colors.text} />
           </TouchableOpacity>
-          <TouchableOpacity style={styles.headerBtn}>
-            <Edit3 size={20} color={colors.text} />
+          <TouchableOpacity
+            style={styles.headerBtn}
+            onPress={() => {
+              setComposeMode('direct');
+              setComposeError('');
+              setShowComposeModal(true);
+            }}
+          >
+            <Edit3 size={20} color={colors.primary} />
           </TouchableOpacity>
         </View>
       </View>
@@ -123,7 +282,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* 2. Search Bar with "Filter" on the right */}
+        {/* 2. Search Bar */}
         <View style={styles.searchRow}>
           <View
             style={[
@@ -134,36 +293,32 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               },
             ]}
           >
-            <Search size={18} color={colors.textSecondary} style={{ marginRight: 8 }} />
+            <Search size={17} color={colors.textSecondary} style={{ marginRight: 8 }} />
             <TextInput
               style={[styles.searchInput, { color: colors.text }]}
-              placeholder="Search"
+              placeholder="Search chats or @username..."
               placeholderTextColor={colors.textMuted}
               value={searchQuery}
               onChangeText={setSearchQuery}
+              autoCapitalize="none"
             />
           </View>
-          <TouchableOpacity style={styles.filterBtn}>
-            <Text style={[styles.filterBtnText, { color: '#6366F1' }]}>Filter</Text>
-          </TouchableOpacity>
         </View>
 
-        {/* 3. Instagram Notes Tray (Image 3 Match: "Your note", "Map", friend notes) */}
+        {/* 3. Notes & Nearby Radar Shortcut */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.notesContainer}
         >
-          {/* Your Note (Clickable live composer) */}
           <TouchableOpacity
             style={styles.noteItem}
             onPress={() => {
-              setNoteInput(myNote === 'Obsessed with...' ? '' : myNote);
+              setNoteInput(myNote === 'Share a note...' ? '' : myNote);
               setShowNoteModal(true);
             }}
             activeOpacity={0.8}
           >
-            {/* Thought Bubble */}
             <View
               style={[
                 styles.thoughtBubble,
@@ -177,28 +332,21 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 {myNote}
               </Text>
             </View>
-            <View style={styles.noteAvatarWrapper}>
-              <Image
-                source={{
-                  uri:
-                    user?.profile?.avatarUrl ||
-                    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
-                }}
-                style={styles.noteAvatar}
-              />
-            </View>
+            <Image
+              source={{
+                uri:
+                  user?.profile?.avatarUrl ||
+                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+              }}
+              style={styles.noteAvatar}
+            />
             <Text style={[styles.noteName, { color: colors.text }]}>Your note</Text>
             <Text style={[styles.locationOffText, { color: locationLive ? '#10B981' : colors.textMuted }]}>
-              {locationLive ? '● Live 300m' : '📍 Location off'}
+              {locationLive ? '● Live' : 'Location off'}
             </Text>
           </TouchableOpacity>
 
-          {/* Map Shortcut Note (Opens 300m Nearby Discovery!) */}
-          <TouchableOpacity
-            style={styles.noteItem}
-            onPress={onOpenMap}
-            activeOpacity={0.8}
-          >
+          <TouchableOpacity style={styles.noteItem} onPress={onOpenMap} activeOpacity={0.8}>
             <View
               style={[
                 styles.thoughtBubble,
@@ -208,315 +356,401 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 },
               ]}
             >
-              <Text style={[styles.thoughtBubbleText, { color: colors.text }]}>
-                300m Radar
-              </Text>
+              <Text style={[styles.thoughtBubbleText, { color: colors.text }]}>Nearby Radar</Text>
             </View>
             <View style={[styles.mapGlobeWrapper, { backgroundColor: '#38BDF8' }]}>
-              <Globe size={32} color="#FFFFFF" strokeWidth={1.8} />
+              <Globe size={28} color="#FFFFFF" strokeWidth={1.8} />
             </View>
-            <Text style={[styles.noteName, { color: colors.text }]}>Map</Text>
-            <Text style={[styles.locationOffText, { color: '#10B981' }]}>● Live 300m</Text>
+            <Text style={[styles.noteName, { color: colors.text }]}>Nearby Map</Text>
+            <Text style={[styles.locationOffText, { color: '#38BDF8' }]}>Find close</Text>
           </TouchableOpacity>
-
-          {/* Friend Note 1 */}
-          <View style={styles.noteItem}>
-            <View
-              style={[
-                styles.thoughtBubble,
-                {
-                  backgroundColor: isDark ? '#2D2D3D' : '#F1F5F9',
-                  borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)',
-                },
-              ]}
-            >
-              <Text style={[styles.thoughtBubbleText, { color: colors.text }]}>
-                Coding all night 💻✨
-              </Text>
-            </View>
-            <LinearGradient
-              colors={['#F58529', '#DD2A7B', '#8134AF']}
-              style={styles.storyGradientRing}
-            >
-              <View style={[styles.storyAvatarInner, { backgroundColor: colors.background }]}>
-                <Image
-                  source={{ uri: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?w=200' }}
-                  style={styles.noteAvatar}
-                />
-              </View>
-            </LinearGradient>
-            <Text style={[styles.noteName, { color: colors.text }]}>dr.kadari.ak</Text>
-          </View>
-
-          {/* Friend Note 2 */}
-          <View style={styles.noteItem}>
-            <View
-              style={[
-                styles.thoughtBubble,
-                {
-                  backgroundColor: isDark ? '#2D2D3D' : '#F1F5F9',
-                  borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)',
-                },
-              ]}
-            >
-              <Text style={[styles.thoughtBubbleText, { color: colors.text }]}>
-                Weekend vibes 🌸
-              </Text>
-            </View>
-            <View style={styles.noteAvatarWrapper}>
-              <Image
-                source={{ uri: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200' }}
-                style={styles.noteAvatar}
-              />
-            </View>
-            <Text style={[styles.noteName, { color: colors.text }]}>Priya</Text>
-          </View>
         </ScrollView>
 
-        {/* 4. Filter Tabs (Image 3: All 2 | Primary 1 | General | Requests 1) */}
+        {/* 4. Filter Tabs */}
         <View style={styles.filterTabsRow}>
-          <TouchableOpacity
-            style={[
-              styles.tabPill,
-              activeTab === 'all' && [
-                styles.tabPillActive,
-                { backgroundColor: isDark ? '#282836' : '#E0E7FF' },
-              ],
-            ]}
-            onPress={() => setActiveTab('all')}
-          >
-            <Text
-              style={[
-                styles.tabPillText,
-                { color: activeTab === 'all' ? (isDark ? '#FFFFFF' : '#4F46E5') : colors.textSecondary },
-              ]}
-            >
-              ● All 2
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.tabPill,
-              activeTab === 'primary' && [
-                styles.tabPillActive,
-                { backgroundColor: isDark ? '#282836' : '#E0E7FF' },
-              ],
-            ]}
-            onPress={() => setActiveTab('primary')}
-          >
-            <Text
-              style={[
-                styles.tabPillText,
-                { color: activeTab === 'primary' ? (isDark ? '#FFFFFF' : '#4F46E5') : colors.textSecondary },
-              ]}
-            >
-              ● Primary 1
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.tabPill,
-              activeTab === 'general' && [
-                styles.tabPillActive,
-                { backgroundColor: isDark ? '#282836' : '#E0E7FF' },
-              ],
-            ]}
-            onPress={() => setActiveTab('general')}
-          >
-            <Text
-              style={[
-                styles.tabPillText,
-                { color: activeTab === 'general' ? (isDark ? '#FFFFFF' : '#4F46E5') : colors.textSecondary },
-              ]}
-            >
-              General
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.tabPill,
-              activeTab === 'requests' && [
-                styles.tabPillActive,
-                { backgroundColor: isDark ? '#282836' : '#E0E7FF' },
-              ],
-            ]}
-            onPress={() => setActiveTab('requests')}
-          >
-            <Text
-              style={[
-                styles.tabPillText,
-                { color: activeTab === 'requests' ? (isDark ? '#FFFFFF' : '#4F46E5') : colors.textSecondary },
-              ]}
-            >
-              ● Requests 1
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* 5. Chat List (Image 3: neelasathyam, mahadev, dr.kadari, Akhil, etc.) */}
-        <View style={styles.chatListContainer}>
-          {filtered.map((item) => (
-            <TouchableOpacity
-              key={item.id}
-              style={[
-                styles.chatRow,
-                { borderBottomColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)' },
-              ]}
-              onPress={() => onOpenConversation(item)}
-              activeOpacity={0.7}
-            >
-              {/* Avatar (with story ring if active) */}
-              {item.hasStoryRing ? (
-                <LinearGradient
-                  colors={['#F58529', '#DD2A7B', '#8134AF']}
-                  style={styles.chatStoryRing}
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'direct', label: 'Direct' },
+              { id: 'groups', label: 'Groups' },
+              { id: 'requests', label: requestCount > 0 ? `Requests (${requestCount})` : 'Requests' },
+            ] as const
+          ).map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <TouchableOpacity
+                key={tab.id}
+                style={[
+                  styles.tabPill,
+                  isActive && { backgroundColor: isDark ? '#282836' : '#E0E7FF' },
+                ]}
+                onPress={() => setActiveTab(tab.id)}
+              >
+                <Text
+                  style={[
+                    styles.tabPillText,
+                    { color: isActive ? (isDark ? '#FFFFFF' : '#4F46E5') : colors.textSecondary },
+                  ]}
                 >
-                  <View style={[styles.chatAvatarInner, { backgroundColor: colors.background }]}>
-                    <Image source={{ uri: item.avatarUrl }} style={styles.chatAvatar} />
-                  </View>
-                </LinearGradient>
-              ) : (
-                <View style={styles.chatAvatarWrapper}>
-                  <Image source={{ uri: item.avatarUrl }} style={styles.chatAvatar} />
-                </View>
-              )}
-
-              {/* Chat Info */}
-              <View style={styles.chatInfo}>
-                <Text style={[styles.chatName, { color: colors.text }]} numberOfLines={1}>
-                  {item.name}
+                  {tab.label}
                 </Text>
-
-                <View style={styles.chatLastMessageRow}>
-                  <Text
-                    style={[
-                      styles.chatLastMessage,
-                      {
-                        color: item.unread ? colors.text : colors.textSecondary,
-                        fontWeight: item.unread ? '700' : '400',
-                      },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {item.lastMessage}
-                  </Text>
-                  {item.time ? (
-                    <Text style={[styles.chatTime, { color: colors.textMuted }]}>
-                      {' '}• {item.time}
-                    </Text>
-                  ) : null}
-                </View>
-
-                {item.tag ? (
-                  <Text style={[styles.chatTag, { color: colors.textSecondary }]}>
-                    {item.tag}
-                  </Text>
-                ) : null}
-              </View>
-
-              {/* Right Indicator (Blue unread dot or camera icon) */}
-              <View style={styles.chatRight}>
-                {item.unread ? (
-                  <View style={styles.blueUnreadDot} />
-                ) : (
-                  <Camera size={20} color={colors.textMuted} />
-                )}
-              </View>
-            </TouchableOpacity>
-          ))}
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
-        {/* Space at bottom for floating nav bar */}
-        <View style={{ height: 90 }} />
+        {/* 5. Conversations List */}
+        {loading ? (
+          <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />
+        ) : conversations.length === 0 ? (
+          <View style={styles.emptyState}>
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>No conversations yet</Text>
+            <Text style={[styles.emptySub, { color: colors.textSecondary }]}>
+              Search any @username worldwide or tap Nearby Map to message people around you.
+            </Text>
+            <TouchableOpacity
+              onPress={() => {
+                setComposeMode('direct');
+                setShowComposeModal(true);
+              }}
+              style={[styles.emptyBtn, { backgroundColor: colors.primary }]}
+            >
+              <UserPlus size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
+              <Text style={styles.emptyBtnText}>Start a Chat</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.chatListContainer}>
+            {conversations.map((item) => {
+              const isOnline =
+                !item.isGroup &&
+                (item.isOnline || (item.otherUser?.id && onlineIds.has(item.otherUser.id)));
+              const lastMsgText = item.lastMessage
+                ? `${item.lastMessage.isSelf ? 'You: ' : ''}${item.lastMessage.text || ''}`
+                : item.isGroup
+                  ? `${item.members?.length || 0} members`
+                  : 'Tap to say hello';
+              const timeStr = formatRelativeTime(item.lastMessage?.createdAt || item.lastMessageAt);
+
+              return (
+                <TouchableOpacity
+                  key={item.id}
+                  style={[
+                    styles.chatRow,
+                    { borderBottomColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)' },
+                  ]}
+                  onPress={() => onOpenConversation(item)}
+                  activeOpacity={0.75}
+                >
+                  <View style={styles.avatarWrap}>
+                    <Image
+                      source={{
+                        uri:
+                          item.avatarUrl ||
+                          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+                      }}
+                      style={styles.chatAvatar}
+                    />
+                    {isOnline && <View style={styles.onlineDot} />}
+                  </View>
+
+                  <View style={styles.chatInfo}>
+                    <View style={styles.chatTopRow}>
+                      <Text style={[styles.chatName, { color: colors.text }]} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      {item.otherUser?.username ? (
+                        <Text style={[styles.handleInline, { color: colors.textMuted }]} numberOfLines={1}>
+                          @{item.otherUser.username}
+                        </Text>
+                      ) : null}
+                      {item.isMuted ? (
+                        <BellOff size={13} color={colors.textMuted} style={{ marginLeft: 5 }} />
+                      ) : null}
+                    </View>
+
+                    <Text
+                      style={[
+                        styles.chatLastMessage,
+                        {
+                          color: item.unreadCount > 0 ? colors.text : colors.textSecondary,
+                          fontWeight: item.unreadCount > 0 ? '700' : '400',
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {lastMsgText}
+                    </Text>
+
+                    {item.isRequest && item.requestId ? (
+                      <View style={styles.reqActionsRow}>
+                        <TouchableOpacity
+                          onPress={() => handleRespondRequest(item.requestId, 'accept')}
+                          style={[styles.reqBtn, { backgroundColor: '#10B981' }]}
+                        >
+                          <Check size={12} color="#FFF" />
+                          <Text style={styles.reqBtnText}>Accept</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => handleRespondRequest(item.requestId, 'decline')}
+                          style={[styles.reqBtn, { backgroundColor: '#EF4444' }]}
+                        >
+                          <X size={12} color="#FFF" />
+                          <Text style={styles.reqBtnText}>Decline</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.chatRight}>
+                    {timeStr ? (
+                      <Text style={[styles.timeText, { color: colors.textMuted }]}>{timeStr}</Text>
+                    ) : null}
+                    {item.unreadCount > 0 ? (
+                      <View style={[styles.unreadBadge, { backgroundColor: colors.primary }]}>
+                        <Text style={styles.unreadBadgeText}>
+                          {item.unreadCount > 99 ? '99+' : item.unreadCount}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
       </ScrollView>
 
-      {/* "Your Note" Live Composer Modal */}
-      <Modal
-        visible={showNoteModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowNoteModal(false)}
-      >
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: 'rgba(0,0,0,0.75)',
-            justifyContent: 'center',
-            alignItems: 'center',
-            padding: 20,
-          }}
-        >
-          <View
-            style={{
-              width: '100%',
-              maxWidth: 360,
-              borderRadius: 22,
-              backgroundColor: '#151029',
-              borderWidth: 1,
-              borderColor: 'rgba(224,40,125,0.4)',
-              padding: 20,
-            }}
-          >
-            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginBottom: 12 }}>
-              Share a Note
-            </Text>
+      {/* "Your Note" Composer Modal */}
+      <Modal visible={showNoteModal} transparent animationType="fade" onRequestClose={() => setShowNoteModal(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Share a Note</Text>
             <TextInput
-              style={{
-                backgroundColor: 'rgba(0,0,0,0.45)',
-                borderWidth: 1,
-                borderColor: 'rgba(255,255,255,0.15)',
-                borderRadius: 14,
-                paddingHorizontal: 14,
-                paddingVertical: 10,
-                color: '#FFFFFF',
-                fontSize: 14,
-              }}
+              style={[styles.modalInput, { backgroundColor: colors.inputBg, color: colors.text, borderColor: colors.inputBorder }]}
+              placeholder="What's on your mind? (max 60 chars)"
+              placeholderTextColor={colors.textMuted}
               maxLength={60}
-              placeholder="What's on your mind? (e.g., Building on AWS 🚀)"
-              placeholderTextColor="#64748B"
               value={noteInput}
               onChangeText={setNoteInput}
             />
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginTop: 14,
-              }}
-            >
-              <Text style={{ color: '#CBD5E1', fontSize: 13 }}>Share Live 300m Location</Text>
+            <View style={styles.switchRow}>
+              <Text style={[styles.switchLabel, { color: colors.textSecondary }]}>Share Live 300m Location</Text>
               <Switch value={locationLive} onValueChange={setLocationLive} />
             </View>
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
-              <TouchableOpacity
-                onPress={() => setShowNoteModal(false)}
-                style={{
-                  flex: 1,
-                  paddingVertical: 11,
-                  borderRadius: 14,
-                  backgroundColor: 'rgba(255,255,255,0.08)',
-                  alignItems: 'center',
-                }}
-              >
-                <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Cancel</Text>
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setShowNoteModal(false)}>
+                <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
+                style={[styles.primaryModalBtn, { backgroundColor: colors.primary }]}
                 onPress={handleSaveNote}
-                style={{
-                  flex: 1,
-                  paddingVertical: 11,
-                  borderRadius: 14,
-                  backgroundColor: '#E0287D',
-                  alignItems: 'center',
-                }}
               >
-                <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Update Note</Text>
+                <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Share</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* New Chat / Group Creator Modal */}
+      <Modal
+        visible={showComposeModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowComposeModal(false)}
+      >
+        <View style={styles.composeBackdrop}>
+          <View style={[styles.composeSheet, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+            <View style={styles.composeHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text, marginBottom: 0 }]}>
+                {composeMode === 'group' ? 'New Group Chat' : 'New Message'}
+              </Text>
+              <TouchableOpacity onPress={() => setShowComposeModal(false)}>
+                <X size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Switch Direct vs Group */}
+            <View style={styles.modeSwitchRow}>
+              <TouchableOpacity
+                onPress={() => setComposeMode('direct')}
+                style={[
+                  styles.modeBtn,
+                  composeMode === 'direct' && { backgroundColor: colors.primary },
+                ]}
+              >
+                <Text style={[styles.modeBtnText, { color: composeMode === 'direct' ? '#FFF' : colors.textSecondary }]}>
+                  Direct (@user)
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setComposeMode('group')}
+                style={[
+                  styles.modeBtn,
+                  composeMode === 'group' && { backgroundColor: colors.primary },
+                ]}
+              >
+                <Text style={[styles.modeBtnText, { color: composeMode === 'group' ? '#FFF' : colors.textSecondary }]}>
+                  Group Chat
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {composeError ? <Text style={styles.errorText}>{composeError}</Text> : null}
+
+            {composeMode === 'group' && (
+              <TextInput
+                style={[styles.modalInput, { backgroundColor: colors.inputBg, color: colors.text, borderColor: colors.inputBorder }]}
+                placeholder="Group Name (e.g. Weekend Trip)"
+                placeholderTextColor={colors.textMuted}
+                value={groupName}
+                onChangeText={setGroupName}
+              />
+            )}
+
+            <View style={[styles.searchBar, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, marginBottom: 10 }]}>
+              <Search size={16} color={colors.textSecondary} style={{ marginRight: 8 }} />
+              <TextInput
+                style={[styles.searchInput, { color: colors.text }]}
+                placeholder="Search any @username or name worldwide..."
+                placeholderTextColor={colors.textMuted}
+                value={userSearchQuery}
+                onChangeText={setUserSearchQuery}
+                autoCapitalize="none"
+              />
+            </View>
+
+            {composeMode === 'group' && selectedGroupMembers.length > 0 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ maxHeight: 38, marginBottom: 8 }}>
+                {selectedGroupMembers.map((m) => (
+                  <TouchableOpacity
+                    key={m.id}
+                    onPress={() =>
+                      setSelectedGroupMembers((prev) => prev.filter((x) => x.id !== m.id))
+                    }
+                    style={[styles.memberChip, { backgroundColor: 'rgba(224,40,125,0.2)', borderColor: colors.primary }]}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                      @{m.username} ✕
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+
+            <ScrollView style={{ maxHeight: 280 }} showsVerticalScrollIndicator={false}>
+              {composeMode === 'direct' && nearbyPeople.length > 0 && !userSearchQuery.trim() && (
+                <>
+                  <View style={styles.sectionHeaderRow}>
+                    <MapPin size={13} color="#38BDF8" style={{ marginRight: 4 }} />
+                    <Text style={[styles.sectionSubLabel, { color: '#38BDF8' }]}>Nearby Location Users</Text>
+                  </View>
+                  {nearbyPeople.map((p) => (
+                    <TouchableOpacity
+                      key={`near_${p.id}`}
+                      style={styles.userResultRow}
+                      onPress={() => handleStartDirectChat(p.id)}
+                      disabled={creatingConv}
+                    >
+                      <Image
+                        source={{
+                          uri:
+                            p.avatarUrl ||
+                            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+                        }}
+                        style={styles.userResultAvatar}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.userResultName, { color: colors.text }]}>{p.fullName}</Text>
+                        <Text style={[styles.userResultHandle, { color: colors.textSecondary }]}>
+                          @{p.username} • {p.distanceMeters}m away
+                        </Text>
+                      </View>
+                      <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Chat</Text>
+                    </TouchableOpacity>
+                  ))}
+                </>
+              )}
+
+              <Text style={[styles.sectionSubLabel, { color: colors.textMuted, marginTop: 6 }]}>
+                {userSearchQuery.trim() ? 'Search Results' : 'All Users'}
+              </Text>
+
+              {searchingUsers ? (
+                <ActivityIndicator color={colors.primary} style={{ marginVertical: 16 }} />
+              ) : searchResults.length === 0 ? (
+                <Text style={{ color: colors.textMuted, fontSize: 12.5, paddingVertical: 12 }}>
+                  No users found matching "{userSearchQuery}".
+                </Text>
+              ) : (
+                searchResults.map((u) => {
+                  const isSelected = selectedGroupMembers.some((m) => m.id === u.id);
+                  return (
+                    <TouchableOpacity
+                      key={u.id}
+                      style={styles.userResultRow}
+                      onPress={() => {
+                        if (composeMode === 'direct') {
+                          void handleStartDirectChat(u.id);
+                        } else {
+                          setSelectedGroupMembers((prev) =>
+                            isSelected ? prev.filter((x) => x.id !== u.id) : [...prev, u]
+                          );
+                        }
+                      }}
+                      disabled={creatingConv}
+                    >
+                      <Image
+                        source={{
+                          uri:
+                            u.avatarUrl ||
+                            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+                        }}
+                        style={styles.userResultAvatar}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.userResultName, { color: colors.text }]}>{u.fullName}</Text>
+                        <Text style={[styles.userResultHandle, { color: colors.textSecondary }]}>
+                          @{u.username}
+                        </Text>
+                      </View>
+                      {composeMode === 'group' ? (
+                        <View
+                          style={[
+                            styles.checkCircle,
+                            {
+                              borderColor: isSelected ? colors.primary : colors.textMuted,
+                              backgroundColor: isSelected ? colors.primary : 'transparent',
+                            },
+                          ]}
+                        >
+                          {isSelected && <Check size={12} color="#FFF" />}
+                        </View>
+                      ) : (
+                        <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Chat</Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </ScrollView>
+
+            {composeMode === 'group' && (
+              <TouchableOpacity
+                style={[styles.createGroupBtn, { backgroundColor: colors.primary }]}
+                onPress={handleCreateGroup}
+                disabled={creatingConv}
+              >
+                {creatingConv ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.createGroupBtnText}>
+                    Create Group ({selectedGroupMembers.length} selected)
+                  </Text>
+                )}
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </Modal>
@@ -525,231 +759,218 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  container: { flex: 1 },
   header: {
+    height: 54,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
     borderBottomWidth: 1,
   },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  headerBtn: {
-    padding: 6,
-  },
-  usernameDropdown: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginLeft: 6,
-    maxWidth: 180,
-  },
-  headerUsername: {
-    fontSize: 18,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  scrollArea: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 20,
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  headerBtn: { padding: 6 },
+  headerUsername: { fontSize: 18, fontWeight: '800' },
+  scrollArea: { flex: 1 },
+  scrollContent: { paddingBottom: 100 },
+  searchRow: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8 },
   searchBar: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 38,
+    height: 40,
     borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 12,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    height: '100%',
-  },
-  filterBtn: {
-    paddingLeft: 12,
-    paddingVertical: 6,
-  },
-  filterBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  notesContainer: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  noteItem: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginHorizontal: 8,
-    width: 78,
   },
+  searchInput: { flex: 1, fontSize: 13.5 },
+  notesContainer: { paddingHorizontal: 14, paddingVertical: 10, gap: 14 },
+  noteItem: { alignItems: 'center', width: 78 },
   thoughtBubble: {
     paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 12,
     borderWidth: 1,
-    marginBottom: 6,
-    minHeight: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    maxWidth: 82,
+    marginBottom: 4,
+    maxWidth: 78,
   },
-  thoughtBubbleText: {
-    fontSize: 9.5,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  noteAvatarWrapper: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    overflow: 'hidden',
-  },
-  noteAvatar: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 30,
-  },
+  thoughtBubbleText: { fontSize: 10.5, fontWeight: '600', textAlign: 'center' },
+  noteAvatar: { width: 52, height: 52, borderRadius: 26 },
   mapGlobeWrapper: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  storyGradientRing: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    padding: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  storyAvatarInner: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    padding: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  noteName: {
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 4,
-    textAlign: 'center',
-  },
-  locationOffText: {
-    fontSize: 9,
-    marginTop: 1,
-    textAlign: 'center',
-  },
+  noteName: { fontSize: 11.5, fontWeight: '600', marginTop: 4 },
+  locationOffText: { fontSize: 10 },
   filterTabsRow: {
     flexDirection: 'row',
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    gap: 8,
+    marginVertical: 6,
   },
   tabPill: {
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
-    marginRight: 6,
   },
-  tabPillActive: {},
-  tabPillText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  chatListContainer: {
-    paddingHorizontal: 14,
-    marginTop: 6,
-  },
+  tabPillText: { fontSize: 12.5, fontWeight: '700' },
+  chatListContainer: { paddingTop: 4 },
   chatRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     borderBottomWidth: 1,
   },
-  chatAvatarWrapper: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    overflow: 'hidden',
-    marginRight: 12,
+  avatarWrap: { position: 'relative', marginRight: 12 },
+  chatAvatar: { width: 50, height: 50, borderRadius: 25 },
+  onlineDot: {
+    position: 'absolute',
+    bottom: 1,
+    right: 1,
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+    backgroundColor: '#10B981',
+    borderWidth: 2,
+    borderColor: '#0B0814',
   },
-  chatStoryRing: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    padding: 2,
+  chatInfo: { flex: 1 },
+  chatTopRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 2 },
+  chatName: { fontSize: 14.5, fontWeight: '700', marginRight: 6 },
+  handleInline: { fontSize: 12 },
+  chatLastMessage: { fontSize: 13 },
+  chatRight: { alignItems: 'flex-end', justifyContent: 'center', marginLeft: 8 },
+  timeText: { fontSize: 11, marginBottom: 4 },
+  unreadBadge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 10,
   },
-  chatAvatarInner: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    padding: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chatAvatar: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 26,
-  },
-  chatInfo: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  chatName: {
-    fontSize: 14,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  chatLastMessageRow: {
+  unreadBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  reqActionsRow: { flexDirection: 'row', gap: 8, marginTop: 6 },
+  reqBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
   },
-  chatLastMessage: {
-    fontSize: 12,
-    flexShrink: 1,
+  reqBtnText: { color: '#FFF', fontSize: 11, fontWeight: '700' },
+  emptyState: { alignItems: 'center', paddingHorizontal: 28, paddingTop: 44 },
+  emptyTitle: { fontSize: 17, fontWeight: '800', marginBottom: 6 },
+  emptySub: { fontSize: 13, textAlign: 'center', lineHeight: 19, marginBottom: 16 },
+  emptyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 20,
   },
-  chatTime: {
-    fontSize: 11,
+  emptyBtnText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(6, 4, 11, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
   },
-  chatTag: {
-    fontSize: 10,
-    marginTop: 2,
+  modalCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 18,
   },
-  chatRight: {
-    paddingLeft: 8,
+  modalTitle: { fontSize: 17, fontWeight: '800', marginBottom: 12 },
+  modalInput: {
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 13.5,
+    marginBottom: 12,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  switchLabel: { fontSize: 13 },
+  modalBtnRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12 },
+  cancelBtn: { paddingVertical: 8, paddingHorizontal: 14 },
+  primaryModalBtn: { paddingVertical: 8, paddingHorizontal: 18, borderRadius: 10 },
+  composeBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(6, 4, 11, 0.8)',
+    justifyContent: 'flex-end',
+  },
+  composeSheet: {
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderWidth: 1,
+    padding: 18,
+    maxHeight: '86%',
+  },
+  composeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  modeSwitchRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  modeBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  modeBtnText: { fontSize: 13, fontWeight: '700' },
+  errorText: { color: '#EF4444', fontSize: 12, marginBottom: 8 },
+  memberChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginRight: 6,
+  },
+  sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4, marginBottom: 4 },
+  sectionSubLabel: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', marginBottom: 4 },
+  userResultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+  userResultAvatar: { width: 40, height: 40, borderRadius: 20, marginRight: 10 },
+  userResultName: { fontSize: 14, fontWeight: '700' },
+  userResultHandle: { fontSize: 12 },
+  checkCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  blueUnreadDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
-    backgroundColor: '#3B82F6',
+  createGroupBtn: {
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 12,
   },
+  createGroupBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
 });

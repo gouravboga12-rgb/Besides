@@ -8,6 +8,59 @@ import { generateTokens } from './auth.routes';
 
 const router = Router();
 
+// Search users globally by @username or fullName (for Chat Compose, Group add, Explore)
+router.get('/search', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const currentUserId = req.userId!;
+    const rawQ = String(req.query.q || '').trim();
+    const cleanHandle = normalizeUsername(rawQ);
+
+    const blockedRows = await prisma.blockedUser.findMany({
+      where: { OR: [{ blockerId: currentUserId }, { blockedId: currentUserId }] },
+      select: { blockerId: true, blockedId: true },
+    });
+    const blockedIds = blockedRows.map((r) => (r.blockerId === currentUserId ? r.blockedId : r.blockerId));
+
+    const users = await prisma.user.findMany({
+      where: {
+        id: { notIn: [currentUserId, ...blockedIds] },
+        status: 'active',
+        ...(rawQ
+          ? {
+              OR: [
+                ...(cleanHandle ? [{ username: { contains: cleanHandle } }] : []),
+                { fullName: { contains: rawQ } },
+              ],
+            }
+          : {}),
+      },
+      take: 25,
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        username: true,
+        fullName: true,
+        isVerified: true,
+        profile: { select: { avatarUrl: true, bio: true } },
+      },
+    });
+
+    return res.json({
+      success: true,
+      users: users.map((u) => ({
+        id: u.id,
+        username: u.username,
+        fullName: u.fullName,
+        isVerified: u.isVerified,
+        avatarUrl: u.profile?.avatarUrl || null,
+        bio: u.profile?.bio || '',
+      })),
+    });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to search users' });
+  }
+});
+
 // Get user profile by username or id
 router.get('/:identifier', async (req: AuthenticatedRequest, res: Response) => {
   try {

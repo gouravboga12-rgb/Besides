@@ -75,8 +75,9 @@ app.use('/api/stories', storiesRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/notifications', notificationsRoutes);
 
-// Setup WebSockets
-setupSocketHandlers(io);
+// Setup WebSockets & expose online user set to REST routes
+const { onlineUserIds } = setupSocketHandlers(io);
+app.locals.onlineUserIds = onlineUserIds;
 
 // Global Error Handler
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {

@@ -55,6 +55,11 @@ router.post('/nearby', authenticateToken, async (req: AuthenticatedRequest, res:
 
     const currentLat = parseFloat(latitude);
     const currentLon = parseFloat(longitude);
+    const requestedRadius = Number(req.body?.radiusMeters);
+    const MAX_RADIUS_METERS =
+      Number.isFinite(requestedRadius) && requestedRadius >= 50
+        ? Math.min(5000, requestedRadius)
+        : 300;
 
     // Update current user's location
     await prisma.userLocation.upsert({
@@ -70,10 +75,16 @@ router.post('/nearby', authenticateToken, async (req: AuthenticatedRequest, res:
 
     const isVisible = currentUserProfile?.locationVisibility ?? false;
 
-    // Fetch all other users whose locationVisibility is strictly true
+    const blockedRows = await prisma.blockedUser.findMany({
+      where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+      select: { blockerId: true, blockedId: true },
+    });
+    const blockedIds = blockedRows.map((r) => (r.blockerId === userId ? r.blockedId : r.blockerId));
+
+    // Fetch all other users whose locationVisibility is strictly true (excluding blocked users)
     const otherUsers = await prisma.userLocation.findMany({
       where: {
-        userId: { not: userId },
+        userId: { notIn: [userId, ...blockedIds] },
         user: {
           profile: {
             locationVisibility: true,
@@ -103,8 +114,7 @@ router.post('/nearby', authenticateToken, async (req: AuthenticatedRequest, res:
       },
     });
 
-    // Filter strictly within 300 meters
-    const MAX_RADIUS_METERS = 300;
+    // Filter strictly within requested radius
     const nearbyUsers: any[] = [];
 
     for (const record of otherUsers) {

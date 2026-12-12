@@ -32,6 +32,7 @@ import { useAuth } from '../context/AuthContext';
 import { MOCK_STORIES, MOCK_SUGGESTED_USERS, MOCK_POSTS } from '../services/mockData';
 import { fetchLiveFeed, fetchLiveStories, getSyncSocket, toggleLikeVideo, toggleSaveVideo } from '../services/api';
 import { CommentsModal } from './CommentsModal';
+import { ShareReelModal } from '../components/ShareReelModal';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -60,6 +61,7 @@ export const FeedHomeScreen: React.FC<FeedHomeScreenProps> = ({
   const [stories, setStories] = useState<any[]>(MOCK_STORIES);
   const [posts, setPosts] = useState<any[]>(MOCK_POSTS);
   const [selectedPostForComments, setSelectedPostForComments] = useState<any | null>(null);
+  const [selectedPostForShare, setSelectedPostForShare] = useState<any | null>(null);
   const [activeStory, setActiveStory] = useState<any | null>(null);
 
   const syncLiveContent = useCallback(async () => {
@@ -586,7 +588,7 @@ export const FeedHomeScreen: React.FC<FeedHomeScreenProps> = ({
                   <Text style={styles.mediaActionText}>{post.commentCount}</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity style={styles.mediaActionBtn} onPress={onOpenChat}>
+                <TouchableOpacity style={styles.mediaActionBtn} onPress={() => setSelectedPostForShare(post)}>
                   <Send size={22} color="#FFFFFF" />
                   <Text style={styles.mediaActionText}>1.1K</Text>
                 </TouchableOpacity>
@@ -669,6 +671,12 @@ export const FeedHomeScreen: React.FC<FeedHomeScreenProps> = ({
           </View>
         </Modal>
       )}
+
+      <ShareReelModal
+        visible={Boolean(selectedPostForShare)}
+        video={selectedPostForShare}
+        onClose={() => setSelectedPostForShare(null)}
+      />
     </View>
   );
 };

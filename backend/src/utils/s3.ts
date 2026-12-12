@@ -1,11 +1,11 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import fs from 'fs';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 
 const getBucketName = () => process.env.AWS_S3_BUCKET || process.env.S3_BUCKET_NAME || '';
-const getRegion = () => process.env.AWS_REGION || 'us-east-1';
+const getRegion = () => process.env.AWS_REGION || 'eu-north-1';
 
 export const isS3Configured = (): boolean => {
   return Boolean(getBucketName() && process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY);
@@ -39,6 +39,72 @@ export const buildS3PublicUrl = (key: string): string => {
   return `https://${bucket}.s3.${region}.amazonaws.com/${key}`;
 };
 
+export type ChatMediaKind = 'image' | 'video' | 'voice' | 'audio' | 'document';
+
+const ALLOWED_CHAT_MIME_PREFIXES: Record<ChatMediaKind, string[]> = {
+  image: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic'],
+  video: ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v'],
+  voice: ['audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/ogg', 'audio/aac', 'audio/wav', 'audio/m4a', 'audio/x-m4a'],
+  audio: ['audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/ogg', 'audio/aac', 'audio/wav', 'audio/m4a', 'audio/x-m4a'],
+  document: [
+    'application/pdf',
+    'text/plain',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/zip',
+  ],
+};
+
+const MAX_CHAT_MEDIA_BYTES: Record<ChatMediaKind, number> = {
+  image: 15 * 1024 * 1024, // 15 MB
+  video: 100 * 1024 * 1024, // 100 MB
+  voice: 15 * 1024 * 1024, // 15 MB
+  audio: 25 * 1024 * 1024, // 25 MB
+  document: 25 * 1024 * 1024, // 25 MB
+};
+
+export const inferChatMediaKind = (mimeType: string, requestedKind?: string): ChatMediaKind => {
+  if (requestedKind && ['image', 'video', 'voice', 'audio', 'document'].includes(requestedKind)) {
+    return requestedKind as ChatMediaKind;
+  }
+  const lower = (mimeType || '').toLowerCase();
+  if (lower.startsWith('image/')) return 'image';
+  if (lower.startsWith('video/')) return 'video';
+  if (lower.startsWith('audio/')) return 'audio';
+  return 'document';
+};
+
+export const validateChatMedia = (
+  mimeType: string,
+  sizeBytes: number,
+  requestedKind?: string
+): { valid: boolean; mediaType: ChatMediaKind; reason?: string } => {
+  const cleanMime = (mimeType || '').split(';')[0].trim().toLowerCase();
+  const mediaType = inferChatMediaKind(cleanMime, requestedKind);
+  const allowed = ALLOWED_CHAT_MIME_PREFIXES[mediaType];
+
+  if (!cleanMime || !allowed.includes(cleanMime)) {
+    return {
+      valid: false,
+      mediaType,
+      reason: `Unsupported ${mediaType} file type (${cleanMime || 'unknown'})`,
+    };
+  }
+
+  const maxBytes = MAX_CHAT_MEDIA_BYTES[mediaType];
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > maxBytes) {
+    return {
+      valid: false,
+      mediaType,
+      reason: `File size exceeds limit (${Math.round(maxBytes / (1024 * 1024))} MB max for ${mediaType})`,
+    };
+  }
+
+  return { valid: true, mediaType };
+};
+
 /**
  * Uploads a Multer file to AWS S3 when configured, or falls back to local /uploads.
  */
@@ -66,7 +132,6 @@ export const uploadFileToStorage = async (
     return buildS3PublicUrl(key);
   }
 
-  // Local disk fallback
   const baseUrl = (process.env.BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
   if (file.filename) {
     return `${baseUrl}/uploads/${file.filename}`;
@@ -78,6 +143,48 @@ export const uploadFileToStorage = async (
   const localName = `${uuidv4()}${ext}`;
   fs.writeFileSync(path.join(uploadDir, localName), file.buffer);
   return `${baseUrl}/uploads/${localName}`;
+};
+
+/**
+ * Uploads private chat media directly to S3 and returns the object key (without exposing a permanent public URL).
+ */
+export const uploadPrivateChatFileToS3 = async (
+  file: Express.Multer.File,
+  conversationId: string
+): Promise<{ s3Key: string; fallbackUrl?: string }> => {
+  const ext = path.extname(file.originalname) || '.bin';
+  const s3Key = `chat/${conversationId}/${uuidv4()}${ext}`;
+
+  if (isS3Configured()) {
+    const client = getS3Client();
+    const body = file.buffer ?? fs.readFileSync(file.path);
+    await client.send(
+      new PutObjectCommand({
+        Bucket: getBucketName(),
+        Key: s3Key,
+        Body: body,
+        ContentType: (file.mimetype || 'application/octet-stream').split(';')[0],
+      })
+    );
+    if (file.path && fs.existsSync(file.path)) {
+      fs.unlink(file.path, () => {});
+    }
+    return { s3Key };
+  }
+
+  const baseUrl = (process.env.BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
+  const uploadDir = path.resolve(process.env.UPLOAD_DIR || './uploads');
+  if (!fs.existsSync(uploadDir)) {
+    fs.mkdirSync(uploadDir, { recursive: true });
+  }
+  const localName = file.filename || `${uuidv4()}${ext}`;
+  if (!file.filename && file.buffer) {
+    fs.writeFileSync(path.join(uploadDir, localName), file.buffer);
+  }
+  return {
+    s3Key: `local/${localName}`,
+    fallbackUrl: `${baseUrl}/uploads/${localName}`,
+  };
 };
 
 /**
@@ -93,10 +200,11 @@ export const createPresignedUploadUrl = async (
   }
   const ext = path.extname(filename) || '.bin';
   const key = `${folder}/${uuidv4()}${ext}`;
+  const cleanContentType = (contentType || 'application/octet-stream').split(';')[0].trim();
   const command = new PutObjectCommand({
     Bucket: getBucketName(),
     Key: key,
-    ContentType: contentType,
+    ContentType: cleanContentType,
   });
   const uploadUrl = await getSignedUrl(getS3Client(), command, { expiresIn: 300 });
   return {
@@ -104,6 +212,28 @@ export const createPresignedUploadUrl = async (
     publicUrl: buildS3PublicUrl(key),
     key,
   };
+};
+
+/**
+ * Generates a short-lived pre-signed GET URL for private chat media objects.
+ */
+export const createPresignedDownloadUrl = async (
+  s3Key: string,
+  expiresInSeconds = 900
+): Promise<string> => {
+  if (!s3Key) throw new Error('S3 key is required');
+  if (s3Key.startsWith('local/')) {
+    const baseUrl = (process.env.BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
+    return `${baseUrl}/uploads/${s3Key.replace(/^local\//, '')}`;
+  }
+  if (!isS3Configured()) {
+    throw new Error('AWS S3 is not configured on the server');
+  }
+  const command = new GetObjectCommand({
+    Bucket: getBucketName(),
+    Key: s3Key,
+  });
+  return getSignedUrl(getS3Client(), command, { expiresIn: expiresInSeconds });
 };
 
 export const deleteFromS3ByUrl = async (url: string): Promise<void> => {
