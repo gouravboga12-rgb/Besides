@@ -240,7 +240,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   // New Reply Modal (15s video recorder/uploader)
   const [selectedVideoForReply, setSelectedVideoForReply] = useState<any | null>(null);
-  const [currentVideoReplies, setCurrentVideoReplies] = useState<any[]>([]);
+  const [repliesByVideoId, setRepliesByVideoId] = useState<Record<string, any[]>>({});
+  const currentVideoReplies = repliesByVideoId[videos[currentIndex]?.id] || [];
 
   // Active index when browsing in 3D Card Deck mode
   const [deckActiveIndex, setDeckActiveIndex] = useState(0);
@@ -632,7 +633,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <Video
           source={{ uri: item.videoUrl }}
           style={StyleSheet.absoluteFillObject}
-          resizeMode={ResizeMode.COVER}
+          resizeMode={ResizeMode.CONTAIN}
           shouldPlay={isFocused && !isPaused}
           isLooping
           isMuted={isMuted}
@@ -826,12 +827,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </View>
           </View>
 
-        {/* Floating Mini Preview Deck (Only shown when this reel has real video replies) */}
+        {/* Floating Mini Preview Deck (Only shown on the active reel when it has its own video replies) */}
         {!isDeckMode &&
           !selectedVideoForReply &&
           !isVideoCommentsOpen &&
           !selectedVideoForComments &&
-          currentVideoReplies.length > 0 &&
+          index === currentIndex &&
+          (repliesByVideoId[item.id]?.length ?? 0) > 0 &&
           renderMiniPreviewDeck(index)}
       </View>
     );
@@ -1118,7 +1120,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <Video
               source={{ uri: item.videoUrl }}
               style={StyleSheet.absoluteFillObject}
-              resizeMode={ResizeMode.COVER}
+              resizeMode={ResizeMode.CONTAIN}
               shouldPlay={isDeckMode && !isDeckPaused}
               isLooping
               isMuted={isMuted}
@@ -1247,17 +1249,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   useEffect(() => {
     const activeVid = videos[currentIndex];
     if (!activeVid?.id || String(activeVid.id).startsWith('deck-')) {
-      setCurrentVideoReplies([]);
       return;
     }
     let cancelled = false;
     fetchVideoReplies(activeVid.id)
       .then((list) => {
-        if (!cancelled) setCurrentVideoReplies(Array.isArray(list) ? list : []);
+        if (!cancelled) {
+          setRepliesByVideoId((prev) => ({
+            ...prev,
+            [activeVid.id]: Array.isArray(list) ? list : [],
+          }));
+        }
       })
-      .catch(() => {
-        if (!cancelled) setCurrentVideoReplies([]);
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -1583,9 +1587,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           if (!vidId) return;
           const res = await updateVideoReply(vidId, replyId, nextCaption);
           if (res?.success) {
-            setCurrentVideoReplies((prev) =>
-              prev.map((r) => (r.id === replyId ? { ...r, caption: res.reply?.caption ?? nextCaption } : r))
-            );
+            setRepliesByVideoId((prev) => ({
+              ...prev,
+              [vidId]: (prev[vidId] || []).map((r) =>
+                r.id === replyId ? { ...r, caption: res.reply?.caption ?? nextCaption } : r
+              ),
+            }));
             showToastNotice('Updated video reply');
           }
         }}
@@ -1594,7 +1601,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           if (!vidId) return;
           const res = await deleteVideoReply(vidId, replyId);
           if (res?.success) {
-            setCurrentVideoReplies((prev) => prev.filter((r) => r.id !== replyId));
+            setRepliesByVideoId((prev) => ({
+              ...prev,
+              [vidId]: (prev[vidId] || []).filter((r) => r.id !== replyId),
+            }));
             setVideos((prev) =>
               prev.map((v) =>
                 v.id === vidId
@@ -1615,7 +1625,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onClose={() => setSelectedVideoForReply(null)}
           onReplyPosted={(reply, nextCommentCount) => {
             if (!reply) return;
-            setCurrentVideoReplies((prev) => [reply, ...prev]);
+            setRepliesByVideoId((prev) => ({
+              ...prev,
+              [reply.videoId]: [reply, ...(prev[reply.videoId] || [])],
+            }));
             setVideos((prev) =>
               prev.map((v) =>
                 v.id === reply.videoId

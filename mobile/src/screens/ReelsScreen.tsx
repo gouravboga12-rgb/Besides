@@ -181,7 +181,7 @@ export const ReelsScreen: React.FC<ReelsScreenProps> = ({ onOpenChat, onOpenProf
         <Video
           source={{ uri: item.videoUrl }}
           style={StyleSheet.absoluteFillObject}
-          resizeMode={ResizeMode.COVER}
+          resizeMode={ResizeMode.CONTAIN}
           shouldPlay={isFocused}
           isLooping
           isMuted={isMuted}

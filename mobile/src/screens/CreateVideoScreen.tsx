@@ -526,7 +526,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           <VideoPlayer
             source={{ uri: capturedMedia.uri }}
             style={StyleSheet.absoluteFillObject}
-            resizeMode={ResizeMode.COVER}
+            resizeMode={ResizeMode.CONTAIN}
             shouldPlay
             isLooping
             isMuted={false}
@@ -536,7 +536,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           <Image
             source={{ uri: capturedMedia.uri }}
             style={StyleSheet.absoluteFillObject}
-            resizeMode="cover"
+            resizeMode="contain"
           />
         )}
 
@@ -680,7 +680,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               left: 0,
               width: '100%',
               height: '100%',
-              objectFit: 'cover',
+              objectFit: 'contain',
               transform: isFrontCamera ? 'scaleX(-1)' : 'none',
             }}
             autoPlay
