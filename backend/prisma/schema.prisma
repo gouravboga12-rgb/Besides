@@ -11,8 +11,8 @@ model User {
   id              String           @id @default(uuid())
   fullName        String
   username        String           @unique
-  email           String           @unique
-  phone           String?          @unique
+  email           String
+  phone           String?
   passwordHash    String
   role            String           @default("user") // "user" | "admin"
   status          String           @default("active") // "active" | "suspended" | "blocked"
@@ -40,6 +40,22 @@ model User {
   messages        Message[]
   searchHistories SearchHistory[]
   userLocation    UserLocation?
+
+  @@index([email])
+  @@index([phone])
+}
+
+model OtpVerification {
+  id          String    @id @default(uuid())
+  identifier  String
+  purpose     String    // "signup" | "reset_password"
+  codeHash    String
+  userId      String?
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([identifier, purpose])
 }
 
 model UserProfile {

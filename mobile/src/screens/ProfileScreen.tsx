@@ -33,6 +33,8 @@ import { Audio } from 'expo-av';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import api, { fetchLiveFeed, getSyncSocket } from '../services/api';
+import { UsernameField, UsernameAvailabilityStatus } from '../components/UsernameField';
+import { validateUsername } from '../utils/username';
 import * as ImagePicker from 'expo-image-picker';
 import { MOCK_USERS, MOCK_VIDEOS, MOCK_DECK_REELS } from '../services/mockData';
 
@@ -116,7 +118,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onNavigateCreate,
 }) => {
   const { colors } = useTheme();
-  const { user: authUser, updateUser } = useAuth();
+  const { user: authUser, updateUser, setSessionToken } = useAuth();
 
   const isOtherUser = !!userId && userId !== authUser?.id && userId !== authUser?.username;
   const [isFollowing, setIsFollowing] = useState(false);
@@ -344,6 +346,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [showEditModal, setShowEditModal] = useState(false);
   const [editFullName, setEditFullName] = useState(profileData.fullName);
   const [editUsername, setEditUsername] = useState(profileData.username);
+  const [editUsernameStatus, setEditUsernameStatus] = useState<UsernameAvailabilityStatus>('unchanged');
+  const [editError, setEditError] = useState('');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  const openEditProfileModal = () => {
+    setEditFullName(profileData.fullName);
+    setEditUsername(profileData.username);
+    setEditUsernameStatus('unchanged');
+    setEditError('');
+    setShowEditModal(true);
+  };
 
   // Share profile
   const handleShareProfile = async () => {
@@ -357,18 +370,60 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const handleSaveProfile = async () => {
-    setProfileData((prev: any) => ({
-      ...prev,
-      fullName: editFullName,
-      username: editUsername,
-    }));
-    if (updateUser) {
-      updateUser({ fullName: editFullName, username: editUsername });
+    setEditError('');
+    if (!editFullName.trim() || editFullName.trim().length < 2) {
+      setEditError('Full name must be at least 2 characters');
+      return;
     }
-    setShowEditModal(false);
+
+    const handleCheck = validateUsername(editUsername);
+    if (!handleCheck.valid) {
+      setEditError(handleCheck.reason || 'Invalid User ID');
+      return;
+    }
+    if (editUsernameStatus === 'checking') {
+      setEditError('Please wait while we check User ID availability');
+      return;
+    }
+    if (editUsernameStatus === 'taken' || editUsernameStatus === 'invalid') {
+      setEditError('This User ID is already taken or invalid');
+      return;
+    }
+
+    setIsSavingProfile(true);
     try {
-      await api.put('/users/profile', { fullName: editFullName });
-    } catch {}
+      const res = await api.put('/users/profile', {
+        fullName: editFullName.trim(),
+        username: handleCheck.username,
+      });
+
+      if (res.data?.success) {
+        const nextUsername = res.data?.user?.username || handleCheck.username;
+        const nextFullName = res.data?.user?.fullName || editFullName.trim();
+        setProfileData((prev: any) => ({
+          ...prev,
+          fullName: nextFullName,
+          username: nextUsername,
+        }));
+        if (updateUser) {
+          updateUser({
+            fullName: nextFullName,
+            username: nextUsername,
+            ...(res.data?.user?.profile ? { profile: res.data.user.profile } : {}),
+          });
+        }
+        if (res.data?.tokens?.accessToken && setSessionToken) {
+          setSessionToken(res.data.tokens.accessToken);
+        }
+        setShowEditModal(false);
+      } else {
+        setEditError(res.data?.message || 'Failed to update profile');
+      }
+    } catch (err: any) {
+      setEditError(err?.response?.data?.message || 'Could not update profile. Please try again.');
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   return (
@@ -560,7 +615,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             /* A. Edit Profile Button for Self */
             <TouchableOpacity
               style={styles.editProfileButtonWrapper}
-              onPress={() => setShowEditModal(true)}
+              onPress={openEditProfileModal}
               activeOpacity={0.85}
             >
               <LinearGradient
@@ -757,6 +812,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </TouchableOpacity>
             </View>
 
+            {editError ? (
+              <View style={{ backgroundColor: 'rgba(239, 68, 68, 0.16)', padding: 10, borderRadius: 10, marginBottom: 12 }}>
+                <Text style={{ color: '#FCA5A5', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
+                  {editError}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Full Name</Text>
               <TextInput
@@ -790,19 +853,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   {uploadingAvatar ? 'Uploading Photo...' : 'Change Profile Photo'}
                 </Text>
               </TouchableOpacity>
-              <Text style={styles.inputLabel}>Username</Text>
-              <TextInput
-                style={styles.modalInput}
+              <Text style={styles.inputLabel}>Unique User ID</Text>
+              <UsernameField
                 value={editUsername}
-                onChangeText={setEditUsername}
+                onChangeUsername={setEditUsername}
+                onStatusChange={setEditUsernameStatus}
+                excludeUserId={authUser?.id}
+                currentUsername={authUser?.username}
                 placeholder="username"
-                placeholderTextColor="#64748B"
+                compact
               />
             </View>
 
             <TouchableOpacity
-              style={styles.saveModalButton}
+              style={[styles.saveModalButton, isSavingProfile && { opacity: 0.7 }]}
               onPress={handleSaveProfile}
+              disabled={isSavingProfile}
               activeOpacity={0.85}
             >
               <LinearGradient
@@ -812,7 +878,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 style={styles.saveModalGradient}
               >
                 <Check size={18} color="#FFFFFF" strokeWidth={2.5} style={{ marginRight: 6 }} />
-                <Text style={styles.saveModalText}>Save Changes</Text>
+                <Text style={styles.saveModalText}>
+                  {isSavingProfile ? 'Saving...' : 'Save Changes'}
+                </Text>
               </LinearGradient>
             </TouchableOpacity>
           </View>

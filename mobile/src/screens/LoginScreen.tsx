@@ -13,6 +13,7 @@ import { Eye, EyeOff, Lock, Mail } from 'lucide-react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { AccountChooserModal, AccountChoiceItem } from '../components/AccountChooserModal';
 
 interface LoginScreenProps {
   onNavigateRegister: () => void;
@@ -26,7 +27,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onLoginSuccess,
 }) => {
   const { colors } = useTheme();
-  const { login, loginWithGoogle, isLoading } = useAuth();
+  const {
+    login,
+    selectAccount,
+    startGoogleAuth,
+    pendingAccountChoice,
+    clearPendingAccountChoice,
+    isLoading,
+  } = useAuth();
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -36,21 +44,34 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const handleLogin = async () => {
     setErrorMessage('');
     if (!identifier.trim() || !password) {
-      setErrorMessage('Please enter your email/username and password');
+      setErrorMessage('Please enter your @username, email, or phone and password');
       return;
     }
 
     const res = await login(identifier.trim(), password);
     if (res.success) {
       onLoginSuccess();
-    } else {
-      setErrorMessage(res.message || 'Login failed. Check your credentials.');
+    } else if (!res.requiresAccountChoice && res.message) {
+      setErrorMessage(res.message);
     }
   };
 
   const handleGoogleSignIn = async () => {
     setErrorMessage('');
-    const res = await loginWithGoogle();
+    const res = await startGoogleAuth('login');
+    if (res.success) {
+      onLoginSuccess();
+    } else if (res.noAccount) {
+      onNavigateRegister();
+    } else if (!res.requiresAccountChoice && res.message) {
+      setErrorMessage(res.message);
+    }
+  };
+
+  const handleSelectAccount = async (account: AccountChoiceItem) => {
+    if (!pendingAccountChoice?.selectionToken) return;
+    setErrorMessage('');
+    const res = await selectAccount(pendingAccountChoice.selectionToken, account.id);
     if (res.success) {
       onLoginSuccess();
     } else if (res.message) {
@@ -81,16 +102,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </View>
         ) : null}
 
-        {/* Email or Mobile */}
+        {/* Username, Email, or Phone */}
         <View style={[styles.inputContainer, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}>
           <Mail size={18} color={colors.textSecondary} style={styles.inputIcon} />
           <TextInput
             style={[styles.input, { color: colors.text }]}
-            placeholder="Email or Username"
+            placeholder="Username (@handle), Email, or Phone"
             placeholderTextColor={colors.textMuted}
             value={identifier}
             onChangeText={setIdentifier}
             autoCapitalize="none"
+            autoCorrect={false}
           />
         </View>
 
@@ -157,10 +179,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <View style={[styles.divider, { backgroundColor: colors.cardBorder }]} />
         </View>
 
-        {/* Real Sign In with Google Button (Single official button) */}
+        {/* Continue with Google (Login flow) */}
         <TouchableOpacity
           style={[styles.googleSignInButton, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}
           onPress={handleGoogleSignIn}
+          disabled={isLoading}
           activeOpacity={0.8}
         >
           <Svg width={20} height={20} viewBox="0 0 24 24" style={{ marginRight: 10 }}>
@@ -182,7 +205,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             />
           </Svg>
           <Text style={[styles.googleSignInText, { color: colors.text }]}>
-            Sign in with Google
+            Continue with Google
           </Text>
         </TouchableOpacity>
       </View>
@@ -196,6 +219,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <Text style={[styles.signUpText, { color: colors.primary }]}>Sign Up</Text>
         </TouchableOpacity>
       </View>
+
+      <AccountChooserModal
+        visible={Boolean(pendingAccountChoice && pendingAccountChoice.accounts.length > 0)}
+        accounts={pendingAccountChoice?.accounts || []}
+        loading={isLoading}
+        onSelect={handleSelectAccount}
+        onClose={clearPendingAccountChoice}
+      />
     </View>
   );
 };

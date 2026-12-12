@@ -41,7 +41,7 @@ type AppScreen =
   | 'search';
 
 const MainNavigator: React.FC = () => {
-  const { user, logout, isGoogleSession } = useAuth();
+  const { user, logout, isGoogleSession, pendingGoogleProfile } = useAuth();
   // Starts on 'splash' screen so user sees the glowing Beside logo first like Instagram!
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('splash');
   const [activeTab, setActiveTab] = useState<TabName>('home');
@@ -53,15 +53,26 @@ const MainNavigator: React.FC = () => {
     timestamp: number;
   } | null>(null);
 
-  // If user returned from Google OAuth redirect, enter main feed automatically
+  // If user is authenticated (including Google OAuth redirect), enter main feed automatically
   useEffect(() => {
     if (
-      isGoogleSession &&
-      (currentScreen === 'splash' || currentScreen === 'login' || currentScreen === 'register')
+      (user || isGoogleSession) &&
+      (currentScreen === 'splash' || currentScreen === 'login' || currentScreen === 'register' || currentScreen === 'forgot_password')
     ) {
       setCurrentScreen('main');
     }
-  }, [isGoogleSession, currentScreen]);
+  }, [user, isGoogleSession, currentScreen]);
+
+  // If Google OAuth returned a verified profile for a new user, navigate straight to Sign Up
+  useEffect(() => {
+    if (
+      pendingGoogleProfile &&
+      !user &&
+      (currentScreen === 'splash' || currentScreen === 'login')
+    ) {
+      setCurrentScreen('register');
+    }
+  }, [pendingGoogleProfile, user, currentScreen]);
 
   // 1. Splash Screen (Initial Instagram-like entry)
   if (currentScreen === 'splash') {

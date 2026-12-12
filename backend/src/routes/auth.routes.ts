@@ -1,10 +1,17 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import { z } from 'zod';
 import { OAuth2Client } from 'google-auth-library';
 import prisma from '../prisma';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
+import {
+  generateUsernameSuggestions,
+  normalizeUsername,
+  validateUsername,
+} from '../utils/username';
+import { isSmtpConfigured, sendOtpEmail } from '../utils/mailer';
 
 const router = Router();
 
@@ -20,45 +27,225 @@ const getRefreshSecret = () => {
   return secret;
 };
 
-const registerSchema = z.object({
-  fullName: z.string().min(2, 'Full name must be at least 2 characters'),
-  username: z.string().min(3).max(30).regex(/^[a-zA-Z0-9_]+$/, 'Username can only contain alphanumeric characters and underscores'),
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-});
-
-const loginSchema = z.object({
-  identifier: z.string().min(1, 'Email or username is required'),
-  password: z.string().min(1, 'Password is required'),
-});
-
-const generateTokens = (userId: string, username: string, email: string) => {
+export const generateTokens = (userId: string, username: string, email: string) => {
   const accessToken = jwt.sign({ userId, username, email }, getAccessSecret(), { expiresIn: '7d' });
   const refreshToken = jwt.sign({ userId }, getRefreshSecret(), { expiresIn: '30d' });
   return { accessToken, refreshToken };
 };
 
-// Register
+const formatAuthUser = (user: any) => ({
+  id: user.id,
+  fullName: user.fullName,
+  username: user.username,
+  email: user.email,
+  phone: user.phone || null,
+  isVerified: Boolean(user.isVerified),
+  profile: user.profile || null,
+  voiceBio: user.voiceBio || null,
+});
+
+const formatAccountSummary = (user: any) => ({
+  id: user.id,
+  username: user.username,
+  fullName: user.fullName,
+  avatarUrl: user.profile?.avatarUrl || null,
+});
+
+const maskEmail = (email: string) => {
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return email;
+  const visible = local.slice(0, 2);
+  return `${visible}${'*'.repeat(Math.max(2, local.length - 2))}@${domain}`;
+};
+
+const hashOtp = (code: string) => crypto.createHash('sha256').update(code).digest('hex');
+
+const createOtpRecord = async (
+  identifier: string,
+  purpose: 'signup' | 'reset_password',
+  userId?: string
+): Promise<string> => {
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+  await prisma.otpVerification.create({
+    data: {
+      identifier: identifier.toLowerCase(),
+      purpose,
+      codeHash: hashOtp(code),
+      userId: userId || null,
+      expiresAt,
+    },
+  });
+  return code;
+};
+
+const verifyAndConsumeOtp = async (
+  identifier: string,
+  purpose: 'signup' | 'reset_password',
+  code: string,
+  userId?: string
+): Promise<boolean> => {
+  const cleanCode = (code || '').trim();
+  if (!cleanCode) return false;
+
+  const record = await prisma.otpVerification.findFirst({
+    where: {
+      identifier: identifier.toLowerCase(),
+      purpose,
+      ...(userId ? { userId } : {}),
+      consumedAt: null,
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  if (!record || record.codeHash !== hashOtp(cleanCode)) {
+    return false;
+  }
+
+  await prisma.otpVerification.update({
+    where: { id: record.id },
+    data: { consumedAt: new Date() },
+  });
+  return true;
+};
+
+const isUsernameTaken = async (username: string, excludeUserId?: string): Promise<boolean> => {
+  const existing = await prisma.user.findFirst({
+    where: {
+      username: normalizeUsername(username),
+      ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
+    },
+    select: { id: true },
+  });
+  return Boolean(existing);
+};
+
+const registerSchema = z.object({
+  fullName: z.string().trim().min(2, 'Full name must be at least 2 characters'),
+  username: z.string().min(1, 'User ID is required'),
+  email: z.string().trim().email('Invalid email address'),
+  password: z.string().min(6, 'Password must be at least 6 characters'),
+  phone: z.string().trim().optional(),
+  otpCode: z.string().trim().optional(),
+});
+
+const loginSchema = z.object({
+  identifier: z.string().trim().min(1, 'Username, email, or phone is required'),
+  password: z.string().min(1, 'Password is required'),
+});
+
+// ==================== 1. REAL-TIME USERNAME CHECK ====================
+router.get('/check-username', async (req: Request, res: Response) => {
+  try {
+    const raw = (req.query.username as string) || '';
+    const excludeUserId = (req.query.excludeUserId as string) || undefined;
+    const validation = validateUsername(raw);
+
+    if (!validation.valid) {
+      return res.json({
+        available: false,
+        username: validation.username,
+        reason: validation.reason,
+      });
+    }
+
+    const taken = await isUsernameTaken(validation.username, excludeUserId);
+    if (taken) {
+      const suggestions = await generateUsernameSuggestions(validation.username, (c) =>
+        isUsernameTaken(c, excludeUserId)
+      );
+      return res.json({
+        available: false,
+        username: validation.username,
+        reason: 'This User ID is already taken',
+        suggestions,
+      });
+    }
+
+    return res.json({
+      available: true,
+      username: validation.username,
+    });
+  } catch (error: any) {
+    console.error('Check username error:', error);
+    return res.status(500).json({ available: false, reason: 'Unable to check availability' });
+  }
+});
+
+// ==================== 2. STANDARD SIGN-UP OTP & REGISTER ====================
+router.post('/send-signup-otp', async (req: Request, res: Response) => {
+  try {
+    const { fullName, username, email, password } = req.body || {};
+
+    if (!fullName || String(fullName).trim().length < 2) {
+      return res.status(400).json({ success: false, message: 'Full name must be at least 2 characters' });
+    }
+    const emailParsed = z.string().trim().email().safeParse(email);
+    if (!emailParsed.success) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid email address' });
+    }
+    if (!password || String(password).length < 6) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
+    }
+
+    const usernameCheck = validateUsername(username || '');
+    if (!usernameCheck.valid) {
+      return res.status(400).json({ success: false, message: usernameCheck.reason });
+    }
+    if (await isUsernameTaken(usernameCheck.username)) {
+      return res.status(409).json({ success: false, message: 'This User ID is already taken' });
+    }
+
+    const cleanEmail = emailParsed.data.toLowerCase();
+    const code = await createOtpRecord(cleanEmail, 'signup');
+    const mailResult = await sendOtpEmail(cleanEmail, code, 'signup');
+
+    return res.json({
+      success: true,
+      message: mailResult.sentViaEmail
+        ? `Verification code sent to ${cleanEmail}`
+        : `Verification code generated for ${cleanEmail}`,
+      smtpConfigured: isSmtpConfigured(),
+      ...(mailResult.devOtp ? { devOtp: mailResult.devOtp } : {}),
+    });
+  } catch (error: any) {
+    console.error('Send signup OTP error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to send verification code' });
+  }
+});
+
 router.post('/register', async (req: Request, res: Response) => {
   try {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ success: false, errors: parsed.error.flatten().fieldErrors });
+      const flat = parsed.error.flatten().fieldErrors;
+      const firstMsg = Object.values(flat).flat()[0] || 'Invalid registration data';
+      return res.status(400).json({ success: false, message: firstMsg, errors: flat });
     }
 
-    const { fullName, username, email, password } = parsed.data;
+    const { fullName, username, email, password, phone, otpCode } = parsed.data;
+    const cleanEmail = email.toLowerCase();
 
-    const existingUser = await prisma.user.findFirst({
-      where: {
-        OR: [{ email: email.toLowerCase() }, { username: username.toLowerCase() }],
-      },
-    });
+    const usernameCheck = validateUsername(username);
+    if (!usernameCheck.valid) {
+      return res.status(400).json({ success: false, message: usernameCheck.reason });
+    }
 
-    if (existingUser) {
-      if (existingUser.email === email.toLowerCase()) {
-        return res.status(409).json({ success: false, message: 'Email is already registered' });
+    // Verify OTP when provided or when strict OTP mode is enabled
+    if (otpCode !== undefined || process.env.REQUIRE_EMAIL_OTP === 'true') {
+      const validOtp = await verifyAndConsumeOtp(cleanEmail, 'signup', otpCode || '');
+      if (!validOtp) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid or expired email verification code',
+        });
       }
-      return res.status(409).json({ success: false, message: 'Username is already taken' });
+    }
+
+    // Re-verify username uniqueness right before creation
+    if (await isUsernameTaken(usernameCheck.username)) {
+      return res.status(409).json({ success: false, message: 'This User ID is already taken' });
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
@@ -66,9 +253,11 @@ router.post('/register', async (req: Request, res: Response) => {
     const user = await prisma.user.create({
       data: {
         fullName,
-        username: username.toLowerCase(),
-        email: email.toLowerCase(),
+        username: usernameCheck.username,
+        email: cleanEmail,
+        phone: phone || null,
         passwordHash,
+        isVerified: Boolean(otpCode),
         profile: {
           create: {
             bio: 'Hey there! I am on Besides.',
@@ -80,6 +269,7 @@ router.post('/register', async (req: Request, res: Response) => {
       },
       include: {
         profile: true,
+        voiceBio: true,
       },
     });
 
@@ -88,36 +278,41 @@ router.post('/register', async (req: Request, res: Response) => {
     return res.status(201).json({
       success: true,
       message: 'User registered successfully',
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        username: user.username,
-        email: user.email,
-        profile: user.profile,
-      },
+      user: formatAuthUser(user),
       tokens,
     });
   } catch (error: any) {
+    if (error?.code === 'P2002') {
+      return res.status(409).json({ success: false, message: 'This User ID is already taken' });
+    }
     console.error('Registration error:', error);
     return res.status(500).json({ success: false, message: 'Internal server error' });
   }
 });
 
-// Login
+// ==================== 3. INSTAGRAM-STYLE LOGIN & MULTI-ACCOUNT CHOOSER ====================
 router.post('/login', async (req: Request, res: Response) => {
   try {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ success: false, errors: parsed.error.flatten().fieldErrors });
+      return res.status(400).json({
+        success: false,
+        message: 'Username/email/phone and password are required',
+        errors: parsed.error.flatten().fieldErrors,
+      });
     }
 
-    const { identifier, password } = parsed.data;
+    const rawIdentifier = parsed.data.identifier.trim();
+    const cleanHandle = normalizeUsername(rawIdentifier);
+    const lowerEmail = rawIdentifier.toLowerCase();
+    const { password } = parsed.data;
 
-    const user = await prisma.user.findFirst({
+    const candidates = await prisma.user.findMany({
       where: {
         OR: [
-          { email: identifier.toLowerCase() },
-          { username: identifier.toLowerCase() },
+          ...(cleanHandle ? [{ username: cleanHandle }] : []),
+          { email: lowerEmail },
+          { phone: rawIdentifier },
         ],
       },
       include: {
@@ -126,28 +321,43 @@ router.post('/login', async (req: Request, res: Response) => {
       },
     });
 
-    if (!user) {
-      return res.status(401).json({ success: false, message: 'Invalid email/username or password' });
+    const matchedUsers: any[] = [];
+    for (const candidate of candidates) {
+      const isMatch = await bcrypt.compare(password, candidate.passwordHash);
+      if (isMatch) {
+        matchedUsers.push(candidate);
+      }
     }
 
-    const isMatch = await bcrypt.compare(password, user.passwordHash);
-    if (!isMatch) {
-      return res.status(401).json({ success: false, message: 'Invalid email/username or password' });
+    if (matchedUsers.length === 0) {
+      return res.status(401).json({ success: false, message: 'Invalid username, email, phone, or password' });
     }
 
+    if (matchedUsers.length > 1) {
+      const selectionToken = jwt.sign(
+        {
+          type: 'account_choice',
+          userIds: matchedUsers.map((u) => u.id),
+        },
+        getAccessSecret(),
+        { expiresIn: '10m' }
+      );
+
+      return res.json({
+        success: true,
+        requiresAccountChoice: true,
+        selectionToken,
+        accounts: matchedUsers.map(formatAccountSummary),
+      });
+    }
+
+    const user = matchedUsers[0];
     const tokens = generateTokens(user.id, user.username, user.email);
 
     return res.json({
       success: true,
       message: 'Login successful',
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        username: user.username,
-        email: user.email,
-        profile: user.profile,
-        voiceBio: user.voiceBio,
-      },
+      user: formatAuthUser(user),
       tokens,
     });
   } catch (error: any) {
@@ -156,7 +366,43 @@ router.post('/login', async (req: Request, res: Response) => {
   }
 });
 
-// Get Current User
+router.post('/select-account', async (req: Request, res: Response) => {
+  try {
+    const { selectionToken, userId } = req.body || {};
+    if (!selectionToken || !userId) {
+      return res.status(400).json({ success: false, message: 'selectionToken and userId are required' });
+    }
+
+    const decoded = jwt.verify(selectionToken, getAccessSecret()) as {
+      type?: string;
+      userIds?: string[];
+    };
+
+    if (decoded.type !== 'account_choice' || !Array.isArray(decoded.userIds) || !decoded.userIds.includes(userId)) {
+      return res.status(401).json({ success: false, message: 'Invalid or expired account selection' });
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { profile: true, voiceBio: true },
+    });
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Account not found' });
+    }
+
+    const tokens = generateTokens(user.id, user.username, user.email);
+    return res.json({
+      success: true,
+      user: formatAuthUser(user),
+      tokens,
+    });
+  } catch {
+    return res.status(401).json({ success: false, message: 'Account selection expired, please sign in again' });
+  }
+});
+
+// ==================== 4. CURRENT USER ====================
 router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const user = await prisma.user.findUnique({
@@ -181,12 +427,7 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
     return res.json({
       success: true,
       user: {
-        id: user.id,
-        fullName: user.fullName,
-        username: user.username,
-        email: user.email,
-        profile: user.profile,
-        voiceBio: user.voiceBio,
+        ...formatAuthUser(user),
         stats: {
           videos: user._count.videos,
           audience: user._count.followers,
@@ -199,117 +440,317 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
   }
 });
 
-// Google OAuth Sign-In / Sign-Up
+// ==================== 5. GOOGLE LOGIN VS. GOOGLE SIGN-UP ====================
+const verifyGoogleCredentials = async (idToken?: string, accessToken?: string) => {
+  if (idToken) {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    if (!clientId) {
+      throw new Error('GOOGLE_CLIENT_ID environment variable is not configured');
+    }
+    const client = new OAuth2Client(clientId);
+    const ticket = await client.verifyIdToken({ idToken, audience: clientId });
+    const payload = ticket.getPayload();
+    return {
+      email: (payload?.email || '').toLowerCase(),
+      fullName: payload?.name || '',
+      avatarUrl: payload?.picture || '',
+    };
+  }
+
+  if (accessToken) {
+    const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!userInfoRes.ok) {
+      return null;
+    }
+    const payload = (await userInfoRes.json()) as {
+      email?: string;
+      name?: string;
+      picture?: string;
+    };
+    return {
+      email: (payload.email || '').toLowerCase(),
+      fullName: payload.name || '',
+      avatarUrl: payload.picture || '',
+    };
+  }
+
+  return null;
+};
+
 router.post('/google', async (req: Request, res: Response) => {
   try {
-    const { idToken, accessToken } = req.body || {};
-    let email = '';
-    let fullName = '';
-    let avatarUrl = '';
-
-    if (idToken) {
-      const clientId = process.env.GOOGLE_CLIENT_ID;
-      if (!clientId) {
-        return res.status(500).json({ success: false, message: 'GOOGLE_CLIENT_ID environment variable is not configured' });
-      }
-      const client = new OAuth2Client(clientId);
-      const ticket = await client.verifyIdToken({ idToken, audience: clientId });
-      const payload = ticket.getPayload();
-      email = payload?.email || '';
-      fullName = payload?.name || '';
-      avatarUrl = payload?.picture || '';
-    } else if (accessToken) {
-      const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      if (!userInfoRes.ok) {
-        return res.status(401).json({ success: false, message: 'Invalid Google access token' });
-      }
-      const payload = (await userInfoRes.json()) as {
-        email?: string;
-        name?: string;
-        picture?: string;
-      };
-      email = payload.email || '';
-      fullName = payload.name || '';
-      avatarUrl = payload.picture || '';
-    } else {
+    const { idToken, accessToken, flow = 'login' } = req.body || {};
+    if (!idToken && !accessToken) {
       return res.status(400).json({ success: false, message: 'Google idToken or accessToken is required' });
     }
 
-    if (!email) {
-      return res.status(400).json({ success: false, message: 'Google account email not available' });
+    const profile = await verifyGoogleCredentials(idToken, accessToken);
+    if (!profile || !profile.email) {
+      return res.status(401).json({ success: false, message: 'Invalid Google token or email unavailable' });
     }
 
-    const normalizedEmail = email.toLowerCase();
-    let user = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
-      include: { profile: true, voiceBio: true },
-    });
+    const verificationToken = jwt.sign(
+      {
+        type: 'google_verified',
+        email: profile.email,
+        fullName: profile.fullName,
+        avatarUrl: profile.avatarUrl,
+      },
+      getAccessSecret(),
+      { expiresIn: '20m' }
+    );
 
-    if (!user) {
-      const baseUsername = (normalizedEmail.split('@')[0] || 'user')
-        .replace(/[^a-zA-Z0-9_]/g, '_')
-        .slice(0, 20);
-      let candidateUsername = baseUsername || 'besides_user';
-      const existingUsername = await prisma.user.findUnique({ where: { username: candidateUsername } });
-      if (existingUsername) {
-        candidateUsername = `${baseUsername}_${Math.floor(1000 + Math.random() * 9000)}`;
-      }
+    const googleProfile = {
+      email: profile.email,
+      name: profile.fullName,
+      avatar: profile.avatarUrl,
+      verificationToken,
+    };
 
-      const randomHash = await bcrypt.hash(`google_oauth_${Date.now()}_${Math.random()}`, 10);
-      user = await prisma.user.create({
-        data: {
-          fullName: fullName || candidateUsername,
-          username: candidateUsername,
-          email: normalizedEmail,
-          passwordHash: randomHash,
-          isVerified: true,
-          profile: {
-            create: {
-              bio: 'Joined Besides with Google',
-              avatarUrl:
-                avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400',
-              locationVisibility: false,
-              themePreference: 'dark',
-            },
-          },
-        },
-        include: { profile: true, voiceBio: true },
+    // Flow B: Sign up with Google -> Never auto-create; return verified Google profile for custom @username form
+    if (flow === 'signup') {
+      return res.json({
+        success: true,
+        verified: true,
+        googleProfile,
       });
     }
 
+    // Flow A: Continue with Google on Login
+    const existingAccounts = await prisma.user.findMany({
+      where: { email: profile.email },
+      include: { profile: true, voiceBio: true },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    if (existingAccounts.length === 0) {
+      return res.status(404).json({
+        success: false,
+        registered: false,
+        status: 'no_account',
+        message: 'No account found with this Google email. Please Sign Up first!',
+        googleProfile,
+      });
+    }
+
+    if (existingAccounts.length > 1) {
+      const selectionToken = jwt.sign(
+        {
+          type: 'account_choice',
+          userIds: existingAccounts.map((u) => u.id),
+        },
+        getAccessSecret(),
+        { expiresIn: '10m' }
+      );
+
+      return res.json({
+        success: true,
+        requiresAccountChoice: true,
+        selectionToken,
+        accounts: existingAccounts.map(formatAccountSummary),
+      });
+    }
+
+    const user = existingAccounts[0];
     const tokens = generateTokens(user.id, user.username, user.email);
     return res.json({
       success: true,
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        username: user.username,
-        email: user.email,
-        role: user.role,
-        profile: user.profile,
-        voiceBio: user.voiceBio,
-      },
+      user: formatAuthUser(user),
       tokens,
     });
   } catch (error: any) {
     console.error('Google auth error:', error);
-    return res.status(500).json({ success: false, message: 'Google sign-in failed' });
+    return res.status(500).json({ success: false, message: error?.message || 'Google sign-in failed' });
   }
 });
 
-// Forgot / Reset Password
-router.post('/forgot-password', async (req: Request, res: Response) => {
-  const { identifier } = req.body;
-  if (!identifier) {
-    return res.status(400).json({ success: false, message: 'Email or mobile number is required' });
+router.post('/google-signup-complete', async (req: Request, res: Response) => {
+  try {
+    const { verificationToken, username, fullName, password } = req.body || {};
+    if (!verificationToken) {
+      return res.status(400).json({ success: false, message: 'Google verification token is required' });
+    }
+
+    let verifiedPayload: { type?: string; email?: string; fullName?: string; avatarUrl?: string };
+    try {
+      verifiedPayload = jwt.verify(verificationToken, getAccessSecret()) as any;
+    } catch {
+      return res.status(401).json({
+        success: false,
+        message: 'Google verification expired. Please continue with Google again.',
+      });
+    }
+
+    if (verifiedPayload.type !== 'google_verified' || !verifiedPayload.email) {
+      return res.status(401).json({ success: false, message: 'Invalid Google verification token' });
+    }
+
+    const usernameCheck = validateUsername(username || '');
+    if (!usernameCheck.valid) {
+      return res.status(400).json({ success: false, message: usernameCheck.reason });
+    }
+
+    if (await isUsernameTaken(usernameCheck.username)) {
+      return res.status(409).json({ success: false, message: 'This User ID is already taken' });
+    }
+
+    if (!password || String(password).length < 6) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
+    }
+
+    const cleanName = (fullName || verifiedPayload.fullName || '').trim();
+    if (cleanName.length < 2) {
+      return res.status(400).json({ success: false, message: 'Full name must be at least 2 characters' });
+    }
+
+    const passwordHash = await bcrypt.hash(String(password), 10);
+
+    const user = await prisma.user.create({
+      data: {
+        fullName: cleanName,
+        username: usernameCheck.username,
+        email: verifiedPayload.email.toLowerCase(),
+        passwordHash,
+        isVerified: true, // Google already verified email ownership — no OTP needed
+        profile: {
+          create: {
+            bio: 'Joined Besides with Google',
+            avatarUrl:
+              verifiedPayload.avatarUrl ||
+              'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400',
+            locationVisibility: false,
+            themePreference: 'dark',
+          },
+        },
+      },
+      include: { profile: true, voiceBio: true },
+    });
+
+    const tokens = generateTokens(user.id, user.username, user.email);
+
+    return res.status(201).json({
+      success: true,
+      message: 'Google account registered successfully',
+      user: formatAuthUser(user),
+      tokens,
+    });
+  } catch (error: any) {
+    if (error?.code === 'P2002') {
+      return res.status(409).json({ success: false, message: 'This User ID is already taken' });
+    }
+    console.error('Google signup complete error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to complete Google sign-up' });
   }
-  // In MVP, confirm delivery of reset token / OTP simulation
-  return res.json({
-    success: true,
-    message: `Password reset link / OTP has been sent to ${identifier}.`,
-  });
+});
+
+// ==================== 6. FORGOT PASSWORD & RESET PASSWORD ====================
+router.post('/forgot-password', async (req: Request, res: Response) => {
+  try {
+    const rawIdentifier = String(req.body?.identifier || '').trim();
+    const selectedUserId = req.body?.userId ? String(req.body.userId) : undefined;
+
+    if (!rawIdentifier && !selectedUserId) {
+      return res.status(400).json({ success: false, message: 'Enter your @username, email, or phone' });
+    }
+
+    let matches: any[] = [];
+    if (selectedUserId) {
+      const user = await prisma.user.findUnique({
+        where: { id: selectedUserId },
+        include: { profile: true },
+      });
+      if (user) matches = [user];
+    } else {
+      const cleanHandle = normalizeUsername(rawIdentifier);
+      matches = await prisma.user.findMany({
+        where: {
+          OR: [
+            ...(cleanHandle ? [{ username: cleanHandle }] : []),
+            { email: rawIdentifier.toLowerCase() },
+            { phone: rawIdentifier },
+          ],
+        },
+        include: { profile: true },
+      });
+    }
+
+    if (matches.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'No account found with that User ID, email, or phone',
+      });
+    }
+
+    if (matches.length > 1) {
+      return res.json({
+        success: true,
+        requiresAccountChoice: true,
+        accounts: matches.map(formatAccountSummary),
+      });
+    }
+
+    const target = matches[0];
+    const code = await createOtpRecord(target.email, 'reset_password', target.id);
+    const mailResult = await sendOtpEmail(target.email, code, 'reset_password');
+
+    return res.json({
+      success: true,
+      message: mailResult.sentViaEmail
+        ? `Reset code sent to ${maskEmail(target.email)} for @${target.username}.`
+        : `Reset code generated for @${target.username} (${maskEmail(target.email)}).`,
+      targetUser: {
+        id: target.id,
+        username: target.username,
+        maskedEmail: maskEmail(target.email),
+      },
+      smtpConfigured: isSmtpConfigured(),
+      ...(mailResult.devOtp ? { devOtp: mailResult.devOtp } : {}),
+    });
+  } catch (error: any) {
+    console.error('Forgot password error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to process password reset' });
+  }
+});
+
+router.post('/reset-password', async (req: Request, res: Response) => {
+  try {
+    const { userId, otpCode, newPassword } = req.body || {};
+    if (!userId || !otpCode || !newPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Account ID, verification code, and new password are required',
+      });
+    }
+    if (String(newPassword).length < 6) {
+      return res.status(400).json({ success: false, message: 'New password must be at least 6 characters' });
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: String(userId) } });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Account not found' });
+    }
+
+    const valid = await verifyAndConsumeOtp(user.email, 'reset_password', String(otpCode), user.id);
+    if (!valid) {
+      return res.status(400).json({ success: false, message: 'Invalid or expired verification code' });
+    }
+
+    const passwordHash = await bcrypt.hash(String(newPassword), 10);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash },
+    });
+
+    return res.json({
+      success: true,
+      message: `Password updated for @${user.username}. You can now log in.`,
+    });
+  } catch (error: any) {
+    console.error('Reset password error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to reset password' });
+  }
 });
 
 export default router;

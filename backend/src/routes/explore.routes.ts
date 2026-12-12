@@ -16,14 +16,15 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
       orderBy: { videoCount: 'desc' },
     });
 
-    // Users search
+    // Users search (normalize @handle prefix)
+    const userQuery = q.replace(/^@+/, '');
     let users: any[] = [];
     if (q || tab === 'users') {
       users = await prisma.user.findMany({
-        where: q
+        where: userQuery
           ? {
               OR: [
-                { username: { contains: q } },
+                { username: { contains: userQuery } },
                 { fullName: { contains: q } },
               ],
             }

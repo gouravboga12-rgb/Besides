@@ -18,6 +18,7 @@ import storiesRoutes from './routes/stories.routes';
 import adminRoutes from './routes/admin.routes';
 import notificationsRoutes from './routes/notifications.routes';
 import { setupSocketHandlers } from './sockets/chat.socket';
+import { backfillMissingUsernames } from './utils/backfillUsernames';
 
 dotenv.config();
 
@@ -88,6 +89,7 @@ const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`🚀 Besides Backend Server running on http://localhost:${PORT}`);
   console.log(`📡 Socket.IO Real-time service active on port ${PORT}`);
+  void backfillMissingUsernames();
 });
 
 export { app, server, io };

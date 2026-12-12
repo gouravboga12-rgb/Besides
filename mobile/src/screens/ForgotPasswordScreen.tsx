@@ -1,9 +1,18 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  ScrollView,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Lock, Mail, ArrowLeft } from 'lucide-react-native';
+import { Lock, Mail, ArrowLeft, KeyRound, CheckCircle2 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import api from '../services/api';
+import { AccountChooserModal, AccountChoiceItem } from '../components/AccountChooserModal';
 
 interface ForgotPasswordScreenProps {
   onBackToLogin: () => void;
@@ -11,85 +20,274 @@ interface ForgotPasswordScreenProps {
 
 export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ onBackToLogin }) => {
   const { colors } = useTheme();
+  const [step, setStep] = useState<'lookup' | 'reset' | 'done'>('lookup');
   const [identifier, setIdentifier] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
+  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
 
-  const handleSendReset = async () => {
-    if (!identifier.trim()) return;
+  const [accountChoices, setAccountChoices] = useState<AccountChoiceItem[]>([]);
+  const [targetUser, setTargetUser] = useState<{
+    id: string;
+    username: string;
+    maskedEmail: string;
+  } | null>(null);
+
+  const [otpCode, setOtpCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+
+  const requestResetFor = async (payload: { identifier?: string; userId?: string }) => {
     setIsSubmitting(true);
+    setErrorMsg('');
     setStatusMessage('');
+    setDevOtpHint(null);
     try {
-      const res = await api.post('/auth/forgot-password', { identifier });
-      setStatusMessage(res.data?.message || `Password reset instructions sent to ${identifier}!`);
-    } catch {
-      setStatusMessage(`Password reset instructions sent to ${identifier}!`);
+      const res = await api.post('/auth/forgot-password', payload);
+      const data = res.data;
+
+      if (data?.requiresAccountChoice && Array.isArray(data.accounts)) {
+        setAccountChoices(data.accounts);
+        return;
+      }
+
+      if (data?.success && data?.targetUser) {
+        setAccountChoices([]);
+        setTargetUser(data.targetUser);
+        setStatusMessage(data.message || 'Verification code sent.');
+        setDevOtpHint(data.devOtp || null);
+        setStep('reset');
+        return;
+      }
+
+      setErrorMsg(data?.message || 'Unable to find account');
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.message || 'No account found with that User ID, email, or phone');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleLookup = () => {
+    if (!identifier.trim()) {
+      setErrorMsg('Please enter your @username, email, or phone');
+      return;
+    }
+    requestResetFor({ identifier: identifier.trim() });
+  };
+
+  const handleResetPassword = async () => {
+    setErrorMsg('');
+    if (!otpCode.trim()) {
+      setErrorMsg('Please enter the verification code');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setErrorMsg('New password must be at least 6 characters');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setErrorMsg('Passwords do not match');
+      return;
+    }
+    if (!targetUser?.id) return;
+
+    setIsSubmitting(true);
+    try {
+      const res = await api.post('/auth/reset-password', {
+        userId: targetUser.id,
+        otpCode: otpCode.trim(),
+        newPassword,
+      });
+      if (res.data?.success) {
+        setStatusMessage(res.data.message || 'Password updated! You can now log in.');
+        setStep('done');
+      } else {
+        setErrorMsg(res.data?.message || 'Could not reset password');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.message || 'Invalid or expired verification code');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <ScrollView
+      contentContainerStyle={[styles.container, { backgroundColor: colors.background }]}
+      keyboardShouldPersistTaps="handled"
+    >
       <TouchableOpacity onPress={onBackToLogin} style={styles.backButton}>
         <ArrowLeft size={22} color={colors.text} />
       </TouchableOpacity>
 
       <View style={styles.content}>
         <View style={[styles.iconCircle, { backgroundColor: colors.surface, borderColor: colors.primary }]}>
-          <Lock size={32} color={colors.primary} />
+          {step === 'done' ? (
+            <CheckCircle2 size={32} color="#10B981" />
+          ) : (
+            <Lock size={32} color={colors.primary} />
+          )}
         </View>
 
-        <Text style={[styles.title, { color: colors.text }]}>Reset Password</Text>
+        <Text style={[styles.title, { color: colors.text }]}>
+          {step === 'done' ? 'Password Updated' : 'Reset Password'}
+        </Text>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-          Enter your email or mobile number.{'\n'}We'll send a reset link / OTP.
+          {step === 'lookup'
+            ? 'Enter your @username, email, or mobile number.\nWe will verify and reset that specific account.'
+            : step === 'reset'
+              ? `Resetting password for @${targetUser?.username} (${targetUser?.maskedEmail})`
+              : statusMessage}
         </Text>
 
-        <View style={[styles.inputContainer, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}>
-          <Mail size={18} color={colors.textSecondary} style={styles.inputIcon} />
-          <TextInput
-            style={[styles.input, { color: colors.text }]}
-            placeholder="Email or Mobile"
-            placeholderTextColor={colors.textMuted}
-            value={identifier}
-            onChangeText={setIdentifier}
-            autoCapitalize="none"
-          />
-        </View>
-
-        {statusMessage ? (
-          <Text style={[styles.statusText, { color: colors.success }]}>
-            {statusMessage}
-          </Text>
+        {errorMsg ? (
+          <View style={[styles.errorBanner, { backgroundColor: 'rgba(239, 68, 68, 0.15)' }]}>
+            <Text style={styles.errorText}>{errorMsg}</Text>
+          </View>
         ) : null}
 
-        <TouchableOpacity
-          style={styles.button}
-          onPress={handleSendReset}
-          disabled={isSubmitting}
-          activeOpacity={0.85}
-        >
-          <LinearGradient
-            colors={[colors.gradientStart, colors.gradientEnd]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.buttonGradient}
+        {step === 'lookup' && (
+          <>
+            <View style={[styles.inputContainer, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}>
+              <Mail size={18} color={colors.textSecondary} style={styles.inputIcon} />
+              <TextInput
+                style={[styles.input, { color: colors.text }]}
+                placeholder="Username (@handle), Email, or Phone"
+                placeholderTextColor={colors.textMuted}
+                value={identifier}
+                onChangeText={setIdentifier}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+
+            <TouchableOpacity
+              style={styles.button}
+              onPress={handleLookup}
+              disabled={isSubmitting}
+              activeOpacity={0.85}
+            >
+              <LinearGradient
+                colors={[colors.gradientStart, colors.gradientEnd]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.buttonGradient}
+              >
+                {isSubmitting ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.buttonText}>Find Account & Send Code</Text>
+                )}
+              </LinearGradient>
+            </TouchableOpacity>
+          </>
+        )}
+
+        {step === 'reset' && (
+          <>
+            {devOtpHint ? (
+              <View style={[styles.devHintBanner, { backgroundColor: 'rgba(0, 242, 254, 0.1)', borderColor: 'rgba(0, 242, 254, 0.35)' }]}>
+                <Text style={styles.devHintText}>
+                  SMTP not configured yet — Dev reset code: {devOtpHint}
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={[styles.inputContainer, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}>
+              <KeyRound size={18} color={colors.textSecondary} style={styles.inputIcon} />
+              <TextInput
+                style={[styles.input, { color: colors.text }]}
+                placeholder="6-digit verification code"
+                placeholderTextColor={colors.textMuted}
+                value={otpCode}
+                onChangeText={setOtpCode}
+                keyboardType="number-pad"
+                maxLength={6}
+              />
+            </View>
+
+            <View style={[styles.inputContainer, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}>
+              <Lock size={18} color={colors.textSecondary} style={styles.inputIcon} />
+              <TextInput
+                style={[styles.input, { color: colors.text }]}
+                placeholder="New password (min 6 chars)"
+                placeholderTextColor={colors.textMuted}
+                value={newPassword}
+                onChangeText={setNewPassword}
+                secureTextEntry
+              />
+            </View>
+
+            <View style={[styles.inputContainer, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}>
+              <Lock size={18} color={colors.textSecondary} style={styles.inputIcon} />
+              <TextInput
+                style={[styles.input, { color: colors.text }]}
+                placeholder="Confirm new password"
+                placeholderTextColor={colors.textMuted}
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                secureTextEntry
+              />
+            </View>
+
+            <TouchableOpacity
+              style={styles.button}
+              onPress={handleResetPassword}
+              disabled={isSubmitting}
+              activeOpacity={0.85}
+            >
+              <LinearGradient
+                colors={[colors.gradientStart, colors.gradientEnd]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.buttonGradient}
+              >
+                {isSubmitting ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.buttonText}>Update Password</Text>
+                )}
+              </LinearGradient>
+            </TouchableOpacity>
+          </>
+        )}
+
+        {step === 'done' && (
+          <TouchableOpacity
+            style={styles.button}
+            onPress={onBackToLogin}
+            activeOpacity={0.85}
           >
-            {isSubmitting ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.buttonText}>Send Reset Link</Text>
-            )}
-          </LinearGradient>
-        </TouchableOpacity>
+            <LinearGradient
+              colors={[colors.gradientStart, colors.gradientEnd]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.buttonGradient}
+            >
+              <Text style={styles.buttonText}>Back to Log In</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        )}
       </View>
-    </View>
+
+      <AccountChooserModal
+        visible={accountChoices.length > 0}
+        accounts={accountChoices}
+        title="Select Account to Reset"
+        subtitle="Multiple accounts match that email/phone. Pick the @username whose password you want to reset:"
+        loading={isSubmitting}
+        onSelect={(acc) => requestResetFor({ userId: acc.id })}
+        onClose={() => setAccountChoices([])}
+      />
+    </ScrollView>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: 24,
     paddingVertical: 20,
   },
@@ -97,11 +295,11 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     justifyContent: 'center',
-    marginBottom: 20,
+    marginBottom: 16,
   },
   content: {
     alignItems: 'center',
-    marginTop: 20,
+    marginTop: 12,
   },
   iconCircle: {
     width: 72,
@@ -110,7 +308,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 20,
+    marginBottom: 18,
   },
   title: {
     fontSize: 24,
@@ -120,8 +318,33 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 13,
     textAlign: 'center',
-    lineHeight: 18,
-    marginBottom: 30,
+    lineHeight: 19,
+    marginBottom: 24,
+  },
+  errorBanner: {
+    width: '100%',
+    padding: 10,
+    borderRadius: 8,
+    marginBottom: 12,
+  },
+  errorText: {
+    color: '#EF4444',
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  devHintBanner: {
+    width: '100%',
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  devHintText: {
+    color: '#00F2FE',
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   inputContainer: {
     flexDirection: 'row',
@@ -131,7 +354,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     paddingHorizontal: 14,
-    marginBottom: 20,
+    marginBottom: 14,
   },
   inputIcon: {
     marginRight: 10,
@@ -140,17 +363,12 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
   },
-  statusText: {
-    fontSize: 13,
-    fontWeight: '600',
-    marginBottom: 16,
-    textAlign: 'center',
-  },
   button: {
     width: '100%',
     height: 50,
     borderRadius: 25,
     overflow: 'hidden',
+    marginTop: 6,
   },
   buttonGradient: {
     flex: 1,

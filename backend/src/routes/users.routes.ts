@@ -3,6 +3,8 @@ import prisma from '../prisma';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
 import { upload } from '../utils/upload';
 import { uploadFileToStorage } from '../utils/s3';
+import { normalizeUsername, validateUsername } from '../utils/username';
+import { generateTokens } from './auth.routes';
 
 const router = Router();
 
@@ -10,11 +12,12 @@ const router = Router();
 router.get('/:identifier', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { identifier } = req.params;
+    const cleanHandle = normalizeUsername(identifier);
     const currentUserId = req.userId;
 
     const user = await prisma.user.findFirst({
       where: {
-        OR: [{ id: identifier }, { username: identifier.toLowerCase() }],
+        OR: [{ id: identifier }, ...(cleanHandle ? [{ username: cleanHandle }] : [])],
       },
       include: {
         profile: true,
@@ -69,21 +72,41 @@ router.get('/:identifier', async (req: AuthenticatedRequest, res: Response) => {
   }
 });
 
-// Update profile details
+// Update profile details (including Unique User ID @username with uniqueness check & JWT refresh)
 router.put('/profile', authenticateToken, upload.single('avatar'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.userId!;
-    const { fullName, bio, themePreference } = req.body;
+    const { fullName, bio, themePreference, username } = req.body;
     let avatarUrl = req.body.avatarUrl;
 
     if (req.file) {
       avatarUrl = await uploadFileToStorage(req.file, 'avatars');
     }
 
-    if (fullName) {
+    const userUpdates: { fullName?: string; username?: string } = {};
+    if (fullName && String(fullName).trim().length >= 2) {
+      userUpdates.fullName = String(fullName).trim();
+    }
+
+    if (username !== undefined) {
+      const check = validateUsername(String(username));
+      if (!check.valid) {
+        return res.status(400).json({ success: false, message: check.reason });
+      }
+      const taken = await prisma.user.findFirst({
+        where: { username: check.username, id: { not: userId } },
+        select: { id: true },
+      });
+      if (taken) {
+        return res.status(409).json({ success: false, message: 'This User ID is already taken' });
+      }
+      userUpdates.username = check.username;
+    }
+
+    if (Object.keys(userUpdates).length > 0) {
       await prisma.user.update({
         where: { id: userId },
-        data: { fullName },
+        data: userUpdates,
       });
     }
 
@@ -102,12 +125,37 @@ router.put('/profile', authenticateToken, upload.single('avatar'), async (req: A
       },
     });
 
+    const refreshedUser = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { profile: true, voiceBio: true },
+    });
+
+    const newTokens = refreshedUser
+      ? generateTokens(refreshedUser.id, refreshedUser.username, refreshedUser.email)
+      : null;
+
     return res.json({
       success: true,
       message: 'Profile updated successfully',
       profile: updatedProfile,
+      ...(refreshedUser
+        ? {
+            user: {
+              id: refreshedUser.id,
+              fullName: refreshedUser.fullName,
+              username: refreshedUser.username,
+              email: refreshedUser.email,
+              profile: refreshedUser.profile,
+              voiceBio: refreshedUser.voiceBio,
+            },
+          }
+        : {}),
+      ...(newTokens ? { tokens: newTokens } : {}),
     });
   } catch (error: any) {
+    if (error?.code === 'P2002') {
+      return res.status(409).json({ success: false, message: 'This User ID is already taken' });
+    }
     return res.status(500).json({ success: false, message: 'Internal server error' });
   }
 });

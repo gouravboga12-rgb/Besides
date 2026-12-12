@@ -1,13 +1,15 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Platform } from 'react-native';
-import api, { API_BASE_URL, setAuthToken } from '../services/api';
-import { MOCK_USERS } from '../services/mockData';
+import api, { setAuthToken } from '../services/api';
+import { AccountChoiceItem } from '../components/AccountChooserModal';
 
 export interface User {
   id: string;
   fullName: string;
   username: string;
   email: string;
+  phone?: string | null;
+  isVerified?: boolean;
   profile?: {
     avatarUrl?: string;
     bio?: string;
@@ -25,128 +27,162 @@ export interface User {
   };
 }
 
+export interface PendingGoogleProfile {
+  email: string;
+  name: string;
+  avatar: string;
+  verificationToken: string;
+}
+
+export interface PendingAccountChoice {
+  selectionToken: string;
+  accounts: AccountChoiceItem[];
+}
+
+interface AuthResult {
+  success: boolean;
+  message?: string;
+  noAccount?: boolean;
+  googleSignupReady?: boolean;
+  requiresAccountChoice?: boolean;
+  selectionToken?: string;
+  accounts?: AccountChoiceItem[];
+  smtpConfigured?: boolean;
+  devOtp?: string;
+}
+
 interface AuthContextType {
   user: User | null;
   token: string | null;
   isLoading: boolean;
   isGoogleSession: boolean;
-  login: (identifier: string, password: string) => Promise<{ success: boolean; message?: string }>;
-  loginWithGoogle: () => Promise<{ success: boolean; message?: string }>;
-  register: (fullName: string, username: string, email: string, password: string) => Promise<{ success: boolean; message?: string }>;
+  pendingGoogleProfile: PendingGoogleProfile | null;
+  googleAuthNotice: string | null;
+  pendingAccountChoice: PendingAccountChoice | null;
+  login: (identifier: string, password: string) => Promise<AuthResult>;
+  selectAccount: (selectionToken: string, userId: string) => Promise<AuthResult>;
+  sendSignupOtp: (payload: {
+    fullName: string;
+    username: string;
+    email: string;
+    password: string;
+  }) => Promise<AuthResult>;
+  register: (payload: {
+    fullName: string;
+    username: string;
+    email: string;
+    password: string;
+    otpCode?: string;
+  }) => Promise<AuthResult>;
+  startGoogleAuth: (flow: 'login' | 'signup') => Promise<AuthResult>;
+  completeGoogleSignup: (payload: {
+    username: string;
+    fullName: string;
+    password: string;
+  }) => Promise<AuthResult>;
+  clearPendingGoogle: () => void;
+  clearPendingAccountChoice: () => void;
   logout: () => void;
   updateUser: (updatedUser: Partial<User>) => void;
+  setSessionToken: (newToken: string) => void;
   refreshUser: () => Promise<void>;
 }
 
-// Pre-seeded default user so the UI is immediately interactive
-const defaultDemoUser: User = {
-  id: 'harshitha',
-  fullName: 'Harshitha Rao',
-  username: 'harshitha',
-  email: 'harshitha@besides.app',
-  profile: {
-    bio: 'Content Creator | Travel | Lifestyle ✨',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500',
-    locationVisibility: true,
-    themePreference: 'dark',
-  },
-  voiceBio: {
-    audioUrl: 'https://actions.google.com/sounds/v1/water/rain_heavy.ogg',
-    duration: 7.0,
-  },
-  stats: {
-    videos: 124,
-    audience: '18.4K',
-    interests: 328,
-  },
-};
-
 const AuthContext = createContext<AuthContextType>({
-  user: defaultDemoUser,
-  token: 'demo-token',
+  user: null,
+  token: null,
   isLoading: false,
   isGoogleSession: false,
-  login: async () => ({ success: true }),
-  loginWithGoogle: async () => ({ success: true }),
-  register: async () => ({ success: true }),
+  pendingGoogleProfile: null,
+  googleAuthNotice: null,
+  pendingAccountChoice: null,
+  login: async () => ({ success: false }),
+  selectAccount: async () => ({ success: false }),
+  sendSignupOtp: async () => ({ success: false }),
+  register: async () => ({ success: false }),
+  startGoogleAuth: async () => ({ success: false }),
+  completeGoogleSignup: async () => ({ success: false }),
+  clearPendingGoogle: () => {},
+  clearPendingAccountChoice: () => {},
   logout: () => {},
   updateUser: () => {},
+  setSessionToken: () => {},
   refreshUser: async () => {},
 });
 
+const GOOGLE_FLOW_STORAGE_KEY = 'besides_google_oauth_flow';
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(defaultDemoUser);
-  const [token, setToken] = useState<string | null>('demo-token');
+  const [user, setUser] = useState<User | null>(null);
+  const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isGoogleSession, setIsGoogleSession] = useState<boolean>(false);
+  const [pendingGoogleProfile, setPendingGoogleProfile] = useState<PendingGoogleProfile | null>(null);
+  const [googleAuthNotice, setGoogleAuthNotice] = useState<string | null>(null);
+  const [pendingAccountChoice, setPendingAccountChoice] = useState<PendingAccountChoice | null>(null);
 
-  // Sync with live backend in background if available
-  useEffect(() => {
-    const syncBackend = async () => {
-      try {
-        const res = await api.post('/auth/login', {
-          identifier: 'harshitha',
-          password: 'password123',
-        });
-        if (res.data?.success) {
-          setUser(res.data.user);
-          setToken(res.data.tokens.accessToken);
-          setAuthToken(res.data.tokens.accessToken);
-        }
-      } catch (err) {
-        // Fallback to pre-seeded demo user
-      }
-    };
-    syncBackend();
-  }, []);
-
-  const completeGoogleSignIn = async (accessToken: string): Promise<{ success: boolean; message?: string }> => {
-    const isLocalBackendOnRemoteHost =
-      typeof window !== 'undefined' &&
-      window.location.hostname !== 'localhost' &&
-      window.location.hostname !== '127.0.0.1' &&
-      API_BASE_URL.includes('localhost');
-
-    if (!isLocalBackendOnRemoteHost) {
-      try {
-        const res = await api.post('/auth/google', { accessToken }, { timeout: 5000 });
-        if (res.data?.success) {
-          const { user: googleUser, tokens } = res.data;
-          setUser(googleUser);
-          setToken(tokens.accessToken);
-          setAuthToken(tokens.accessToken);
-          setIsGoogleSession(true);
-          return { success: true };
-        }
-      } catch {
-        // Fall back to direct Google userinfo below
-      }
-    }
-
-    const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (!infoRes.ok) {
-      return { success: false, message: 'Failed to fetch Google profile.' };
-    }
-    const info = await infoRes.json();
-    const fallbackUser: User = {
-      id: info.sub || `google_${Date.now()}`,
-      fullName: info.name || 'Google User',
-      username: (info.email?.split('@')[0] || 'google_user').replace(/[^a-zA-Z0-9_]/g, '_'),
-      email: info.email || 'user@gmail.com',
-      profile: {
-        bio: 'Joined Besides with Google',
-        avatarUrl: info.picture || defaultDemoUser.profile?.avatarUrl,
-        locationVisibility: false,
-        themePreference: 'dark',
-      },
-      stats: { videos: 0, audience: 0, interests: 0 },
-    };
-    setUser(fallbackUser);
+  const applySession = (nextUser: User, accessToken: string, googleSession = false) => {
+    setUser(nextUser);
     setToken(accessToken);
-    setIsGoogleSession(true);
-    return { success: true };
+    setAuthToken(accessToken);
+    setIsGoogleSession(googleSession);
+    setPendingGoogleProfile(null);
+    setGoogleAuthNotice(null);
+    setPendingAccountChoice(null);
+  };
+
+  const completeGoogleFlow = async (
+    accessToken: string,
+    flow: 'login' | 'signup'
+  ): Promise<AuthResult> => {
+    try {
+      const res = await api.post('/auth/google', { accessToken, flow }, { timeout: 10000 });
+      const data = res.data;
+
+      if (flow === 'signup' && data?.verified && data?.googleProfile) {
+        setPendingGoogleProfile(data.googleProfile);
+        setGoogleAuthNotice(null);
+        return { success: true, googleSignupReady: true };
+      }
+
+      if (data?.requiresAccountChoice && Array.isArray(data.accounts)) {
+        const choice = {
+          selectionToken: data.selectionToken,
+          accounts: data.accounts,
+        };
+        setPendingAccountChoice(choice);
+        return {
+          success: false,
+          requiresAccountChoice: true,
+          selectionToken: data.selectionToken,
+          accounts: data.accounts,
+        };
+      }
+
+      if (data?.success && data?.user && data?.tokens?.accessToken) {
+        applySession(data.user, data.tokens.accessToken, true);
+        return { success: true };
+      }
+
+      return { success: false, message: data?.message || 'Google authentication failed' };
+    } catch (err: any) {
+      const errData = err?.response?.data;
+      if (errData?.status === 'no_account' && errData?.googleProfile) {
+        const notice =
+          errData?.message || 'No account found with this Google email. Please Sign Up first!';
+        setPendingGoogleProfile(errData.googleProfile);
+        setGoogleAuthNotice(notice);
+        return {
+          success: false,
+          noAccount: true,
+          message: notice,
+        };
+      }
+      return {
+        success: false,
+        message: errData?.message || 'Google sign-in failed. Please try again.',
+      };
+    }
   };
 
   // Preload Google Identity Services on Web & handle OAuth redirect callback (#access_token=...)
@@ -164,121 +200,122 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (window.location.hash && window.location.hash.includes('access_token=')) {
       const params = new URLSearchParams(window.location.hash.substring(1));
       const accessToken = params.get('access_token');
+      let flow: 'login' | 'signup' = 'login';
+      try {
+        const savedFlow = window.sessionStorage.getItem(GOOGLE_FLOW_STORAGE_KEY);
+        if (savedFlow === 'signup') flow = 'signup';
+        window.sessionStorage.removeItem(GOOGLE_FLOW_STORAGE_KEY);
+      } catch {}
+
       if (accessToken) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
         setIsLoading(true);
-        completeGoogleSignIn(accessToken).finally(() => setIsLoading(false));
+        completeGoogleFlow(accessToken, flow).finally(() => setIsLoading(false));
       }
     }
   }, []);
 
-  const login = async (identifier: string, password: string) => {
+  const login = async (identifier: string, password: string): Promise<AuthResult> => {
     setIsLoading(true);
     try {
       const res = await api.post('/auth/login', { identifier, password });
-      if (res.data?.success) {
-        const { user: loggedInUser, tokens } = res.data;
-        setUser(loggedInUser);
-        setToken(tokens.accessToken);
-        setAuthToken(tokens.accessToken);
-        setIsLoading(false);
+      const data = res.data;
+
+      if (data?.requiresAccountChoice && Array.isArray(data.accounts)) {
+        const choice = { selectionToken: data.selectionToken, accounts: data.accounts };
+        setPendingAccountChoice(choice);
+        return {
+          success: false,
+          requiresAccountChoice: true,
+          selectionToken: data.selectionToken,
+          accounts: data.accounts,
+        };
+      }
+
+      if (data?.success && data?.user && data?.tokens?.accessToken) {
+        applySession(data.user, data.tokens.accessToken, false);
         return { success: true };
       }
+
+      return { success: false, message: data?.message || 'Login failed' };
     } catch (err: any) {
-      // Backend offline or running standalone on Vercel
+      const msg = err?.response?.data?.message || 'Unable to log in. Please check your credentials.';
+      return { success: false, message: msg };
+    } finally {
+      setIsLoading(false);
     }
-
-    // Accept ANY credentials for client demo!
-    const cleanId = (identifier || 'harshitha').trim().toLowerCase().replace(/[@\.\s]/g, '_');
-    const matchedMock = (MOCK_USERS as any)[cleanId];
-
-    const resolvedUser: User = matchedMock
-      ? {
-          ...matchedMock,
-          stats: {
-            ...matchedMock.stats,
-            videos: typeof matchedMock.stats.videos === 'number' ? matchedMock.stats.videos : 124,
-          },
-        }
-      : {
-          id: cleanId,
-          fullName: identifier.includes('@')
-            ? identifier.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-            : identifier.charAt(0).toUpperCase() + identifier.slice(1),
-          username: cleanId,
-          email: identifier.includes('@') ? identifier : `${cleanId}@besides.app`,
-          profile: {
-            bio: 'Besides Creator ✨ | Sharing moments & connecting nearby',
-            avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500',
-            locationVisibility: true,
-            themePreference: 'dark',
-          },
-          voiceBio: {
-            audioUrl: 'https://actions.google.com/sounds/v1/water/rain_heavy.ogg',
-            duration: 7.0,
-          },
-          stats: {
-            videos: 24,
-            audience: '4.8K',
-            interests: 156,
-          },
-        };
-
-    setUser(resolvedUser);
-    setToken('demo-jwt-token-besides-client');
-    setAuthToken('demo-jwt-token-besides-client');
-    setIsLoading(false);
-    return { success: true };
   };
 
-  const register = async (fullName: string, username: string, email: string, password: string) => {
+  const selectAccount = async (selectionToken: string, userId: string): Promise<AuthResult> => {
     setIsLoading(true);
     try {
-      const res = await api.post('/auth/register', { fullName, username, email, password });
-      if (res.data?.success) {
-        const { user: registeredUser, tokens } = res.data;
-        setUser(registeredUser);
-        setToken(tokens.accessToken);
-        setAuthToken(tokens.accessToken);
-        setIsLoading(false);
+      const res = await api.post('/auth/select-account', { selectionToken, userId });
+      if (res.data?.success && res.data?.user && res.data?.tokens?.accessToken) {
+        applySession(res.data.user, res.data.tokens.accessToken, isGoogleSession);
         return { success: true };
       }
+      return { success: false, message: res.data?.message || 'Could not sign into selected account' };
     } catch (err: any) {
-      // Backend offline or on Vercel
+      return {
+        success: false,
+        message: err?.response?.data?.message || 'Account selection expired, please try again.',
+      };
+    } finally {
+      setIsLoading(false);
     }
-
-    // Universal registration for demo
-    const cleanUsername = (username || 'user').trim().toLowerCase().replace(/[@\.\s]/g, '_');
-    const newUser: User = {
-      id: cleanUsername,
-      fullName: fullName.trim() || 'New User',
-      username: cleanUsername,
-      email: email.trim() || `${cleanUsername}@besides.app`,
-      profile: {
-        bio: 'Welcome to my Besides profile! ✨',
-        avatarUrl: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=500',
-        locationVisibility: true,
-        themePreference: 'dark',
-      },
-      voiceBio: {
-        audioUrl: 'https://actions.google.com/sounds/v1/water/rain_heavy.ogg',
-        duration: 6.0,
-      },
-      stats: {
-        videos: 0,
-        audience: 0,
-        interests: 0,
-      },
-    };
-
-    setUser(newUser);
-    setToken('demo-jwt-token-besides-client');
-    setAuthToken('demo-jwt-token-besides-client');
-    setIsLoading(false);
-    return { success: true };
   };
 
-  const loginWithGoogle = async (): Promise<{ success: boolean; message?: string }> => {
+  const sendSignupOtp = async (payload: {
+    fullName: string;
+    username: string;
+    email: string;
+    password: string;
+  }): Promise<AuthResult> => {
+    setIsLoading(true);
+    try {
+      const res = await api.post('/auth/send-signup-otp', payload);
+      return {
+        success: Boolean(res.data?.success),
+        message: res.data?.message,
+        smtpConfigured: res.data?.smtpConfigured,
+        devOtp: res.data?.devOtp,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.response?.data?.message || 'Failed to send verification code',
+      };
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const register = async (payload: {
+    fullName: string;
+    username: string;
+    email: string;
+    password: string;
+    otpCode?: string;
+  }): Promise<AuthResult> => {
+    setIsLoading(true);
+    try {
+      const res = await api.post('/auth/register', payload);
+      if (res.data?.success && res.data?.user && res.data?.tokens?.accessToken) {
+        applySession(res.data.user, res.data.tokens.accessToken, false);
+        return { success: true };
+      }
+      return { success: false, message: res.data?.message || 'Registration failed' };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.response?.data?.message || 'Registration failed. Please check your details.',
+      };
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const startGoogleAuth = async (flow: 'login' | 'signup'): Promise<AuthResult> => {
     const clientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
 
     if (!clientId) {
@@ -292,6 +329,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: 'Google Sign-In is currently configured for Web.' };
     }
 
+    try {
+      window.sessionStorage.setItem(GOOGLE_FLOW_STORAGE_KEY, flow);
+    } catch {}
+
     const startRedirectFlow = () => {
       const redirectUri = encodeURIComponent(window.location.origin);
       const scope = encodeURIComponent('openid email profile');
@@ -302,7 +343,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setIsLoading(true);
     try {
-      // If GSI is already preloaded, trigger popup synchronously inside click gesture
       if ((window as any).google?.accounts?.oauth2) {
         const accessToken = await new Promise<string>((resolve, reject) => {
           const tokenClient = (window as any).google.accounts.oauth2.initTokenClient({
@@ -332,12 +372,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           tokenClient.requestAccessToken({ prompt: 'select_account' });
         });
 
-        const result = await completeGoogleSignIn(accessToken);
+        const result = await completeGoogleFlow(accessToken, flow);
         setIsLoading(false);
         return result;
       }
 
-      // If GSI script hasn't finished loading yet, use standard OAuth redirect flow
       startRedirectFlow();
       return { success: false, message: 'Redirecting to Google...' };
     } catch (err: any) {
@@ -346,15 +385,69 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const completeGoogleSignup = async (payload: {
+    username: string;
+    fullName: string;
+    password: string;
+  }): Promise<AuthResult> => {
+    if (!pendingGoogleProfile?.verificationToken) {
+      return {
+        success: false,
+        message: 'Google verification session expired. Please tap Sign up with Google again.',
+      };
+    }
+
+    setIsLoading(true);
+    try {
+      const res = await api.post('/auth/google-signup-complete', {
+        verificationToken: pendingGoogleProfile.verificationToken,
+        username: payload.username,
+        fullName: payload.fullName,
+        password: payload.password,
+      });
+
+      if (res.data?.success && res.data?.user && res.data?.tokens?.accessToken) {
+        applySession(res.data.user, res.data.tokens.accessToken, true);
+        return { success: true };
+      }
+
+      return { success: false, message: res.data?.message || 'Failed to complete Google sign-up' };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.response?.data?.message || 'Failed to complete Google sign-up',
+      };
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const clearPendingGoogle = () => {
+    setPendingGoogleProfile(null);
+    setGoogleAuthNotice(null);
+  };
+
+  const clearPendingAccountChoice = () => {
+    setPendingAccountChoice(null);
+  };
+
   const logout = () => {
     setUser(null);
     setToken(null);
     setAuthToken(null);
     setIsGoogleSession(false);
+    setPendingGoogleProfile(null);
+    setGoogleAuthNotice(null);
+    setPendingAccountChoice(null);
   };
 
   const updateUser = (updated: Partial<User>) => {
     setUser((prev) => (prev ? { ...prev, ...updated } : null));
+  };
+
+  const setSessionToken = (newToken: string) => {
+    setToken(newToken);
+    setAuthToken(newToken);
   };
 
   const refreshUser = async () => {
@@ -375,11 +468,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         isLoading,
         isGoogleSession,
+        pendingGoogleProfile,
+        googleAuthNotice,
+        pendingAccountChoice,
         login,
-        loginWithGoogle,
+        selectAccount,
+        sendSignupOtp,
         register,
+        startGoogleAuth,
+        completeGoogleSignup,
+        clearPendingGoogle,
+        clearPendingAccountChoice,
         logout,
         updateUser,
+        setSessionToken,
         refreshUser,
       }}
     >
