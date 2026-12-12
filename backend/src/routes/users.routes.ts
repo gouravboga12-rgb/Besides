@@ -331,12 +331,21 @@ router.post('/:id/follow', authenticateToken, async (req: AuthenticatedRequest, 
   }
 });
 
-// Get user videos / moments
+// Get user videos / moments (strictly isolated to the target user by id or @username)
 router.get('/:id/videos', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    const cleanHandle = normalizeUsername(id);
+    const targetUser = await prisma.user.findFirst({
+      where: { OR: [{ id }, ...(cleanHandle ? [{ username: cleanHandle }] : [])] },
+      select: { id: true },
+    });
+    if (!targetUser) {
+      return res.json({ success: true, videos: [] });
+    }
+
     const videos = await prisma.video.findMany({
-      where: { userId: id },
+      where: { userId: targetUser.id, status: 'published' },
       orderBy: { createdAt: 'desc' },
       include: {
         user: {
@@ -354,6 +363,47 @@ router.get('/:id/videos', async (req: Request, res: Response) => {
     });
 
     return res.json({ success: true, videos });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+});
+
+// Get videos liked by target user (strictly isolated to that account)
+router.get('/:id/liked', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const cleanHandle = normalizeUsername(id);
+    const targetUser = await prisma.user.findFirst({
+      where: { OR: [{ id }, ...(cleanHandle ? [{ username: cleanHandle }] : [])] },
+      select: { id: true },
+    });
+    if (!targetUser) {
+      return res.json({ success: true, videos: [] });
+    }
+
+    const likes = await prisma.videoLike.findMany({
+      where: { userId: targetUser.id },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        video: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                username: true,
+                fullName: true,
+                profile: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    return res.json({
+      success: true,
+      videos: likes.map((l) => l.video).filter((v) => v && v.status === 'published'),
+    });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: 'Internal server error' });
   }

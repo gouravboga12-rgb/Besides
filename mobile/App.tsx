@@ -49,6 +49,7 @@ const MainNavigator: React.FC = () => {
   const [selectedConversation, setSelectedConversation] = useState<any | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [focusedReelId, setFocusedReelId] = useState<string | null>(null);
+  const [profileRefreshKey, setProfileRefreshKey] = useState(0);
   const [lastMessageEvent, setLastMessageEvent] = useState<{
     conversationId: string;
     text: string;
@@ -142,7 +143,10 @@ const MainNavigator: React.FC = () => {
       <MobileFrame>
         <CreateVideoScreen
           onClose={() => setCurrentScreen('main')}
-          onPublishSuccess={() => setCurrentScreen('main')}
+          onPublishSuccess={() => {
+            setProfileRefreshKey((k) => k + 1);
+            setCurrentScreen('main');
+          }}
         />
       </MobileFrame>
     );
@@ -208,9 +212,15 @@ const MainNavigator: React.FC = () => {
       <MobileFrame>
         <ProfileScreen
           userId={selectedProfileId}
+          refreshKey={profileRefreshKey}
           onBack={() => setCurrentScreen('main')}
           onOpenSettings={() => setCurrentScreen('settings')}
           onMessageUser={handleOpenDirectChat}
+          onSelectVideo={(item) => {
+            setFocusedReelId(item.id);
+            setActiveTab('home');
+            setCurrentScreen('main');
+          }}
         />
       </MobileFrame>
     );
@@ -352,7 +362,13 @@ const MainNavigator: React.FC = () => {
             <View style={styles.tabContentPane}>
               <ProfileScreen
                 userId={user?.id}
+                refreshKey={profileRefreshKey}
                 onOpenSettings={() => setCurrentScreen('settings')}
+                onSelectVideo={(item) => {
+                  setFocusedReelId(item.id);
+                  setActiveTab('home');
+                  setCurrentScreen('main');
+                }}
               />
             </View>
           )}

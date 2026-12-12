@@ -38,6 +38,15 @@ const api = axios.create({
   },
 });
 
+// Let Axios / browser XHR compute the multipart boundary automatically for FormData
+api.interceptors.request.use((config) => {
+  if (typeof FormData !== 'undefined' && config.data instanceof FormData && config.headers) {
+    delete (config.headers as any)['Content-Type'];
+    delete (config.headers as any)['content-type'];
+  }
+  return config;
+});
+
 let storedToken: string | null = null;
 let storedAdminKey: string = '';
 
@@ -103,6 +112,20 @@ export const fetchLiveFeed = async (
       ...(randomize ? { randomize: '1' } : {}),
       _t: Date.now(),
     },
+  });
+  return res.data?.videos || [];
+};
+
+export const fetchUserVideos = async (identifier: string) => {
+  const res = await api.get(`/users/${encodeURIComponent(identifier)}/videos`, {
+    params: { _t: Date.now() },
+  });
+  return res.data?.videos || [];
+};
+
+export const fetchUserLikedVideos = async (identifier: string) => {
+  const res = await api.get(`/users/${encodeURIComponent(identifier)}/liked`, {
+    params: { _t: Date.now() },
   });
   return res.data?.videos || [];
 };

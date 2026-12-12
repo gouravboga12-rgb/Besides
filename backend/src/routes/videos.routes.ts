@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import jwt from 'jsonwebtoken';
 import prisma from '../prisma';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
 import { upload } from '../utils/upload';
@@ -6,13 +7,26 @@ import { uploadFileToStorage, createPresignedUploadUrl } from '../utils/s3';
 
 const router = Router();
 
+const extractOptionalUserId = (req: Request): string | null => {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  const secret = process.env.JWT_ACCESS_SECRET;
+  if (!token || !secret) return null;
+  try {
+    const decoded: any = jwt.verify(token, secret);
+    return decoded?.userId || null;
+  } catch {
+    return null;
+  }
+};
+
 // Get Video Feed (For You & Following)
 router.get('/feed', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const feedType = (req.query.type as string) || 'for_you';
     const topic = ((req.query.topic as string) || '').trim();
     const randomize = req.query.randomize === '1' || req.query.randomize === 'true';
-    const currentUserId = req.headers['authorization'] ? (req as any).userId : null;
+    const currentUserId = (req as any).userId || extractOptionalUserId(req);
     const limit = parseInt(req.query.limit as string) || 20;
     const page = parseInt(req.query.page as string) || 1;
     const skip = (page - 1) * limit;
@@ -129,19 +143,20 @@ router.get('/feed', async (req: AuthenticatedRequest, res: Response) => {
   }
 });
 
-// Upload Video
+// Upload Video or Photo Moment
 router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCount: 1 }, { name: 'thumbnail', maxCount: 1 }]), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.userId!;
-    const { caption, hashtags: rawHashtags, duration } = req.body;
+    const { caption, hashtags: rawHashtags, duration, category, mediaType: rawMediaType } = req.body;
 
     let videoUrl = req.body.videoUrl;
     let thumbnailUrl = req.body.thumbnailUrl;
 
     const files = req.files as { [fieldname: string]: Express.Multer.File[] };
+    const uploadedMain = files?.video?.[0];
 
-    if (files?.video?.[0]) {
-      videoUrl = await uploadFileToStorage(files.video[0], 'videos');
+    if (uploadedMain) {
+      videoUrl = await uploadFileToStorage(uploadedMain, 'videos');
     }
     if (files?.thumbnail?.[0]) {
       thumbnailUrl = await uploadFileToStorage(files.thumbnail[0], 'thumbnails');
@@ -151,13 +166,31 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
       return res.status(400).json({ success: false, message: 'Video file or videoUrl is required' });
     }
 
+    const detectedMediaType =
+      rawMediaType === 'image' || uploadedMain?.mimetype?.startsWith('image/')
+        ? 'image'
+        : 'video';
+
+    const resolvedThumb =
+      thumbnailUrl ||
+      (detectedMediaType === 'image'
+        ? videoUrl
+        : 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=500');
+
     const video = await prisma.video.create({
       data: {
         userId,
         videoUrl,
-        thumbnailUrl: thumbnailUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500',
+        thumbnailUrl: resolvedThumb,
         caption: caption || '',
+        category: category || 'General',
+        mediaType: detectedMediaType,
         duration: duration ? parseFloat(duration) : 15.0,
+      },
+      include: {
+        user: {
+          select: { id: true, username: true, fullName: true, profile: true },
+        },
       },
     });
 

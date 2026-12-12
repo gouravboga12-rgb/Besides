@@ -103,10 +103,13 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [capturedMedia, setCapturedMedia] = useState<{
     type: 'photo' | 'video';
     uri: string;
+    mimeType?: string;
   } | null>(null);
   const [caption, setCaption] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [hasLiveWebcam, setHasLiveWebcam] = useState(false);
 
   // Animations
   const flashAnim = useRef(new Animated.Value(0)).current;
@@ -130,9 +133,11 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           if (webcamVideoRef.current) {
             webcamVideoRef.current.srcObject = stream;
             webcamVideoRef.current.play().catch(() => {});
+            setHasLiveWebcam(true);
           }
         })
         .catch(() => {
+          setHasLiveWebcam(false);
           // Camera permission denied or not available; fallback to high-def simulated viewfinder
         });
     }
@@ -285,9 +290,11 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       });
       if (!result.canceled && result.assets?.[0]) {
         const asset = result.assets[0];
+        setUploadError(null);
         setCapturedMedia({
           type: asset.type === 'video' ? 'video' : 'photo',
           uri: asset.uri,
+          mimeType: (asset as any).mimeType || (asset.type === 'video' ? 'video/mp4' : 'image/jpeg'),
         });
       }
     } catch {
@@ -305,44 +312,63 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     setRecordedSeconds(0);
     progressAnim.setValue(0);
     setCaption('');
+    setUploadError(null);
   };
 
   // Post Moment / Publish directly to Backend + S3
   const handlePostMoment = async () => {
+    if (!capturedMedia?.uri) {
+      setUploadError('Please capture or upload a video or photo first.');
+      return;
+    }
+    setUploadError(null);
     setIsSubmitting(true);
     try {
       const formData = new FormData();
       formData.append('caption', caption || 'Shared on Besides');
       formData.append('category', 'General');
-      if (capturedMedia?.uri) {
-        if (Platform.OS === 'web' && (capturedMedia.uri.startsWith('blob:') || capturedMedia.uri.startsWith('data:'))) {
-          const resp = await fetch(capturedMedia.uri);
-          const blob = await resp.blob();
-          const ext = capturedMedia.type === 'video' ? 'mp4' : 'jpg';
-          formData.append('video', blob as any, `upload_${Date.now()}.${ext}`);
-        } else if (capturedMedia.uri.startsWith('http')) {
-          formData.append('videoUrl', capturedMedia.uri);
-        } else {
-          formData.append('video', {
-            uri: capturedMedia.uri,
-            name: `upload_${Date.now()}.${capturedMedia.type === 'video' ? 'mp4' : 'jpg'}`,
-            type: capturedMedia.type === 'video' ? 'video/mp4' : 'image/jpeg',
-          } as any);
-        }
+      formData.append('mediaType', capturedMedia.type === 'photo' ? 'image' : 'video');
+      if (recordedSeconds > 0) {
+        formData.append('duration', String(recordedSeconds));
       }
 
-      await api.post('/videos/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 60000,
-      });
-    } catch {
-      // Proceed cleanly even if offline
-    } finally {
-      setIsSubmitting(false);
+      if (Platform.OS === 'web' && (capturedMedia.uri.startsWith('blob:') || capturedMedia.uri.startsWith('data:'))) {
+        const resp = await fetch(capturedMedia.uri);
+        const blob = await resp.blob();
+        const mime = capturedMedia.mimeType || blob.type || (capturedMedia.type === 'video' ? 'video/mp4' : 'image/jpeg');
+        const ext =
+          mime.includes('webm')
+            ? 'webm'
+            : mime.includes('quicktime')
+              ? 'mov'
+              : mime.includes('png')
+                ? 'png'
+                : capturedMedia.type === 'video'
+                  ? 'mp4'
+                  : 'jpg';
+        formData.append('video', blob as any, `upload_${Date.now()}.${ext}`);
+      } else if (capturedMedia.uri.startsWith('http')) {
+        formData.append('videoUrl', capturedMedia.uri);
+      } else {
+        const mime = capturedMedia.mimeType || (capturedMedia.type === 'video' ? 'video/mp4' : 'image/jpeg');
+        const ext = capturedMedia.type === 'video' ? 'mp4' : 'jpg';
+        formData.append('video', {
+          uri: capturedMedia.uri,
+          name: `upload_${Date.now()}.${ext}`,
+          type: mime,
+        } as any);
+      }
+
+      await api.post('/videos/upload', formData, { timeout: 120000 });
       setIsSuccess(true);
       setTimeout(() => {
         onPublishSuccess();
-      }, 400);
+      }, 450);
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Upload failed. Please sign in and try again.';
+      setUploadError(msg);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -412,6 +438,12 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
 
         {/* Bottom Post Form */}
         <View style={styles.postCardContainer}>
+          {uploadError ? (
+            <View style={{ backgroundColor: 'rgba(239, 68, 68, 0.2)', borderColor: '#EF4444', borderWidth: 1, borderRadius: 10, padding: 8, marginBottom: 8 }}>
+              <Text style={{ color: '#FCA5A5', fontSize: 12, fontWeight: '600' }}>{uploadError}</Text>
+            </View>
+          ) : null}
+
           {/* Caption Input */}
           <View style={styles.captionInputWrapper}>
             <TextInput
@@ -494,16 +526,18 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           />
         ) : null}
 
-        {/* High-def Studio / Viewfinder Fallback Backdrop */}
-        <Image
-          source={{
-            uri: isFrontCamera
-              ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=900'
-              : 'https://images.unsplash.com/photo-1514565131-fce0801e5785?w=900',
-          }}
-          style={StyleSheet.absoluteFillObject}
-          resizeMode="cover"
-        />
+        {/* High-def Studio / Viewfinder Fallback Backdrop (shown only when live webcam is unavailable) */}
+        {(!hasLiveWebcam || Platform.OS !== 'web') && (
+          <Image
+            source={{
+              uri: isFrontCamera
+                ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=900'
+                : 'https://images.unsplash.com/photo-1514565131-fce0801e5785?w=900',
+            }}
+            style={StyleSheet.absoluteFillObject}
+            resizeMode="cover"
+          />
+        )}
 
         {/* Selected Filter Tint */}
         <View style={[StyleSheet.absoluteFillObject, { backgroundColor: selectedFilter.color }]} />

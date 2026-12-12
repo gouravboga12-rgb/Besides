@@ -33,7 +33,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Audio } from 'expo-av';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import api, { fetchLiveFeed, getSyncSocket } from '../services/api';
+import api, { fetchUserVideos, fetchUserLikedVideos, getSyncSocket } from '../services/api';
 import { UsernameField, UsernameAvailabilityStatus } from '../components/UsernameField';
 import { validateUsername } from '../utils/username';
 import * as ImagePicker from 'expo-image-picker';
@@ -43,6 +43,7 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 interface ProfileScreenProps {
   userId?: string;
+  refreshKey?: number;
   onOpenSettings: () => void;
   onBack?: () => void;
   onSelectVideo?: (video: any) => void;
@@ -108,12 +109,13 @@ const resolveProfileData = (targetId: string, authUser: any) => {
     fullName: targetId.replace('.', ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()),
     username: targetId,
     avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500',
-    stats: { moments: 5, audience: '10K', interests: 50 },
+    stats: { moments: 0, audience: 0, interests: 0 },
   };
 };
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   userId,
+  refreshKey = 0,
   onOpenSettings,
   onBack,
   onSelectVideo,
@@ -165,47 +167,56 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   const syncProfileMoments = async () => {
+    const targetIdentifier = isOtherUser
+      ? userId
+      : authUser?.id || authUser?.username || profileData.username;
+    if (!targetIdentifier) {
+      setMoments([]);
+      setLikedMoments([]);
+      return;
+    }
+
     try {
-      const live = await fetchLiveFeed('for_you');
-      if (Array.isArray(live)) {
-        const userMoments = live
-          .filter(
-            (v: any) =>
-              v.user?.username === profileData.username ||
-              v.user?.id === authUser?.id ||
-              (!isOtherUser && v.user?.username === authUser?.username)
-          )
-          .map((v: any) => ({
-            id: v.id,
-            videoUrl: v.videoUrl,
-            thumbnailUrl:
-              v.thumbnailUrl ||
-              (v.mediaType === 'image'
-                ? v.videoUrl
-                : 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400'),
-            views: v.viewCount || 0,
-            caption: v.caption,
-          }));
-        setMoments(userMoments);
-        if (userMoments.length > 0) {
-          setProfileData((prev: any) => ({
-            ...prev,
-            stats: { ...prev.stats, moments: userMoments.length },
-          }));
-        }
-        const userLiked = live
-          .filter((v: any) => v.isLiked)
-          .map((v: any) => ({
-            id: v.id,
-            videoUrl: v.videoUrl,
-            thumbnailUrl:
-              v.thumbnailUrl ||
-              'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400',
-            views: v.viewCount || 0,
-          }));
-        setLikedMoments(userLiked);
-      }
-    } catch {}
+      const [videosList, likedList] = await Promise.all([
+        fetchUserVideos(targetIdentifier),
+        fetchUserLikedVideos(targetIdentifier).catch(() => []),
+      ]);
+
+      const mappedMoments = (Array.isArray(videosList) ? videosList : []).map((v: any) => ({
+        id: v.id,
+        videoUrl: v.videoUrl,
+        mediaType: v.mediaType,
+        thumbnailUrl:
+          v.thumbnailUrl ||
+          (v.mediaType === 'image'
+            ? v.videoUrl
+            : 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400'),
+        views: v.viewCount || 0,
+        caption: v.caption,
+      }));
+      setMoments(mappedMoments);
+      setProfileData((prev: any) => ({
+        ...prev,
+        stats: { ...prev.stats, moments: mappedMoments.length },
+      }));
+
+      const mappedLiked = (Array.isArray(likedList) ? likedList : []).map((v: any) => ({
+        id: v.id,
+        videoUrl: v.videoUrl,
+        mediaType: v.mediaType,
+        thumbnailUrl:
+          v.thumbnailUrl ||
+          (v.mediaType === 'image'
+            ? v.videoUrl
+            : 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400'),
+        views: v.viewCount || 0,
+        caption: v.caption,
+      }));
+      setLikedMoments(mappedLiked);
+    } catch {
+      setMoments([]);
+      setLikedMoments([]);
+    }
   };
 
   useEffect(() => {
@@ -218,7 +229,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     return () => {
       if (socket) socket.off('admin:content_updated', syncProfileMoments);
     };
-  }, [profileData.username]);
+  }, [userId, authUser?.id, authUser?.username, isOtherUser, refreshKey]);
 
   const handleUploadAvatar = async () => {
     if (isOtherUser || uploadingAvatar) return;
@@ -800,7 +811,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   <Image source={{ uri: item.thumbnailUrl }} style={styles.gridThumb} />
                   <View style={styles.gridOverlay}>
                     <Play size={10} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 4 }} />
-                    <Text style={styles.gridViews}>{item.views || '1.2K'}</Text>
+                    <Text style={styles.gridViews}>{item.views ?? 0}</Text>
                   </View>
                 </TouchableOpacity>
               ))}
@@ -820,8 +831,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </View>
           )}
 
-          {/* TAB 3: LIKED EMPTY STATE (Matching Screenshot 3) */}
-          {activeTab === 'liked' && (
+          {/* TAB 3: LIKED */}
+          {activeTab === 'liked' && likedMoments.length === 0 && (
             <View style={styles.emptyStateContainer}>
               <View style={styles.emptyIconBadge}>
                 <Heart size={28} color={colors.primary} strokeWidth={2.4} />
@@ -830,6 +841,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <Text style={styles.emptySubtitle}>
                 Moments and video comments you like will appear here.
               </Text>
+            </View>
+          )}
+          {activeTab === 'liked' && likedMoments.length > 0 && (
+            <View style={styles.videoGrid}>
+              {likedMoments.map((item, idx) => (
+                <TouchableOpacity
+                  key={item.id || idx}
+                  style={styles.gridCard}
+                  onPress={() => onSelectVideo && onSelectVideo(item)}
+                  activeOpacity={0.8}
+                >
+                  <Image source={{ uri: item.thumbnailUrl }} style={styles.gridThumb} />
+                  <View style={styles.gridOverlay}>
+                    <Play size={10} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 4 }} />
+                    <Text style={styles.gridViews}>{item.views ?? 0}</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
             </View>
           )}
         </View>
