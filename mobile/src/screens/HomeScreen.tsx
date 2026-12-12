@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  ActivityIndicator,
+  AppState,
   View,
   Text,
   StyleSheet,
@@ -165,10 +167,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             },
             videoUrl: v.videoUrl,
             thumbnailUrl:
-              v.thumbnailUrl ||
-              (v.mediaType === 'image'
-                ? v.videoUrl
-                : 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=800'),
+              v.thumbnailUrl || (v.mediaType === 'image' ? v.videoUrl : null),
             caption: v.caption || '',
             music: { title: 'Original Audio', artist: v.user?.username || 'besides' },
             likeCount: v.likeCount || 0,
@@ -369,7 +368,49 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   ).current;
 
   // Mute state
-  const [isMuted, setIsMuted] = useState(true);
+  const [isMuted, setIsMuted] = useState<boolean>(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const saved = window.localStorage.getItem('besides_reels_muted');
+      if (saved === '0') return false;
+      if (saved === '1') return true;
+    }
+    return true;
+  });
+  const [appState, setAppState] = useState(AppState.currentState);
+  const [bufferingById, setBufferingById] = useState<Record<string, boolean>>({});
+  const [errorById, setErrorById] = useState<Record<string, boolean>>({});
+  const [retryKeyById, setRetryKeyById] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setAppState(nextState);
+    });
+    return () => sub.remove();
+  }, []);
+
+  const toggleGlobalMute = () => {
+    setIsMuted((prev) => {
+      const next = !prev;
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('besides_reels_muted', next ? '1' : '0');
+        } catch {}
+      }
+      showToastNotice(next ? 'Muted' : 'Sound On');
+      return next;
+    });
+  };
+
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 85 }).current;
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: any[] }) => {
+    if (viewableItems && viewableItems.length > 0 && typeof viewableItems[0].index === 'number') {
+      const nextIdx = viewableItems[0].index;
+      setCurrentIndex((prev) => {
+        if (prev !== nextIdx) setIsPaused(false);
+        return nextIdx;
+      });
+    }
+  }).current;
 
   // Play/pause states
   const [isPaused, setIsPaused] = useState(false);
@@ -621,20 +662,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   // 1. RENDER FULL-SCREEN VERTICAL REEL ITEM
   // =========================================================================
   const renderVideoItem = ({ item, index }: { item: any; index: number }) => {
-    const isFocused = index === currentIndex && !isDeckMode && isVisible;
+    const isFocused = index === currentIndex && !isDeckMode && isVisible && appState === 'active';
     const cardHeight = containerHeight > 0 ? containerHeight : 660;
 
     return (
       <View style={[styles.videoContainer, { height: cardHeight }]}>
         {/* Poster / Fallback preview */}
-        <Image
-          source={{ uri: item.thumbnailUrl }}
-          style={StyleSheet.absoluteFillObject}
-          resizeMode="cover"
-        />
+        {item.thumbnailUrl ? (
+          <Image
+            source={{ uri: item.thumbnailUrl }}
+            style={StyleSheet.absoluteFillObject}
+            resizeMode="contain"
+          />
+        ) : null}
 
         {/* Full-screen Video Player */}
         <Video
+          key={`${item.id}-${retryKeyById[item.id] || 0}`}
           source={{ uri: item.videoUrl }}
           style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
           videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
@@ -643,7 +687,41 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           isLooping
           isMuted={isMuted}
           useNativeControls={false}
+          onLoadStart={() => {
+            setBufferingById((prev) => ({ ...prev, [item.id]: true }));
+            setErrorById((prev) => ({ ...prev, [item.id]: false }));
+          }}
+          onReadyForDisplay={() => {
+            setBufferingById((prev) => ({ ...prev, [item.id]: false }));
+          }}
+          onError={() => {
+            setBufferingById((prev) => ({ ...prev, [item.id]: false }));
+            setErrorById((prev) => ({ ...prev, [item.id]: true }));
+          }}
         />
+
+        {isFocused && bufferingById[item.id] && !errorById[item.id] && (
+          <View style={styles.centerPlayPauseOverlay} pointerEvents="none">
+            <ActivityIndicator size="large" color="#FFFFFF" />
+          </View>
+        )}
+
+        {isFocused && errorById[item.id] && (
+          <TouchableOpacity
+            style={styles.centerPlayPauseOverlay}
+            onPress={() => {
+              setErrorById((prev) => ({ ...prev, [item.id]: false }));
+              setRetryKeyById((prev) => ({ ...prev, [item.id]: (prev[item.id] || 0) + 1 }));
+            }}
+            activeOpacity={0.85}
+          >
+            <View style={{ backgroundColor: 'rgba(0,0,0,0.75)', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 14 }}>
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
+                Video unavailable — Tap to retry
+              </Text>
+            </View>
+          </TouchableOpacity>
+        )}
 
         {/* Soft vignette gradient */}
         <LinearGradient
@@ -674,7 +752,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {!isDeckMode && (
           <TouchableOpacity
             style={styles.muteButton}
-            onPress={() => setIsMuted(!isMuted)}
+            onPress={toggleGlobalMute}
             activeOpacity={0.8}
           >
             {isMuted ? (
@@ -1530,6 +1608,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           snapToInterval={containerHeight > 0 ? containerHeight : 660}
           snapToAlignment="start"
           decelerationRate="fast"
+          viewabilityConfig={viewabilityConfig}
+          onViewableItemsChanged={onViewableItemsChanged}
+          windowSize={3}
+          initialNumToRender={2}
+          maxToRenderPerBatch={2}
+          removeClippedSubviews={Platform.OS !== 'web'}
           style={styles.flatList}
         />
       )}
