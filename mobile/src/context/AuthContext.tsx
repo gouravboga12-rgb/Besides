@@ -111,6 +111,27 @@ const AuthContext = createContext<AuthContextType>({
 });
 
 const GOOGLE_FLOW_STORAGE_KEY = 'besides_google_oauth_flow';
+const AUTH_TOKEN_STORAGE_KEY = 'besides_auth_token';
+const AUTH_USER_STORAGE_KEY = 'besides_auth_user';
+const AUTH_GOOGLE_STORAGE_KEY = 'besides_auth_is_google';
+
+const saveStoredSession = (nextUser: User, accessToken: string, googleSession: boolean) => {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, accessToken);
+    window.localStorage.setItem(AUTH_USER_STORAGE_KEY, JSON.stringify(nextUser));
+    window.localStorage.setItem(AUTH_GOOGLE_STORAGE_KEY, googleSession ? '1' : '0');
+  } catch {}
+};
+
+const clearStoredSession = () => {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem(AUTH_USER_STORAGE_KEY);
+    window.localStorage.removeItem(AUTH_GOOGLE_STORAGE_KEY);
+  } catch {}
+};
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -129,6 +150,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPendingGoogleProfile(null);
     setGoogleAuthNotice(null);
     setPendingAccountChoice(null);
+    saveStoredSession(nextUser, accessToken, googleSession);
   };
 
   const completeGoogleFlow = async (
@@ -185,9 +207,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Preload Google Identity Services on Web & handle OAuth redirect callback (#access_token=...)
+  // Restore saved session on browser refresh & preload Google Identity Services on Web
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+
+    try {
+      const savedToken = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+      const savedUserRaw = window.localStorage.getItem(AUTH_USER_STORAGE_KEY);
+      const savedGoogle = window.localStorage.getItem(AUTH_GOOGLE_STORAGE_KEY) === '1';
+      if (savedToken && savedUserRaw) {
+        const parsedUser = JSON.parse(savedUserRaw) as User;
+        if (parsedUser?.id) {
+          setUser(parsedUser);
+          setToken(savedToken);
+          setAuthToken(savedToken);
+          setIsGoogleSession(savedGoogle);
+          api
+            .get('/auth/me')
+            .then((res) => {
+              if (res.data?.success && res.data?.user) {
+                setUser(res.data.user);
+                saveStoredSession(res.data.user, savedToken, savedGoogle);
+              }
+            })
+            .catch((err: any) => {
+              const status = err?.response?.status;
+              if (status === 401 || status === 403) {
+                logout();
+              }
+            });
+        }
+      }
+    } catch {}
 
     if (!document.querySelector('script[src="https://accounts.google.com/gsi/client"]')) {
       const script = document.createElement('script');
@@ -439,15 +490,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPendingGoogleProfile(null);
     setGoogleAuthNotice(null);
     setPendingAccountChoice(null);
+    clearStoredSession();
   };
 
   const updateUser = (updated: Partial<User>) => {
-    setUser((prev) => (prev ? { ...prev, ...updated } : null));
+    setUser((prev) => {
+      const next = prev ? { ...prev, ...updated } : null;
+      if (next && token) {
+        saveStoredSession(next, token, isGoogleSession);
+      }
+      return next;
+    });
   };
 
   const setSessionToken = (newToken: string) => {
     setToken(newToken);
     setAuthToken(newToken);
+    if (user) {
+      saveStoredSession(user, newToken, isGoogleSession);
+    }
   };
 
   const refreshUser = async () => {
@@ -455,6 +516,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await api.get('/auth/me');
       if (res.data?.success) {
         setUser(res.data.user);
+        if (token) {
+          saveStoredSession(res.data.user, token, isGoogleSession);
+        }
       }
     } catch (err) {
       console.log('Refresh user error:', err);
