@@ -713,9 +713,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   <div id="map"></div>
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
   <script>
-    mapboxgl.accessToken = '${
-      (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_MAPBOX_TOKEN) || ''
-    }';
+    mapboxgl.accessToken = '${process.env.EXPO_PUBLIC_MAPBOX_TOKEN || ''}';
     new mapboxgl.Map({
       container: 'map',
       style: '${mapLayer}' === 'satellite'

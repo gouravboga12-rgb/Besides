@@ -2,10 +2,8 @@ import axios from 'axios';
 import { Platform } from 'react-native';
 import { io, Socket } from 'socket.io-client';
 
-const ENV_API_URL =
-  typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL
-    ? process.env.EXPO_PUBLIC_API_URL.replace(/\/$/, '')
-    : null;
+const rawEnvApiUrl = process.env.EXPO_PUBLIC_API_URL || '';
+const ENV_API_URL = rawEnvApiUrl ? rawEnvApiUrl.replace(/\/$/, '') : null;
 
 const getWebApiUrl = () => {
   if (
