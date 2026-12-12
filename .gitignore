@@ -17,8 +17,14 @@ backend/prisma/*.db-journal
 
 # Environment variables
 .env
+**/.env
 *.env
+.env.*
 *.env.local
+backend/.env
+mobile/.env
+!.env.example
+!backend/.env.example
 *.pem
 
 # Temp & logs

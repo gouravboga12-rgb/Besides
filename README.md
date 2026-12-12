@@ -63,7 +63,7 @@ npm start
 ```
 
 #### Seeded Demo Accounts:
-All seeded users have password: `password123`
+Local demo accounts are created by `backend/prisma/seed.ts` (for local development only; see `backend/prisma/seed.ts` to configure or change seed credentials):
 - `harshitha` (Harshitha Rao - Creator with 124 videos, 18.4K followers, Voice Bio)
 - `anusha` (Anusha Sharma - Located 120m away from Harshitha on Radar Map)
 - `priya` (Priya Patel - Music lover & dancer, 210m away)
@@ -108,15 +108,6 @@ npm run ios
 
 ## 🌐 Production PostgreSQL & PostGIS Migration
 To switch the backend to PostgreSQL in production:
-1. Update `backend/.env`:
-   ```env
-   DATABASE_URL="postgresql://user:password@localhost:5432/besides_db?schema=public"
-   ```
-2. In `backend/prisma/schema.prisma`, change:
-   ```prisma
-   datasource db {
-     provider = "postgresql"
-     url      = env("DATABASE_URL")
-   }
-   ```
+1. Copy `backend/.env.example` to `backend/.env` (which is gitignored) and configure your database connection string and environment secrets locally on the server—never commit `.env` files or credentials to version control.
+2. In `backend/prisma/schema.prisma`, change `datasource db` provider from `"sqlite"` to `"postgresql"`.
 3. Run `npx prisma migrate dev --name init`.
