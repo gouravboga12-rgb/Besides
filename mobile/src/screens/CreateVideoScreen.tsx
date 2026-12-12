@@ -721,10 +721,10 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         {/* Selected Filter Tint */}
         <View style={[StyleSheet.absoluteFillObject, { backgroundColor: selectedFilter.color }]} />
 
-        {/* Beauty Soft Glow Overlay */}
+        {/* Beauty Soft Glow Overlay (neutral lighting, zero pink color cast) */}
         {isBeautyOn && (
           <LinearGradient
-            colors={['rgba(255, 200, 220, 0.14)', 'transparent', 'rgba(224, 40, 125, 0.12)']}
+            colors={['rgba(255, 255, 255, 0.08)', 'transparent', 'rgba(255, 255, 255, 0.05)']}
             style={StyleSheet.absoluteFillObject}
             pointerEvents="none"
           />
@@ -975,21 +975,32 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           </ScrollView>
         </View>
 
-        {/* 6B. SHUTTER & FLANKING EFFECT AVATARS ROW */}
+        {/* 6B. SHUTTER & QUICK NORMAL / FILTERS CONTROLS */}
         <View style={styles.shutterRow}>
-          {/* Left Flanking Effect Swatch (Glow Effect) */}
+          {/* Left Quick Action: Reset to Normal (no filter) */}
           <TouchableOpacity
             style={styles.flankingAvatarBtn}
-            onPress={() => setSelectedFilter(FILTER_PRESETS[1])}
+            onPress={() => {
+              setSelectedFilter(FILTER_PRESETS[0]);
+              setIsBeautyOn(false);
+              setShowFilterPicker(false);
+            }}
             activeOpacity={0.8}
           >
             <View
               style={[
                 styles.flankingAvatarRing,
-                { backgroundColor: FILTER_PRESETS[1].swatch },
-                selectedFilter.id === 'glow' && { borderColor: colors.primary, borderWidth: 2.5 },
+                {
+                  backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderColor: selectedFilter.id === 'normal' && !isBeautyOn ? colors.primary : 'rgba(255,255,255,0.4)',
+                  borderWidth: selectedFilter.id === 'normal' && !isBeautyOn ? 2.5 : 1.5,
+                },
               ]}
-            />
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>Normal</Text>
+            </View>
           </TouchableOpacity>
 
           {/* Center Main Shutter Button */}
@@ -1017,50 +1028,53 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             </LinearGradient>
           </TouchableOpacity>
 
-          {/* Right Flanking Effect Swatch (Neon Effect) */}
+          {/* Right Quick Action: Open Filters Drawer */}
           <TouchableOpacity
             style={styles.flankingAvatarBtn}
-            onPress={() => setSelectedFilter(FILTER_PRESETS[2])}
+            onPress={() => setShowFilterPicker((prev) => !prev)}
             activeOpacity={0.8}
           >
             <View
               style={[
                 styles.flankingAvatarRing,
-                { backgroundColor: FILTER_PRESETS[2].swatch },
-                selectedFilter.id === 'neon' && { borderColor: colors.primary, borderWidth: 2.5 },
+                {
+                  backgroundColor: selectedFilter.id === 'normal' ? 'rgba(15, 23, 42, 0.85)' : selectedFilter.swatch,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderColor: showFilterPicker ? colors.primary : 'rgba(255,255,255,0.4)',
+                },
               ]}
-            />
+            >
+              <Palette size={17} color="#FFFFFF" />
+            </View>
           </TouchableOpacity>
         </View>
 
-        {/* 6C. BOTTOM NAVIGATION BAR: [Upload] · [LIVE | CAMERA | CREATE] */}
+        {/* 6C. BOTTOM NAVIGATION BAR: [Upload] · [CAMERA | UPLOAD REEL] */}
         <View style={styles.bottomNavRow}>
           {/* Upload Real Video or Image Button */}
           <TouchableOpacity
-            style={[styles.galleryUploadBtn, { backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }]}
+            style={[
+              styles.galleryUploadBtn,
+              {
+                width: 'auto',
+                paddingHorizontal: 11,
+                backgroundColor: 'rgba(224, 40, 125, 0.28)',
+                borderColor: colors.primary,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+              },
+            ]}
             onPress={handleUploadFromGallery}
             activeOpacity={0.8}
           >
-            <ImageIcon size={20} color="#FFFFFF" />
+            <ImageIcon size={16} color="#FFFFFF" />
+            <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>Upload</Text>
           </TouchableOpacity>
 
-          {/* Center Tabs: [LIVE · CAMERA · CREATE] */}
+          {/* Center Tabs: [CAMERA · UPLOAD REEL] */}
           <View style={styles.centerBottomTabs}>
-            <TouchableOpacity
-              onPress={() => setActiveBottomTab('LIVE')}
-              style={styles.bottomTabItem}
-              activeOpacity={0.7}
-            >
-              <Text
-                style={[
-                  styles.bottomTabText,
-                  activeBottomTab === 'LIVE' && styles.bottomTabTextActive,
-                ]}
-              >
-                LIVE
-              </Text>
-            </TouchableOpacity>
-
             <TouchableOpacity
               onPress={() => setActiveBottomTab('CAMERA')}
               style={styles.bottomTabItem}
@@ -1080,7 +1094,10 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             </TouchableOpacity>
 
             <TouchableOpacity
-              onPress={() => setActiveBottomTab('CREATE')}
+              onPress={() => {
+                setActiveBottomTab('CREATE');
+                void handleUploadFromGallery();
+              }}
               style={styles.bottomTabItem}
               activeOpacity={0.7}
             >
@@ -1090,13 +1107,13 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                   activeBottomTab === 'CREATE' && styles.bottomTabTextActive,
                 ]}
               >
-                CREATE
+                UPLOAD REEL
               </Text>
             </TouchableOpacity>
           </View>
 
           {/* Right Spacer for optical centering */}
-          <View style={{ width: 44 }} />
+          <View style={{ width: 64 }} />
         </View>
       </View>
 
