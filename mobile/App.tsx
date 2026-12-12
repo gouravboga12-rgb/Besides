@@ -343,6 +343,10 @@ const MainNavigator: React.FC = () => {
                   setCurrentScreen('chat_detail');
                 }}
                 onOpenMap={() => setCurrentScreen('maps')}
+                onOpenProfile={(id) => {
+                  setSelectedProfileId(id);
+                  setCurrentScreen('view_profile');
+                }}
                 lastMessageEvent={lastMessageEvent}
               />
             </View>

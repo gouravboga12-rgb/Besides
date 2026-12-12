@@ -33,6 +33,7 @@ interface ChatScreenProps {
   onBack?: () => void;
   onOpenConversation: (conversation: any) => void;
   onOpenMap?: () => void;
+  onOpenProfile?: (userId: string) => void;
   lastMessageEvent?: { conversationId: string; text: string; timestamp: number } | null;
 }
 
@@ -52,6 +53,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   onBack,
   onOpenConversation,
   onOpenMap,
+  onOpenProfile,
   lastMessageEvent,
 }) => {
   const { colors, isDark } = useTheme();
@@ -728,7 +730,20 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                           {isSelected && <Check size={12} color="#FFF" />}
                         </View>
                       ) : (
-                        <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Chat</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                          {onOpenProfile && (
+                            <TouchableOpacity
+                              onPress={() => {
+                                setShowComposeModal(false);
+                                onOpenProfile(u.id);
+                              }}
+                              style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.08)' }}
+                            >
+                              <Text style={{ color: colors.textSecondary, fontSize: 11.5, fontWeight: '700' }}>Profile</Text>
+                            </TouchableOpacity>
+                          )}
+                          <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Chat</Text>
+                        </View>
                       )}
                     </TouchableOpacity>
                   );

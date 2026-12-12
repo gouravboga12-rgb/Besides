@@ -38,7 +38,7 @@ import { NewReplyModal } from './NewReplyModal';
 import { ShareReelModal } from '../components/ShareReelModal';
 import { ScrollView } from 'react-native';
 import { MOCK_DECK_REELS } from '../services/mockData';
-import { fetchLiveFeed, followUser, getSyncSocket, toggleLikeVideo, unfollowUser } from '../services/api';
+import { cancelFollowRequestApi, fetchLiveFeed, followUser, getSyncSocket, toggleLikeVideo, unfollowUser } from '../services/api';
 
 const TOPIC_CATEGORIES = ['All', 'Travel', 'Tech', 'Food', 'Music', 'Fitness', 'Fashion', 'Comedy'];
 
@@ -77,6 +77,7 @@ const INITIAL_REELS = [
     countLabel: '1/15',
     isLiked: false,
     isFollowing: false,
+    isDemo: true,
   },
   ...MOCK_DECK_REELS.slice(0, 14).map((item, idx) => ({
     id: item.id,
@@ -97,6 +98,7 @@ const INITIAL_REELS = [
     countLabel: `${idx + 2}/15`,
     isLiked: false,
     isFollowing: false,
+    isDemo: true,
   })),
 ];
 
@@ -159,6 +161,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             countLabel: `${idx + 1}/${live.length}`,
             isLiked: Boolean(v.isLiked),
             isFollowing: Boolean(v.isFollowing),
+            relationshipStatus: v.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING',
+            requestId: null,
+            isDemo: false,
           }));
           setVideos([...mapped, ...randomizedFallback.filter((m) => !mapped.some((r: any) => r.id === m.id))]);
         } else {
@@ -503,20 +508,44 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     });
   };
 
-  const toggleFollow = (index: number) => {
-    setVideos((prev) => {
-      const updated = [...prev];
-      const cur = updated[index];
-      if (!cur) return prev;
-      updated[index] = {
-        ...cur,
-        isFollowing: !cur.isFollowing,
-      };
-      if (cur.user?.id && cur.user.id !== 'official') {
-        (cur.isFollowing ? unfollowUser(cur.user.id) : followUser(cur.user.id)).catch(() => {});
+  const toggleFollow = async (index: number) => {
+    const cur = videos[index];
+    if (!cur || cur.isDemo || !cur.user?.id || cur.user.id === 'official') return;
+
+    const st = cur.relationshipStatus || (cur.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING');
+    try {
+      if (st === 'FOLLOWING' || st === 'MUTUAL') {
+        const r = await unfollowUser(cur.user.id);
+        setVideos((prev) =>
+          prev.map((v, i) =>
+            i === index
+              ? { ...v, isFollowing: false, relationshipStatus: r.relationshipStatus || 'NOT_FOLLOWING', requestId: null }
+              : v
+          )
+        );
+      } else if (st === 'REQUESTED' && cur.requestId) {
+        await cancelFollowRequestApi(cur.requestId);
+        setVideos((prev) =>
+          prev.map((v, i) =>
+            i === index ? { ...v, isFollowing: false, relationshipStatus: 'NOT_FOLLOWING', requestId: null } : v
+          )
+        );
+      } else {
+        const r = await followUser(cur.user.id);
+        setVideos((prev) =>
+          prev.map((v, i) =>
+            i === index
+              ? {
+                  ...v,
+                  isFollowing: Boolean(r.isFollowing),
+                  relationshipStatus: r.relationshipStatus || (r.isFollowing ? 'FOLLOWING' : 'REQUESTED'),
+                  requestId: r.requestId || null,
+                }
+              : v
+          )
+        );
       }
-      return updated;
-    });
+    } catch {}
   };
 
   const scrollToNext = () => {
@@ -690,31 +719,39 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <Text style={styles.creatorUsername}>{item.user.username}</Text>
               </TouchableOpacity>
 
-              {/* Follow Button (Besides Brand Colors) */}
-              <TouchableOpacity
-                onPress={() => toggleFollow(index)}
-                activeOpacity={0.85}
-              >
-                <LinearGradient
-                  colors={
-                    item.isFollowing
-                      ? ['rgba(255,255,255,0.25)', 'rgba(255,255,255,0.15)']
-                      : [colors.gradientStart, colors.gradientEnd]
-                  }
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.followButtonGradient}
+              {/* Follow Button (Real accounts: Follow / Following / Requested; Demo reels: badge) */}
+              {item.isDemo ? (
+                <View style={{ backgroundColor: 'rgba(255,255,255,0.16)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 12 }}>
+                  <Text style={{ color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' }}>Demo</Text>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  onPress={() => toggleFollow(index)}
+                  activeOpacity={0.85}
                 >
-                  {item.isFollowing ? (
-                    <View style={styles.followingRow}>
-                      <Check size={11} color="#FFFFFF" strokeWidth={3} style={{ marginRight: 3 }} />
-                      <Text style={styles.followButtonText}>Following</Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.followButtonText}>Follow</Text>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
+                  <LinearGradient
+                    colors={
+                      item.isFollowing || item.relationshipStatus === 'REQUESTED'
+                        ? ['rgba(255,255,255,0.25)', 'rgba(255,255,255,0.15)']
+                        : [colors.gradientStart, colors.gradientEnd]
+                    }
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.followButtonGradient}
+                  >
+                    {item.isFollowing ? (
+                      <View style={styles.followingRow}>
+                        <Check size={11} color="#FFFFFF" strokeWidth={3} style={{ marginRight: 3 }} />
+                        <Text style={styles.followButtonText}>Following</Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.followButtonText}>
+                        {item.relationshipStatus === 'REQUESTED' ? 'Requested' : 'Follow'}
+                      </Text>
+                    )}
+                  </LinearGradient>
+                </TouchableOpacity>
+              )}
             </View>
 
             {/* Caption */}
