@@ -39,12 +39,14 @@ import api, {
   cancelFollowRequestApi,
   deleteMyVideo,
   fetchFollowRequests,
+  fetchMyDrafts,
   fetchUserLikedVideos,
   fetchUserVideoReplies,
   fetchUserVideos,
   followUser,
   getSyncSocket,
   unfollowUser,
+  updateReelMetadata,
 } from '../services/api';
 import { UsernameField, UsernameAvailabilityStatus } from '../components/UsernameField';
 import { LocationAutocompleteField } from '../components/LocationAutocompleteField';
@@ -166,6 +168,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   // Moments list (synced from live backend + socket)
   const [moments, setMoments] = useState<any[]>([]);
+  const [draftMoments, setDraftMoments] = useState<any[]>([]);
   const [videoComments, setVideoComments] = useState<any[]>([]);
   const [likedMoments, setLikedMoments] = useState<any[]>([]);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -223,6 +226,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       }));
       setLikedMoments(mappedLiked);
       setVideoComments(Array.isArray(repliesList) ? repliesList : []);
+      if (!isOtherUser && authUser?.id) {
+        fetchMyDrafts()
+          .then((d) => setDraftMoments(Array.isArray(d) ? d : []))
+          .catch(() => setDraftMoments([]));
+      } else {
+        setDraftMoments([]);
+      }
     } catch {
       setMoments([]);
       setLikedMoments([]);
@@ -949,6 +959,69 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </View>
           ) : (
             <>
+              {/* TAB 1: MOMENTS DRAFT LIST (Owner-only) */}
+          {activeTab === 'moments' && !isOtherUser && draftMoments.length > 0 && (
+            <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4 }}>
+              <Text style={{ color: '#FDE68A', fontSize: 12.5, fontWeight: '800', marginBottom: 8 }}>
+                Saved Drafts ({draftMoments.length})
+              </Text>
+              {draftMoments.map((d) => (
+                <View
+                  key={d.id}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(245, 158, 11, 0.35)',
+                    borderRadius: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 9,
+                    marginBottom: 8,
+                    gap: 8,
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }} numberOfLines={1}>
+                      {d.title || d.caption || 'Untitled Draft'}
+                    </Text>
+                    <Text style={{ color: '#94A3B8', fontSize: 11 }}>{d.category || 'General'}</Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={async () => {
+                      try {
+                        const r = await updateReelMetadata(d.id, { status: 'published' });
+                        if (r?.success) {
+                          setDraftMoments((prev) => prev.filter((x) => x.id !== d.id));
+                          void syncProfileMoments();
+                        }
+                      } catch {}
+                    }}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 9,
+                      backgroundColor: colors.primary,
+                    }}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>Publish</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setConfirmDeleteVideo(d)}
+                    style={{
+                      padding: 6,
+                      borderRadius: 9,
+                      backgroundColor: 'rgba(239, 68, 68, 0.2)',
+                    }}
+                  >
+                    <Trash2 size={14} color="#FCA5A5" />
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+          )}
+
               {/* TAB 1: MOMENTS EMPTY STATE */}
           {activeTab === 'moments' && moments.length === 0 && (
             <View style={styles.emptyStateContainer}>
@@ -1276,6 +1349,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     if (res?.success) {
                       const deletedId = confirmDeleteVideo.id;
                       setMoments((prev) => prev.filter((m) => m.id !== deletedId));
+                      setDraftMoments((prev) => prev.filter((d) => d.id !== deletedId));
                       setLikedMoments((prev) => prev.filter((m) => m.id !== deletedId));
                       setProfileData((prev: any) => ({
                         ...prev,

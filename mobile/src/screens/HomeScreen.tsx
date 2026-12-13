@@ -13,6 +13,7 @@ import {
   PanResponder,
   Animated,
   TextInput,
+  Switch,
 } from 'react-native';
 import { Video, ResizeMode } from 'expo-av';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -41,6 +42,7 @@ import {
   Flag,
   Ban,
   EyeOff,
+  Eye,
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
@@ -62,6 +64,7 @@ import {
   reportVideo,
   toggleLikeVideo,
   toggleSaveVideo,
+  trackVideoView,
   unfollowUser,
   updateReelMetadata,
   updateVideoReply,
@@ -77,6 +80,7 @@ const CARD_HEIGHT = 440;
 
 interface HomeScreenProps {
   focusedVideoId?: string | null;
+  onClearFocus?: () => void;
   isVisible?: boolean;
   refreshKey?: number;
   onOpenSearch?: () => void;
@@ -89,6 +93,7 @@ interface HomeScreenProps {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   focusedVideoId,
+  onClearFocus,
   isVisible = true,
   refreshKey = 0,
   onOpenSearch,
@@ -146,7 +151,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               thumbnailUrl: v.thumbnailUrl || null,
               title: v.title || null,
               caption: v.caption || '',
-              music: { title: 'Original Audio', artist: v.user?.username || 'besides' },
+              category: v.category || 'General',
+              audience: v.audience || 'public',
+              music: v.music || { title: 'Original Audio', artist: v.user?.username || 'besides' },
+              viewCount: v.viewCount || 0,
               likeCount: v.likeCount || 0,
               commentCount: v.commentCount || 0,
               shareCount: v.shareCount || 0,
@@ -426,8 +434,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [editingReel, setEditingReel] = useState<any | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editCaption, setEditCaption] = useState('');
+  const [editCategory, setEditCategory] = useState('General');
   const [editAudience, setEditAudience] = useState<'public' | 'followers'>('public');
+  const [editCommentsEnabled, setEditCommentsEnabled] = useState(true);
+  const [editSharingEnabled, setEditSharingEnabled] = useState(true);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [playbackProgress, setPlaybackProgress] = useState(0);
+  const viewedIdsRef = useRef<Set<string>>(new Set());
   const [reportingReel, setReportingReel] = useState<any | null>(null);
   const [blockingUser, setBlockingUser] = useState<any | null>(null);
   const [confirmDeleteReel, setConfirmDeleteReel] = useState<any | null>(null);
@@ -466,6 +479,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       }
     });
   }, [currentIndex, isPaused, isDeckMode, isVisible, appState, isMuted, hasOverlayModalOpen, videos]);
+
+  useEffect(() => {
+    setPlaybackProgress(0);
+    const activeItem = videos[currentIndex];
+    if (!activeItem?.id || isDeckMode || !isVisible || appState !== 'active' || isPaused || hasOverlayModalOpen) {
+      return;
+    }
+    if (viewedIdsRef.current.has(activeItem.id)) return;
+    const t = setTimeout(() => {
+      viewedIdsRef.current.add(activeItem.id);
+      trackVideoView(activeItem.id, 2, authUser?.id).catch(() => {});
+      setVideos((prev) =>
+        prev.map((v) => (v.id === activeItem.id ? { ...v, viewCount: (v.viewCount || 0) + 1 } : v))
+      );
+    }, 2000);
+    return () => clearTimeout(t);
+  }, [currentIndex, isPaused, isDeckMode, isVisible, appState, hasOverlayModalOpen, videos.length]);
 
   const flatListRef = useRef<FlatList>(null);
 
@@ -770,6 +800,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               setBufferingById((prev) => ({ ...prev, [item.id]: false }));
               setErrorById((prev) => ({ ...prev, [item.id]: true }));
             }}
+            onTimeUpdate={(e: any) => {
+              if (!isFocused) return;
+              const el = e?.currentTarget;
+              if (el && el.duration > 0 && Number.isFinite(el.duration)) {
+                setPlaybackProgress(Math.min(1, Math.max(0, el.currentTime / el.duration)));
+              }
+            }}
             style={{
               position: 'absolute',
               inset: 0,
@@ -800,6 +837,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             onError={() => {
               setBufferingById((prev) => ({ ...prev, [item.id]: false }));
               setErrorById((prev) => ({ ...prev, [item.id]: true }));
+            }}
+            onPlaybackStatusUpdate={(st: any) => {
+              if (isFocused && st?.isLoaded && st?.durationMillis > 0) {
+                setPlaybackProgress(Math.min(1, Math.max(0, st.positionMillis / st.durationMillis)));
+              }
             }}
           />
         )}
@@ -841,11 +883,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             activeOpacity={1}
             onPress={togglePlayPause}
           >
-            {/* Center Frosted Play/Pause Indicator (static when paused, brief flash on tap) */}
+            {/* Center Frosted Play/Pause Indicator: flashes || on pause tap, stays Play while paused */}
             {(isFocused && isPaused) || (index === currentIndex && playPauseFlash) ? (
               <View style={styles.centerPlayPauseOverlay} pointerEvents="none">
                 <View style={styles.centerPlayPauseCircle}>
-                  {isPaused || playPauseFlash === 'pause' ? (
+                  {playPauseFlash === 'pause' ? (
                     <Pause size={32} color="#FFFFFF" fill="#FFFFFF" />
                   ) : (
                     <Play size={34} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 4 }} />
@@ -895,8 +937,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             {/* 2. Video Comments / Grid Button -> Opens 3-Column Video Comments Sheet */}
             <TouchableOpacity
-              style={styles.actionItem}
+              style={[styles.actionItem, !item.commentsEnabled && { opacity: 0.45 }]}
               onPress={() => {
+                if (!item.commentsEnabled) {
+                  showToastNotice('Comments are disabled on this Reel', true);
+                  return;
+                }
                 setIsPaused(true);
                 setIsVideoCommentsOpen(true);
               }}
@@ -915,8 +961,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             {/* 3. Share Paper Airplane (Share Reel directly to Chat without duplicating) */}
             <TouchableOpacity
-              style={styles.actionItem}
-              onPress={() => setSelectedVideoForShare(item)}
+              style={[styles.actionItem, !item.sharingEnabled && { opacity: 0.45 }]}
+              onPress={() => {
+                if (!item.sharingEnabled) {
+                  showToastNotice('Sharing is disabled on this Reel', true);
+                  return;
+                }
+                setSelectedVideoForShare(item);
+              }}
               activeOpacity={0.7}
             >
               <View style={styles.shareIconContainer}>
@@ -1037,6 +1089,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               )}
             </View>
 
+            {item.title ? (
+              <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800', marginBottom: 2 }} numberOfLines={1}>
+                {item.title}
+              </Text>
+            ) : null}
+
             {/* Caption */}
             <Text style={styles.captionText} numberOfLines={2}>
               {item.caption}
@@ -1058,14 +1116,48 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </Text>
             )}
 
-            {/* Music Row */}
-            <View style={styles.musicRow}>
-              <Music size={12} color="#FFFFFF" style={{ marginRight: 6 }} />
-              <Text style={styles.musicText} numberOfLines={1}>
-                {item.musicTitle}
-              </Text>
+            {/* Music & Views Row */}
+            <View style={[styles.musicRow, { justifyContent: 'space-between', paddingRight: 4 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 8 }}>
+                <Music size={12} color="#FFFFFF" style={{ marginRight: 6 }} />
+                <Text style={styles.musicText} numberOfLines={1}>
+                  {item.music?.title
+                    ? `${item.music.title}${item.music?.artist ? ` • ${item.music.artist}` : ''}`
+                    : `Original Audio • @${item.user?.username || 'besides'}`}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Eye size={11} color="#CBD5E1" />
+                <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
+                  {item.viewCount ?? 0}
+                </Text>
+              </View>
             </View>
           </View>
+
+        {/* Subtle 2px Neon Playback Progress Bar above Bottom Nav */}
+        {isFocused && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 78,
+              height: 2,
+              backgroundColor: 'rgba(255,255,255,0.14)',
+              zIndex: 40,
+            }}
+          >
+            <View
+              style={{
+                height: 2,
+                width: `${Math.round(playbackProgress * 100)}%`,
+                backgroundColor: colors.primary,
+              }}
+            />
+          </View>
+        )}
 
         {/* Floating Mini Preview Deck (Only shown on the active reel when it has its own video replies) */}
         {!isDeckMode &&
@@ -1551,14 +1643,28 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* 1. TOP HEADER BAR (Hidden in deck mode so background reel is clean) */}
       {!isDeckMode && (
         <View style={styles.topHeaderBar}>
-          {/* Left: Transparent Besides Logo */}
-          <TouchableOpacity style={styles.logoCircleWrapper} activeOpacity={0.8}>
-            <Image
-              source={require('../../assets/logo.png')}
-              style={styles.headerLogoImg}
-              resizeMode="contain"
-            />
-          </TouchableOpacity>
+          {/* Left: Transparent Besides Logo (or Close pill when viewing focused Reel) */}
+          {focusedVideoId && onClearFocus ? (
+            <TouchableOpacity
+              style={[styles.logoCircleWrapper, { borderColor: 'rgba(255,255,255,0.28)' }]}
+              onPress={() => {
+                onClearFocus();
+                setCurrentIndex(0);
+                flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+              }}
+              activeOpacity={0.8}
+            >
+              <X size={18} color="#FFFFFF" strokeWidth={2.5} />
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={styles.logoCircleWrapper} activeOpacity={0.8}>
+              <Image
+                source={require('../../assets/logo.png')}
+                style={styles.headerLogoImg}
+                resizeMode="contain"
+              />
+            </TouchableOpacity>
+          )}
 
           {/* Center: Following | For You Switcher */}
           <View style={styles.segmentedSwitcher}>
@@ -1982,7 +2088,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   onPress={() => {
                     setEditTitle(menuReel.title || '');
                     setEditCaption(menuReel.caption || '');
+                    setEditCategory(menuReel.category || 'General');
                     setEditAudience(menuReel.audience === 'followers' ? 'followers' : 'public');
+                    setEditCommentsEnabled(menuReel.commentsEnabled !== false);
+                    setEditSharingEnabled(menuReel.sharingEnabled !== false);
                     setEditingReel(menuReel);
                     setMenuReel(null);
                   }}
@@ -2094,6 +2203,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </TouchableOpacity>
               ))}
             </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }} contentContainerStyle={{ gap: 6 }}>
+              {TOPIC_CATEGORIES.filter((c) => c !== 'All').map((cat) => (
+                <TouchableOpacity
+                  key={cat}
+                  onPress={() => setEditCategory(cat)}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 12,
+                    backgroundColor: editCategory === cat ? colors.primary : 'rgba(255,255,255,0.08)',
+                  }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>{cat}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
+              <Text style={{ color: '#CBD5E1', fontSize: 12.5, fontWeight: '600' }}>Allow Comments</Text>
+              <Switch value={editCommentsEnabled} onValueChange={setEditCommentsEnabled} trackColor={{ false: '#334155', true: colors.primary }} thumbColor="#FFF" />
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+              <Text style={{ color: '#CBD5E1', fontSize: 12.5, fontWeight: '600' }}>Allow Sharing</Text>
+              <Switch value={editSharingEnabled} onValueChange={setEditSharingEnabled} trackColor={{ false: '#334155', true: colors.primary }} thumbColor="#FFF" />
+            </View>
             <TouchableOpacity
               disabled={savingEdit}
               onPress={async () => {
@@ -2102,7 +2235,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   const res = await updateReelMetadata(editingReel.id, {
                     title: editTitle.trim() || null,
                     caption: editCaption.trim() || 'Shared on Besides',
+                    category: editCategory,
                     audience: editAudience,
+                    commentsEnabled: editCommentsEnabled,
+                    sharingEnabled: editSharingEnabled,
                   });
                   if (res?.success) {
                     setVideos((prev) =>
@@ -2112,7 +2248,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                               ...v,
                               title: res.video?.title ?? (editTitle.trim() || null),
                               caption: res.video?.caption ?? (editCaption.trim() || 'Shared on Besides'),
+                              category: editCategory,
                               audience: editAudience,
+                              commentsEnabled: editCommentsEnabled,
+                              sharingEnabled: editSharingEnabled,
                             }
                           : v
                       )
@@ -2491,7 +2630,7 @@ const styles = StyleSheet.create({
     borderTopColor: 'rgba(255, 255, 255, 0.12)',
     paddingHorizontal: 18,
     paddingTop: 10,
-    paddingBottom: 28,
+    paddingBottom: 108,
   },
   reelSheetHandle: {
     width: 38,

@@ -33,7 +33,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import api, { fetchChallenges, presignReelUpload, publishReel } from '../services/api';
+import api, { fetchChallenges, fetchMusicTracks, presignReelUpload, publishReel } from '../services/api';
 import { LocationAutocompleteField, SelectedLocationValue } from '../components/LocationAutocompleteField';
 
 interface CreateVideoScreenProps {
@@ -173,6 +173,8 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [selectedCategory, setSelectedCategory] = useState('Travel');
   const [challenges, setChallenges] = useState<any[]>([]);
   const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(null);
+  const [musicTracks, setMusicTracks] = useState<any[]>([]);
+  const [selectedMusicId, setSelectedMusicId] = useState<string | null>(null);
   const [locationVal, setLocationVal] = useState<SelectedLocationValue | null>(null);
 
   // People Tagging
@@ -194,6 +196,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
 
   useEffect(() => {
     fetchChallenges().then(setChallenges).catch(() => {});
+    fetchMusicTracks().then(setMusicTracks).catch(() => {});
     return () => {
       stopWebcam();
     };
@@ -447,6 +450,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         if (locationVal?.latitude !== undefined) formData.append('latitude', String(locationVal.latitude));
         if (locationVal?.longitude !== undefined) formData.append('longitude', String(locationVal.longitude));
         if (selectedChallengeId) formData.append('challengeId', selectedChallengeId);
+        if (selectedMusicId) formData.append('musicTrackId', selectedMusicId);
         formData.append('audience', audience);
         formData.append('commentsEnabled', String(commentsEnabled));
         formData.append('sharingEnabled', String(sharingEnabled));
@@ -481,6 +485,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         latitude: locationVal?.latitude ?? null,
         longitude: locationVal?.longitude ?? null,
         challengeId: selectedChallengeId,
+        musicTrackId: selectedMusicId,
         audience,
         commentsEnabled,
         sharingEnabled,
@@ -706,6 +711,32 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             thumbColor="#FFFFFF"
           />
         </View>
+
+        {musicTracks.length > 0 && (
+          <>
+            <Text style={styles.sectionLabel}>Background Music / Sound</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              <TouchableOpacity
+                onPress={() => setSelectedMusicId(null)}
+                style={[styles.chip, !selectedMusicId && styles.chipActive]}
+              >
+                <Text style={styles.chipText}>Original Sound</Text>
+              </TouchableOpacity>
+              {musicTracks.map((tr) => {
+                const active = selectedMusicId === tr.id;
+                return (
+                  <TouchableOpacity
+                    key={tr.id}
+                    onPress={() => setSelectedMusicId(active ? null : tr.id)}
+                    style={[styles.chip, active && styles.chipActive]}
+                  >
+                    <Text style={styles.chipText}>{tr.title} • {tr.artist}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </>
+        )}
 
         {/* Title & Caption */}
         <Text style={styles.sectionLabel}>

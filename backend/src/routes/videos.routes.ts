@@ -118,6 +118,18 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
       savedVideoIds = new Set(userSaves.map((s) => s.videoId));
     }
 
+    const musicIds = Array.from(
+      new Set(videos.map((v) => v.musicTrackId).filter((id): id is string => Boolean(id)))
+    );
+    const musicRows =
+      musicIds.length > 0
+        ? await prisma.musicTrack.findMany({
+            where: { id: { in: musicIds } },
+            select: { id: true, title: true, artist: true },
+          })
+        : [];
+    const musicMap = new Map(musicRows.map((m) => [m.id, m]));
+
     const relationshipMap = await getBatchRelationshipMap(
       currentUserId,
       videos.map((v) => v.userId)
@@ -146,6 +158,7 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
         locationName: v.locationName,
         challengeId: v.challengeId,
         musicTrackId: v.musicTrackId,
+        music: v.musicTrackId ? musicMap.get(v.musicTrackId) || null : null,
         audience: v.audience,
         commentsEnabled: v.commentsEnabled,
         sharingEnabled: v.sharingEnabled,
@@ -189,6 +202,21 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
   } catch (error: any) {
     console.error('Feed error:', error);
     return res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+});
+
+// List authenticated user's saved draft Reels
+router.get('/drafts', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.userId!;
+    const drafts = await prisma.video.findMany({
+      where: { userId, status: 'draft', mediaType: 'video' },
+      orderBy: { updatedAt: 'desc' },
+      take: 25,
+    });
+    return res.json({ success: true, drafts });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to load drafts' });
   }
 });
 
@@ -361,8 +389,17 @@ router.patch('/:id', authenticateToken, async (req: AuthenticatedRequest, res: R
       return res.status(403).json({ success: false, message: 'Not authorized to edit this reel' });
     }
 
-    const { title, caption, category, audience, commentsEnabled, sharingEnabled, downloadsEnabled, remixEnabled } =
-      req.body || {};
+    const {
+      title,
+      caption,
+      category,
+      audience,
+      commentsEnabled,
+      sharingEnabled,
+      downloadsEnabled,
+      remixEnabled,
+      status,
+    } = req.body || {};
 
     const updated = await prisma.video.update({
       where: { id },
@@ -375,6 +412,7 @@ router.patch('/:id', authenticateToken, async (req: AuthenticatedRequest, res: R
         ...(sharingEnabled !== undefined ? { sharingEnabled: Boolean(sharingEnabled) } : {}),
         ...(downloadsEnabled !== undefined ? { downloadsEnabled: Boolean(downloadsEnabled) } : {}),
         ...(remixEnabled !== undefined ? { remixEnabled: Boolean(remixEnabled) } : {}),
+        ...(status === 'published' ? { status: 'published', publishedAt: new Date() } : {}),
       },
     });
 

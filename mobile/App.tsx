@@ -354,6 +354,7 @@ const MainNavigator: React.FC = () => {
           <View style={[styles.tabContentPane, activeTab !== 'home' && styles.hiddenPane]}>
             <HomeScreen
               focusedVideoId={focusedReelId}
+              onClearFocus={() => setFocusedReelId(null)}
               isVisible={activeTab === 'home' && currentScreen === 'main'}
               refreshKey={followRefreshKey}
               onOpenSearch={() => setCurrentScreen('search')}

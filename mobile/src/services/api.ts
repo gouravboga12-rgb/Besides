@@ -209,6 +209,21 @@ export const deleteMyVideo = async (videoId: string) => {
   return res.data;
 };
 
+export const fetchMyDrafts = async () => {
+  const res = await api.get('/videos/drafts', { params: { _t: Date.now() } });
+  return res.data?.drafts || [];
+};
+
+export const fetchMusicTracks = async () => {
+  const res = await api.get('/music');
+  return res.data?.tracks || [];
+};
+
+export const trackVideoView = async (videoId: string, watchDuration?: number, userId?: string) => {
+  const res = await api.post(`/videos/${encodeURIComponent(videoId)}/view`, { watchDuration, userId });
+  return res.data;
+};
+
 export const reportVideo = async (videoId: string, reason: string) => {
   const res = await api.post(`/videos/${videoId}/report`, { reason });
   return res.data;
