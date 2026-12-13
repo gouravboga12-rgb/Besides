@@ -36,7 +36,7 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
     const followingIds = Array.from(followingSet);
     const blockedList = Array.from(blockedIds);
 
-    let whereClause: any = { status: 'published' };
+    let whereClause: any = { status: 'published', mediaType: 'video' };
 
     if (blockedList.length > 0) {
       whereClause.userId = { notIn: blockedList };
@@ -173,7 +173,11 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
     );
 
     if (feedType === 'for_you') {
-      visibleFormatted.sort((a, b) => b.recommendationScore - a.recommendationScore);
+      visibleFormatted.sort((a, b) => {
+        const aTime = new Date(a.createdAt).getTime();
+        const bTime = new Date(b.createdAt).getTime();
+        return bTime - aTime;
+      });
     }
 
     return res.json({ success: true, videos: visibleFormatted, page, hasMore: videos.length === limit });
@@ -375,14 +379,33 @@ router.patch('/:id', authenticateToken, async (req: AuthenticatedRequest, res: R
   }
 });
 
-// Upload Video or Photo Moment
+// Upload Video Reel (supports full Reel metadata + S3 upload + hashtags + people tags)
 router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCount: 1 }, { name: 'thumbnail', maxCount: 1 }]), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.userId!;
-    const { caption, hashtags: rawHashtags, duration, category, mediaType: rawMediaType } = req.body;
+    const {
+      title,
+      caption,
+      hashtags: rawHashtags,
+      duration,
+      width,
+      height,
+      category,
+      locationName,
+      latitude,
+      longitude,
+      challengeId,
+      audience = 'public',
+      commentsEnabled = 'true',
+      sharingEnabled = 'true',
+      downloadsEnabled = 'true',
+      remixEnabled = 'true',
+      taggedUserIds: rawTaggedUserIds,
+      status = 'published',
+    } = req.body;
 
     let videoUrl = req.body.videoUrl;
-    let thumbnailUrl = req.body.thumbnailUrl;
+    let thumbnailUrl = req.body.thumbnailUrl || null;
 
     const files = req.files as { [fieldname: string]: Express.Multer.File[] };
     const uploadedMain = files?.video?.[0];
@@ -398,26 +421,34 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
       return res.status(400).json({ success: false, message: 'Video file or videoUrl is required' });
     }
 
-    const detectedMediaType =
-      rawMediaType === 'image' || uploadedMain?.mimetype?.startsWith('image/')
-        ? 'image'
-        : 'video';
-
-    const resolvedThumb =
-      thumbnailUrl ||
-      (detectedMediaType === 'image'
-        ? videoUrl
-        : 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=500');
+    const finalStatus = status === 'draft' ? 'draft' : 'published';
+    const captionStr = String(caption || '').trim();
+    const parseBool = (val: any, fallback = true) =>
+      val === undefined ? fallback : val === true || val === 'true';
 
     const video = await prisma.video.create({
       data: {
         userId,
         videoUrl,
-        thumbnailUrl: resolvedThumb,
-        caption: caption || '',
+        thumbnailUrl: thumbnailUrl || null,
+        title: title ? String(title).trim().slice(0, 120) : null,
+        caption: captionStr || 'Shared on Besides',
         category: category || 'General',
-        mediaType: detectedMediaType,
+        mediaType: 'video',
+        status: finalStatus,
+        publishedAt: finalStatus === 'published' ? new Date() : null,
         duration: duration ? parseFloat(duration) : 15.0,
+        width: width ? parseInt(width, 10) : null,
+        height: height ? parseInt(height, 10) : null,
+        locationName: locationName ? String(locationName).slice(0, 180) : null,
+        latitude: latitude !== undefined && latitude !== '' ? Number(latitude) : null,
+        longitude: longitude !== undefined && longitude !== '' ? Number(longitude) : null,
+        challengeId: challengeId ? String(challengeId) : null,
+        audience: audience === 'followers' ? 'followers' : 'public',
+        commentsEnabled: parseBool(commentsEnabled, true),
+        sharingEnabled: parseBool(sharingEnabled, true),
+        downloadsEnabled: parseBool(downloadsEnabled, true),
+        remixEnabled: parseBool(remixEnabled, true),
       },
       include: {
         user: {
@@ -426,29 +457,42 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
       },
     });
 
-    // Parse and link hashtags
-    if (rawHashtags) {
-      const tagList: string[] = typeof rawHashtags === 'string'
+    const extractedFromCaption = (captionStr.match(/#([a-zA-Z0-9_]+)/g) || []).map((t) =>
+      t.slice(1).toLowerCase()
+    );
+    const extraTags: string[] = rawHashtags
+      ? typeof rawHashtags === 'string'
         ? rawHashtags.split(/[,\s#]+/).filter(Boolean)
-        : rawHashtags;
+        : Array.isArray(rawHashtags)
+        ? rawHashtags
+        : []
+      : [];
+    const uniqueTags = Array.from(
+      new Set([...extractedFromCaption, ...extraTags.map((t) => String(t).trim().replace(/^#/, '').toLowerCase())])
+    ).filter(Boolean);
 
-      for (const tag of tagList) {
-        const cleanTag = tag.trim().toLowerCase();
-        if (cleanTag) {
-          const hashtagRecord = await prisma.hashtag.upsert({
-            where: { name: cleanTag },
-            update: { videoCount: { increment: 1 } },
-            create: { name: cleanTag, videoCount: 1 },
-          });
+    for (const cleanTag of uniqueTags.slice(0, 15)) {
+      const hashtagRecord = await prisma.hashtag.upsert({
+        where: { name: cleanTag },
+        update: { videoCount: { increment: 1 } },
+        create: { name: cleanTag, videoCount: 1 },
+      });
+      await prisma.videoHashtag.create({
+        data: { videoId: video.id, hashtagId: hashtagRecord.id },
+      }).catch(() => {});
+    }
 
-          await prisma.videoHashtag.create({
-            data: {
-              videoId: video.id,
-              hashtagId: hashtagRecord.id,
-            },
-          });
-        }
-      }
+    let parsedTagIds: string[] = [];
+    if (typeof rawTaggedUserIds === 'string' && rawTaggedUserIds.trim()) {
+      try {
+        const parsed = JSON.parse(rawTaggedUserIds);
+        if (Array.isArray(parsed)) parsedTagIds = parsed.map(String);
+      } catch {}
+    } else if (Array.isArray(rawTaggedUserIds)) {
+      parsedTagIds = rawTaggedUserIds.map(String);
+    }
+    for (const tid of Array.from(new Set(parsedTagIds)).filter((id) => id !== userId).slice(0, 15)) {
+      await prisma.videoTag.create({ data: { videoId: video.id, taggedUserId: tid } }).catch(() => {});
     }
 
     req.app.locals.io?.emit('admin:content_updated', {

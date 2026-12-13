@@ -38,7 +38,7 @@ import { LocationAutocompleteField, SelectedLocationValue } from '../components/
 
 interface CreateVideoScreenProps {
   onClose: () => void;
-  onPublishSuccess?: () => void;
+  onPublishSuccess?: (videoId?: string) => void;
 }
 
 const CATEGORIES = [
@@ -425,14 +425,32 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         if (thumbBlob) {
           formData.append('thumbnail', thumbBlob as any, `thumb_${Date.now()}.jpg`);
         }
+        if (title.trim()) formData.append('title', title.trim());
         formData.append('caption', caption.trim() || 'Shared on Besides');
         formData.append('category', selectedCategory);
         formData.append('mediaType', 'video');
         formData.append('duration', String(Math.max(1, trimEnd - trimStart)));
+        formData.append('width', String(dimensions.width));
+        formData.append('height', String(dimensions.height));
+        if (locationVal?.address || locationVal?.city) {
+          formData.append('locationName', locationVal.address || locationVal.city || '');
+        }
+        if (locationVal?.latitude !== undefined) formData.append('latitude', String(locationVal.latitude));
+        if (locationVal?.longitude !== undefined) formData.append('longitude', String(locationVal.longitude));
+        if (selectedChallengeId) formData.append('challengeId', selectedChallengeId);
+        formData.append('audience', audience);
+        formData.append('commentsEnabled', String(commentsEnabled));
+        formData.append('sharingEnabled', String(sharingEnabled));
+        formData.append('downloadsEnabled', String(downloadsEnabled));
+        formData.append('remixEnabled', String(remixEnabled));
+        formData.append('status', asDraft ? 'draft' : 'published');
+        if (taggedUsers.length > 0) {
+          formData.append('taggedUserIds', JSON.stringify(taggedUsers.map((u) => u.id)));
+        }
         const upRes = await api.post('/videos/upload', formData, { timeout: 120000 });
         setUploadProgress(100);
         if (upRes.data?.success) {
-          onPublishSuccess?.();
+          onPublishSuccess?.(upRes.data?.video?.id);
           onClose();
           return;
         }
@@ -464,7 +482,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
 
       setUploadProgress(100);
       if (pubRes?.success) {
-        onPublishSuccess?.();
+        onPublishSuccess?.(pubRes?.video?.id);
         onClose();
       } else {
         setPublishError(pubRes?.message || 'Failed to publish Reel.');

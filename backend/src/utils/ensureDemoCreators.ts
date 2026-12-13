@@ -276,27 +276,6 @@ export const ensureDemoCreators = async () => {
       }
 
       creatorIds[c.username] = user.id;
-
-      const existingVideo = await prisma.video.findFirst({ where: { userId: user.id } });
-      if (!existingVideo) {
-        await prisma.video.create({
-          data: {
-            userId: user.id,
-            videoUrl: c.videoUrl,
-            thumbnailUrl: c.thumbnailUrl,
-            caption: c.caption,
-            category: c.category,
-            mediaType: 'video',
-            status: 'published',
-            duration: 15,
-            likeCount: 0,
-            commentCount: 0,
-            shareCount: 0,
-            viewCount: 0,
-          },
-        });
-        createdAny = true;
-      }
     }
 
     // Seed initial follow network among creators only on first bootstrap

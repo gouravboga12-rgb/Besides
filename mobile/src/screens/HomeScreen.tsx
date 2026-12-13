@@ -41,7 +41,6 @@ import { VideoCommentsModal } from './VideoCommentsModal';
 import { NewReplyModal } from './NewReplyModal';
 import { ShareReelModal } from '../components/ShareReelModal';
 import { ScrollView } from 'react-native';
-import { MOCK_DECK_REELS } from '../services/mockData';
 import {
   cancelFollowRequestApi,
   deleteVideoReply,
@@ -74,52 +73,6 @@ interface HomeScreenProps {
   onFollowChanged?: () => void;
 }
 
-// 15 Reels starting with @maya.films matching user's video exactly
-const INITIAL_REELS = [
-  {
-    id: 'deck-maya',
-    user: {
-      id: 'maya.films',
-      username: 'maya.films',
-      fullName: 'Maya Films',
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
-    },
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=900',
-    caption: 'Shooting a full vlog on just a gimbal...',
-    musicTitle: 'Original audio • maya.films',
-    timeAgo: '5d',
-    likeCount: 48200,
-    commentCount: 15,
-    shareCount: 1300,
-    countLabel: '1/15',
-    isLiked: false,
-    isFollowing: false,
-    isDemo: false,
-  },
-  ...MOCK_DECK_REELS.slice(0, 14).map((item, idx) => ({
-    id: item.id,
-    user: {
-      id: item.user.username,
-      username: item.user.username,
-      fullName: item.user.username,
-      avatarUrl: item.user.avatarUrl,
-    },
-    videoUrl: item.videoUrl,
-    thumbnailUrl: item.thumbnailUrl,
-    caption: item.caption,
-    musicTitle: `Original audio • ${item.user.username}`,
-    timeAgo: item.timeAgo || '5d',
-    likeCount: 1500 + idx * 800,
-    commentCount: item.comments || 18,
-    shareCount: 600 + idx * 200,
-    countLabel: `${idx + 2}/15`,
-    isLiked: false,
-    isFollowing: false,
-    isDemo: false,
-  })),
-];
-
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   focusedVideoId,
   isVisible = true,
@@ -147,44 +100,54 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     toastTimerRef.current = setTimeout(() => setFollowToast(null), 2600);
   };
 
-  // Reels feed data (live from backend; empty until synced or offline fallback)
-  const [videos, setVideos] = useState<any[]>(INITIAL_REELS);
+  // Dedicated real Reels feed (zero dummy images/reels)
+  const [videos, setVideos] = useState<any[]>([]);
+  const [loadingFeed, setLoadingFeed] = useState<boolean>(true);
 
   useEffect(() => {
     const syncHomeFeed = async () => {
       try {
         const live = await fetchLiveFeed(activeTab, selectedTopic, selectedTopic !== 'All');
         if (Array.isArray(live)) {
-          const mapped = live.map((v: any, idx: number) => ({
-            id: v.id,
-            user: {
-              id: v.user?.id || 'official',
-              username: v.user?.username || 'besides',
-              fullName: v.user?.fullName || 'Besides Official',
-              avatarUrl:
-                v.user?.profile?.avatarUrl ||
-                'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=300',
-            },
-            videoUrl: v.videoUrl,
-            thumbnailUrl:
-              v.thumbnailUrl || (v.mediaType === 'image' ? v.videoUrl : null),
-            caption: v.caption || '',
-            music: { title: 'Original Audio', artist: v.user?.username || 'besides' },
-            likeCount: v.likeCount || 0,
-            commentCount: v.commentCount || 0,
-            shareCount: v.shareCount || 0,
-            countLabel: `${idx + 1}/${Math.max(1, live.length)}`,
-            locationName: v.locationName || null,
-            taggedUsers: Array.isArray(v.taggedUsers) ? v.taggedUsers : [],
-            commentsEnabled: v.commentsEnabled !== false,
-            sharingEnabled: v.sharingEnabled !== false,
-            isLiked: Boolean(v.isLiked),
-            isFollowing: Boolean(v.isFollowing),
-            relationshipStatus: v.relationshipStatus || (v.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
-            requestId: v.requestId ?? null,
-            isDemo: false,
-          }));
+          const mapped = live
+            .filter((v: any) => v.mediaType !== 'image' && Boolean(v.videoUrl))
+            .map((v: any, idx: number) => ({
+              id: v.id,
+              user: {
+                id: v.user?.id || 'official',
+                username: v.user?.username || 'besides',
+                fullName: v.user?.fullName || 'Besides Official',
+                avatarUrl: v.user?.profile?.avatarUrl || null,
+              },
+              videoUrl: v.videoUrl,
+              thumbnailUrl: v.thumbnailUrl || null,
+              title: v.title || null,
+              caption: v.caption || '',
+              music: { title: 'Original Audio', artist: v.user?.username || 'besides' },
+              likeCount: v.likeCount || 0,
+              commentCount: v.commentCount || 0,
+              shareCount: v.shareCount || 0,
+              countLabel: `${idx + 1}/${Math.max(1, live.length)}`,
+              locationName: v.locationName || null,
+              taggedUsers: Array.isArray(v.taggedUsers) ? v.taggedUsers : [],
+              commentsEnabled: v.commentsEnabled !== false,
+              sharingEnabled: v.sharingEnabled !== false,
+              isLiked: Boolean(v.isLiked),
+              isFollowing: Boolean(v.isFollowing),
+              relationshipStatus: v.relationshipStatus || (v.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
+              requestId: v.requestId ?? null,
+              isDemo: false,
+            }));
           setVideos(mapped);
+          if (focusedVideoId) {
+            const matchIdx = mapped.findIndex((m) => m.id === focusedVideoId);
+            if (matchIdx >= 0) {
+              setCurrentIndex(matchIdx);
+              setTimeout(() => {
+                flatListRef.current?.scrollToIndex({ index: matchIdx, animated: false });
+              }, 80);
+            }
+          }
         }
 
         const filterChanged =
@@ -195,10 +158,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           setCurrentIndex(0);
         }
       } catch {
-        // Keep fallback only when backend offline on For You tab
-        if (activeTab === 'for_you' && videos.length === 0) {
-          setVideos(INITIAL_REELS);
-        }
+        // Keep currently loaded real reels on transient network error
+      } finally {
+        setLoadingFeed(false);
       }
     };
 
@@ -227,7 +189,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       }
       if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
     };
-  }, [activeTab, selectedTopic, authUser?.id, authToken, isVisible, refreshKey]);
+  }, [activeTab, selectedTopic, authUser?.id, authToken, isVisible, refreshKey, focusedVideoId]);
 
   // Current active index in full-screen vertical feed
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -667,8 +629,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
     return (
       <View style={[styles.videoContainer, { height: cardHeight }]}>
-        {/* Poster / Fallback preview */}
-        {item.thumbnailUrl ? (
+        {/* Poster / Fallback preview (native only; web uses native <video poster=...>) */}
+        {Platform.OS !== 'web' && item.thumbnailUrl ? (
           <Image
             source={{ uri: item.thumbnailUrl }}
             style={StyleSheet.absoluteFillObject}
@@ -890,7 +852,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 onPress={() => onOpenProfile && onOpenProfile(item.user.username)}
                 activeOpacity={0.8}
               >
-                <Image source={{ uri: item.user.avatarUrl }} style={styles.creatorAvatar} />
+                {item.user.avatarUrl ? (
+                  <Image source={{ uri: item.user.avatarUrl }} style={styles.creatorAvatar} />
+                ) : (
+                  <View style={[styles.creatorAvatar, { backgroundColor: '#5B21B6', alignItems: 'center', justifyContent: 'center' }]}>
+                    <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                      {(item.user.fullName || item.user.username || 'U').charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                )}
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1616,23 +1586,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </View>
       )}
 
-      {/* 2. FULL-SCREEN VERTICAL REEL FEED (Always mounted, paused when in deck mode) */}
-      {videos.length === 0 ? (
+      {/* 2. FULL-SCREEN VERTICAL REEL FEED (Dedicated strictly to real Video Reels) */}
+      {loadingFeed && videos.length === 0 ? (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0B0814' }}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={{ color: '#94A3B8', fontSize: 13, marginTop: 12, fontWeight: '600' }}>
+            Loading Reels...
+          </Text>
+        </View>
+      ) : videos.length === 0 ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, backgroundColor: '#0B0814' }}>
           <Text style={{ color: '#FFFFFF', fontSize: 17, fontWeight: '800', marginBottom: 8 }}>
-            {activeTab === 'following' ? 'No Following Moments Yet' : 'No Moments Available'}
+            {activeTab === 'following' ? 'No Following Reels Yet' : 'No Reels Yet'}
           </Text>
           <Text style={{ color: '#94A3B8', fontSize: 13, textAlign: 'center', marginBottom: 18 }}>
             {activeTab === 'following'
-              ? 'Follow creators on For You or Explore to see their Moments here.'
-              : 'Pull or switch back to refresh live reels.'}
+              ? 'Follow creators on For You or Explore to see their Reels here.'
+              : 'Tap the + button below to upload or record your first Reel.'}
           </Text>
-          <TouchableOpacity
-            onPress={() => setActiveTab('for_you')}
-            style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: colors.primary }}
-          >
-            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>Browse For You</Text>
-          </TouchableOpacity>
+          {activeTab === 'following' && (
+            <TouchableOpacity
+              onPress={() => setActiveTab('for_you')}
+              style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: colors.primary }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>Browse For You</Text>
+            </TouchableOpacity>
+          )}
         </View>
       ) : (
         <FlatList
