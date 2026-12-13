@@ -959,71 +959,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </View>
           ) : (
             <>
-              {/* TAB 1: MOMENTS DRAFT LIST (Owner-only) */}
-          {activeTab === 'moments' && !isOtherUser && draftMoments.length > 0 && (
-            <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4 }}>
-              <Text style={{ color: '#FDE68A', fontSize: 12.5, fontWeight: '800', marginBottom: 8 }}>
-                Saved Drafts ({draftMoments.length})
-              </Text>
-              {draftMoments.map((d) => (
-                <View
-                  key={d.id}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                    borderWidth: 1,
-                    borderColor: 'rgba(245, 158, 11, 0.35)',
-                    borderRadius: 12,
-                    paddingHorizontal: 12,
-                    paddingVertical: 9,
-                    marginBottom: 8,
-                    gap: 8,
-                  }}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }} numberOfLines={1}>
-                      {d.title || d.caption || 'Untitled Draft'}
-                    </Text>
-                    <Text style={{ color: '#94A3B8', fontSize: 11 }}>{d.category || 'General'}</Text>
-                  </View>
-                  <TouchableOpacity
-                    onPress={async () => {
-                      try {
-                        const r = await updateReelMetadata(d.id, { status: 'published' });
-                        if (r?.success) {
-                          setDraftMoments((prev) => prev.filter((x) => x.id !== d.id));
-                          void syncProfileMoments();
-                        }
-                      } catch {}
-                    }}
-                    style={{
-                      paddingHorizontal: 10,
-                      paddingVertical: 6,
-                      borderRadius: 9,
-                      backgroundColor: colors.primary,
-                    }}
-                  >
-                    <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>Publish</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => setConfirmDeleteVideo(d)}
-                    style={{
-                      padding: 6,
-                      borderRadius: 9,
-                      backgroundColor: 'rgba(239, 68, 68, 0.2)',
-                    }}
-                  >
-                    <Trash2 size={14} color="#FCA5A5" />
-                  </TouchableOpacity>
-                </View>
-              ))}
-            </View>
-          )}
-
               {/* TAB 1: MOMENTS EMPTY STATE */}
-          {activeTab === 'moments' && moments.length === 0 && (
+          {activeTab === 'moments' && moments.length === 0 && (isOtherUser || draftMoments.length === 0) && (
             <View style={styles.emptyStateContainer}>
               <View style={styles.emptyIconBadge}>
                 <Clapperboard size={28} color={colors.primary} strokeWidth={2.4} />
@@ -1035,9 +972,94 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </View>
           )}
 
-          {/* TAB 1: MOMENTS GRID (When moments exist) */}
-          {activeTab === 'moments' && moments.length > 0 && (
+          {/* TAB 1: MOMENTS GRID (Instagram-style Drafts + Published Reels in 3-column grid) */}
+          {activeTab === 'moments' && (moments.length > 0 || (!isOtherUser && draftMoments.length > 0)) && (
             <View style={styles.videoGrid}>
+              {!isOtherUser && draftMoments.map((d, idx) => (
+                <TouchableOpacity
+                  key={`draft-${d.id || idx}`}
+                  style={[styles.gridCard, { borderWidth: 1, borderColor: 'rgba(245, 158, 11, 0.5)' }]}
+                  onPress={async () => {
+                    try {
+                      const r = await updateReelMetadata(d.id, { status: 'published' });
+                      if (r?.success) {
+                        setDraftMoments((prev) => prev.filter((x) => x.id !== d.id));
+                        void syncProfileMoments();
+                      }
+                    } catch {}
+                  }}
+                  activeOpacity={0.85}
+                >
+                  {d.thumbnailUrl ? (
+                    <Image source={{ uri: d.thumbnailUrl }} style={styles.gridThumb} />
+                  ) : Platform.OS === 'web' && d.videoUrl ? (
+                    // @ts-ignore web video frame preview
+                    <video
+                      src={`${d.videoUrl}#t=0.5`}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', backgroundColor: '#130E24' }}
+                    />
+                  ) : (
+                    <View style={[styles.gridThumb, { backgroundColor: '#1B1433', alignItems: 'center', justifyContent: 'center' }]}>
+                      <Play size={22} color="#FDE68A" />
+                    </View>
+                  )}
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: 6,
+                      left: 6,
+                      backgroundColor: 'rgba(245, 158, 11, 0.92)',
+                      paddingHorizontal: 6,
+                      paddingVertical: 2,
+                      borderRadius: 6,
+                    }}
+                  >
+                    <Text style={{ color: '#0B0814', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.4 }}>
+                      DRAFT
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={(e: any) => {
+                      e?.stopPropagation?.();
+                      setConfirmDeleteVideo(d);
+                    }}
+                    activeOpacity={0.8}
+                    style={{
+                      position: 'absolute',
+                      top: 6,
+                      right: 6,
+                      width: 24,
+                      height: 24,
+                      borderRadius: 12,
+                      backgroundColor: 'rgba(15, 11, 26, 0.82)',
+                      borderWidth: 1,
+                      borderColor: 'rgba(239, 68, 68, 0.55)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      zIndex: 10,
+                    }}
+                  >
+                    <Trash2 size={12} color="#FCA5A5" />
+                  </TouchableOpacity>
+                  <View
+                    style={{
+                      position: 'absolute',
+                      bottom: 6,
+                      left: 6,
+                      right: 6,
+                      backgroundColor: 'rgba(224, 40, 125, 0.92)',
+                      borderRadius: 8,
+                      paddingVertical: 4,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>Tap to Publish</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
               {moments.map((item, idx) => (
                 <TouchableOpacity
                   key={item.id || idx}

@@ -39,7 +39,7 @@ import { LocationAutocompleteField, SelectedLocationValue } from '../components/
 
 interface CreateVideoScreenProps {
   onClose: () => void;
-  onPublishSuccess?: (videoId?: string) => void;
+  onPublishSuccess?: (videoId?: string, isDraft?: boolean) => void;
 }
 
 const CATEGORIES = [
@@ -196,8 +196,10 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
 
   // Publishing state
   const [publishing, setPublishing] = useState(false);
+  const [publishMode, setPublishMode] = useState<'publish' | 'draft' | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [publishError, setPublishError] = useState<string | null>(null);
+  const [draftSavedNotice, setDraftSavedNotice] = useState(false);
 
   useEffect(() => {
     fetchChallenges().then(setChallenges).catch(() => {});
@@ -389,7 +391,9 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const handlePublish = async (asDraft = false) => {
     if (!videoUri) return;
     setPublishError(null);
+    setDraftSavedNotice(false);
     setPublishing(true);
+    setPublishMode(asDraft ? 'draft' : 'publish');
     setUploadProgress(15);
 
     try {
@@ -479,8 +483,16 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         const upRes = await api.post('/videos/upload', formData, { timeout: 120000 });
         setUploadProgress(100);
         if (upRes.data?.success) {
-          onPublishSuccess?.(upRes.data?.video?.id);
-          onClose();
+          if (asDraft) {
+            setDraftSavedNotice(true);
+            setTimeout(() => {
+              onPublishSuccess?.(upRes.data?.video?.id, true);
+              onClose();
+            }, 900);
+          } else {
+            onPublishSuccess?.(upRes.data?.video?.id, false);
+            onClose();
+          }
           return;
         }
         throw new Error(upRes.data?.message || s3UploadError || 'Failed to upload Reel.');
@@ -514,8 +526,16 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
 
       setUploadProgress(100);
       if (pubRes?.success) {
-        onPublishSuccess?.(pubRes?.video?.id);
-        onClose();
+        if (asDraft) {
+          setDraftSavedNotice(true);
+          setTimeout(() => {
+            onPublishSuccess?.(pubRes?.video?.id, true);
+            onClose();
+          }, 900);
+        } else {
+          onPublishSuccess?.(pubRes?.video?.id, false);
+          onClose();
+        }
       } else {
         setPublishError(pubRes?.message || 'Failed to publish Reel.');
       }
@@ -523,6 +543,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       setPublishError(err?.response?.data?.message || err?.message || 'Upload failed. Please retry.');
     } finally {
       setPublishing(false);
+      setPublishMode(null);
     }
   };
 
@@ -932,7 +953,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                     onPress={() => setSelectedChallengeId(active ? null : ch.id)}
                     style={[styles.chip, active && styles.chipActive]}
                   >
-                    <Text style={styles.chipText}>#{ch.hashtag}</Text>
+                    <Text style={styles.chipText}>🏆 {ch.title}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -1035,6 +1056,23 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           </View>
         )}
 
+        {draftSavedNotice && (
+          <View
+            style={{
+              backgroundColor: 'rgba(16, 185, 129, 0.16)',
+              borderWidth: 1,
+              borderColor: 'rgba(16, 185, 129, 0.45)',
+              borderRadius: 12,
+              padding: 10,
+              marginTop: 10,
+            }}
+          >
+            <Text style={{ color: '#6EE7B7', fontSize: 12.5, fontWeight: '700', textAlign: 'center' }}>
+              ✓ Saved to Drafts! Only visible in your Profile → Moments (Drafts).
+            </Text>
+          </View>
+        )}
+
         {/* Publish & Draft Actions */}
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
           <TouchableOpacity
@@ -1042,8 +1080,17 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             disabled={publishing}
             style={styles.draftBtn}
           >
-            <Lock size={15} color="#CBD5E1" style={{ marginRight: 6 }} />
-            <Text style={{ color: '#CBD5E1', fontWeight: '700', fontSize: 13 }}>Save Draft</Text>
+            {publishing && publishMode === 'draft' ? (
+              <>
+                <ActivityIndicator size="small" color="#FDE68A" style={{ marginRight: 6 }} />
+                <Text style={{ color: '#FDE68A', fontWeight: '700', fontSize: 13 }}>Saving Draft...</Text>
+              </>
+            ) : (
+              <>
+                <Lock size={15} color="#CBD5E1" style={{ marginRight: 6 }} />
+                <Text style={{ color: '#CBD5E1', fontWeight: '700', fontSize: 13 }}>Save Draft</Text>
+              </>
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -1057,7 +1104,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               end={{ x: 1, y: 0 }}
               style={styles.publishGrad}
             >
-              {publishing ? (
+              {publishing && publishMode === 'publish' ? (
                 <>
                   <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 8 }} />
                   <Text style={styles.publishText}>Uploading {uploadProgress}%</Text>

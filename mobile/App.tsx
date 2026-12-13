@@ -180,11 +180,15 @@ const MainNavigator: React.FC = () => {
       <MobileFrame>
         <CreateVideoScreen
           onClose={() => setCurrentScreen('main')}
-          onPublishSuccess={(newVideoId) => {
-            if (newVideoId) setFocusedReelId(newVideoId);
+          onPublishSuccess={(newVideoId, isDraft) => {
             setProfileRefreshKey((k) => k + 1);
             setFollowRefreshKey((k) => k + 1);
-            setActiveTab('home');
+            if (isDraft) {
+              setActiveTab('me');
+            } else {
+              if (newVideoId) setFocusedReelId(newVideoId);
+              setActiveTab('home');
+            }
             setCurrentScreen('main');
           }}
         />

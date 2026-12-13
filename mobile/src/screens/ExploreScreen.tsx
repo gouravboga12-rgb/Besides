@@ -683,35 +683,35 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
               styles.topCircleIconBtn,
               {
                 width: 'auto',
-                paddingHorizontal: 9,
+                paddingHorizontal: 7,
                 flexDirection: 'row',
-                gap: 4,
+                gap: 3,
                 borderColor: selectedLocationMeta?.city ? 'rgba(0, 242, 254, 0.45)' : 'rgba(255,255,255,0.18)',
               },
             ]}
             onPress={() => (onOpenLocationPicker ? onOpenLocationPicker() : setShowDiscoverySettings(true))}
             activeOpacity={0.8}
           >
-            <MapPin size={14} color="#00F2FE" strokeWidth={2.4} />
-            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700', maxWidth: 68 }} numberOfLines={1}>
+            <MapPin size={12} color="#00F2FE" strokeWidth={2.4} />
+            <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '700', maxWidth: 54 }} numberOfLines={1}>
               {selectedLocationMeta?.city || 'Location'}
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.topCircleIconBtn, { marginLeft: 6 }]}
+            style={styles.topCircleIconBtn}
             onPress={() => (onOpenSearch ? onOpenSearch() : setShowSearchBar(!showSearchBar))}
             activeOpacity={0.8}
           >
-            <Search size={17} color="#FFFFFF" strokeWidth={2.4} />
+            <Search size={14} color="#FFFFFF" strokeWidth={2.4} />
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.topCircleIconBtn, { marginLeft: 6 }]}
+            style={styles.topCircleIconBtn}
             onPress={() => (onOpenNotifications ? onOpenNotifications() : onOpenChat && onOpenChat())}
             activeOpacity={0.8}
           >
-            <Bell size={17} color="#FFFFFF" strokeWidth={2.2} />
+            <Bell size={14} color="#FFFFFF" strokeWidth={2.2} />
           </TouchableOpacity>
         </View>
       </View>
@@ -2125,21 +2125,21 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0B0814',
   },
-  // TOP HEADER BAR (Responsive so items never overlap on narrow mobile screens)
+  // TOP HEADER BAR (Responsive so items never overlap or clip on 360px mobile screens)
   topHeaderBar: {
     paddingTop: Platform.OS === 'ios' ? 14 : 10,
     paddingBottom: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: 4,
     zIndex: 100,
   },
   logoCircleWrapper: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2148,51 +2148,52 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   headerLogoImg: {
-    width: 24,
-    height: 24,
+    width: 20,
+    height: 20,
   },
   segmentedSwitcher: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    borderRadius: 20,
-    padding: 3,
+    borderRadius: 18,
+    padding: 2,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
     flexShrink: 1,
   },
   switchTab: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 16,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 14,
   },
   switchTabActive: {
     backgroundColor: 'transparent',
   },
   activeTabGradient: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 16,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 14,
   },
   activeTabText: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
   },
   inactiveTabText: {
     color: '#94A3B8',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
   },
   rightTopButtons: {
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 1,
+    gap: 4,
   },
   topCircleIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
