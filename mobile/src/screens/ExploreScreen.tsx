@@ -859,20 +859,32 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
       {exploreToast && (
         <View
+          pointerEvents="none"
           style={{
             position: 'absolute',
-            top: 96,
+            bottom: 92,
             alignSelf: 'center',
             zIndex: 140,
-            backgroundColor: 'rgba(16, 185, 129, 0.94)',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            backgroundColor: 'rgba(15, 11, 26, 0.9)',
             paddingHorizontal: 14,
-            paddingVertical: 7,
-            borderRadius: 18,
+            paddingVertical: 8,
+            borderRadius: 20,
             borderWidth: 1,
-            borderColor: 'rgba(255,255,255,0.28)',
+            borderColor: 'rgba(224, 40, 125, 0.5)',
+            shadowColor: '#E0287D',
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.35,
+            shadowRadius: 10,
+            elevation: 8,
           }}
         >
-          <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>{exploreToast}</Text>
+          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#00F2FE' }} />
+          <Text style={{ color: '#F8FAFC', fontSize: 12, fontWeight: '700', letterSpacing: 0.2 }}>
+            {exploreToast}
+          </Text>
         </View>
       )}
 
