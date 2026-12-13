@@ -12,6 +12,7 @@ import {
   Platform,
   PanResponder,
   Animated,
+  TextInput,
 } from 'react-native';
 import { Video, ResizeMode } from 'expo-av';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -35,6 +36,12 @@ import {
   MapPin,
   Bookmark,
   Trash2,
+  MoreVertical,
+  Edit3,
+  Flag,
+  Ban,
+  EyeOff,
+  X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -44,6 +51,7 @@ import { NewReplyModal } from './NewReplyModal';
 import { ShareReelModal } from '../components/ShareReelModal';
 import { ScrollView } from 'react-native';
 import {
+  blockUser,
   cancelFollowRequestApi,
   deleteMyVideo,
   deleteVideoReply,
@@ -51,9 +59,11 @@ import {
   fetchVideoReplies,
   followUser,
   getSyncSocket,
+  reportVideo,
   toggleLikeVideo,
   toggleSaveVideo,
   unfollowUser,
+  updateReelMetadata,
   updateVideoReply,
 } from '../services/api';
 
@@ -409,9 +419,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     });
   };
 
-  // Comments, Share & Delete modals
+  // Comments, Share, Three-Dots Menu, Edit, Report, Block & Delete modals
   const [selectedVideoForComments, setSelectedVideoForComments] = useState<any | null>(null);
   const [selectedVideoForShare, setSelectedVideoForShare] = useState<any | null>(null);
+  const [menuReel, setMenuReel] = useState<any | null>(null);
+  const [editingReel, setEditingReel] = useState<any | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editCaption, setEditCaption] = useState('');
+  const [editAudience, setEditAudience] = useState<'public' | 'followers'>('public');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [reportingReel, setReportingReel] = useState<any | null>(null);
+  const [blockingUser, setBlockingUser] = useState<any | null>(null);
   const [confirmDeleteReel, setConfirmDeleteReel] = useState<any | null>(null);
   const [deletingReel, setDeletingReel] = useState(false);
 
@@ -424,6 +442,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     Boolean(selectedVideoForComments) ||
     Boolean(selectedVideoForShare) ||
     Boolean(selectedVideoForReply) ||
+    Boolean(menuReel) ||
+    Boolean(editingReel) ||
+    Boolean(reportingReel) ||
+    Boolean(blockingUser) ||
     Boolean(confirmDeleteReel);
 
   const webVideoRefs = useRef<Record<string, any>>({});
@@ -859,7 +881,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               activeOpacity={0.7}
             >
               <Heart
-                size={28}
+                size={25}
                 color={item.isLiked ? '#EF4444' : '#FFFFFF'}
                 fill={item.isLiked ? '#EF4444' : 'none'}
                 strokeWidth={2}
@@ -886,7 +908,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 end={{ x: 1, y: 1 }}
                 style={styles.commentGridBox}
               >
-                <LayoutGrid size={18} color="#FFFFFF" strokeWidth={2.2} />
+                <LayoutGrid size={16} color="#FFFFFF" strokeWidth={2.2} />
               </LinearGradient>
               <Text style={styles.actionText}>{item.commentCount ?? 0}</Text>
             </TouchableOpacity>
@@ -899,7 +921,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             >
               <View style={styles.shareIconContainer}>
                 <Send
-                  size={24}
+                  size={22}
                   color="#FFFFFF"
                   strokeWidth={2}
                 />
@@ -918,7 +940,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               activeOpacity={0.75}
             >
               <Bookmark
-                size={25}
+                size={23}
                 color={item.isSaved ? '#FBBF24' : '#FFFFFF'}
                 fill={item.isSaved ? '#FBBF24' : 'none'}
                 strokeWidth={2}
@@ -932,33 +954,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               activeOpacity={0.8}
             >
               <View style={styles.cameraCircleBtn}>
-                <VideoIcon size={22} color="#FFFFFF" strokeWidth={2} />
+                <VideoIcon size={19} color="#FFFFFF" strokeWidth={2} />
               </View>
             </TouchableOpacity>
 
-            {/* 6. Owner Delete Button (Only visible on your own posted Reel) */}
-            {(item.relationshipStatus === 'SELF' || (authUser?.id && item.user?.id === authUser.id)) && (
-              <TouchableOpacity
-                style={styles.actionItem}
-                onPress={() => setConfirmDeleteReel(item)}
-                activeOpacity={0.8}
-              >
-                <View
-                  style={{
-                    width: 38,
-                    height: 38,
-                    borderRadius: 19,
-                    backgroundColor: 'rgba(15, 11, 26, 0.65)',
-                    borderWidth: 1,
-                    borderColor: 'rgba(239, 68, 68, 0.5)',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Trash2 size={17} color="#FCA5A5" />
-                </View>
-              </TouchableOpacity>
-            )}
+            {/* 6. Instagram-style Three Dots Menu (Edit/Delete for owner, Report/Block/Hide for others) */}
+            <TouchableOpacity
+              style={styles.actionItem}
+              onPress={() => setMenuReel(item)}
+              activeOpacity={0.8}
+            >
+              <View style={styles.threeDotsBtn}>
+                <MoreVertical size={18} color="#FFFFFF" />
+              </View>
+            </TouchableOpacity>
           </View>
         )}
 
@@ -1911,7 +1920,284 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onClose={() => setSelectedVideoForShare(null)}
       />
 
-      {/* 9. DELETE OWN REEL CONFIRMATION OVERLAY */}
+      {/* 9. INSTAGRAM-STYLE THREE-DOTS ACTION SHEET */}
+      {menuReel && (
+        <View style={styles.reelSheetOverlay}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFillObject}
+            activeOpacity={1}
+            onPress={() => setMenuReel(null)}
+          />
+          <View style={styles.reelSheetCard}>
+            <View style={styles.reelSheetHandle} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+              <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>
+                @{menuReel.user?.username || 'reel'}
+              </Text>
+              <TouchableOpacity onPress={() => setMenuReel(null)}>
+                <X size={18} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Quick Save / Bookmark */}
+            <TouchableOpacity
+              style={styles.reelSheetRow}
+              onPress={() => {
+                const idx = videos.findIndex((v) => v.id === menuReel.id);
+                if (idx >= 0) toggleSave(idx);
+                setMenuReel(null);
+              }}
+            >
+              <Bookmark size={18} color={menuReel.isSaved ? '#FBBF24' : '#FFFFFF'} />
+              <Text style={styles.reelSheetRowText}>
+                {menuReel.isSaved ? 'Remove from Bookmarks' : 'Save Reel'}
+              </Text>
+            </TouchableOpacity>
+
+            {menuReel.relationshipStatus === 'SELF' || (authUser?.id && menuReel.user?.id === authUser.id) ? (
+              <>
+                <TouchableOpacity
+                  style={styles.reelSheetRow}
+                  onPress={() => {
+                    setEditTitle(menuReel.title || '');
+                    setEditCaption(menuReel.caption || '');
+                    setEditAudience(menuReel.audience === 'followers' ? 'followers' : 'public');
+                    setEditingReel(menuReel);
+                    setMenuReel(null);
+                  }}
+                >
+                  <Edit3 size={18} color="#00F2FE" />
+                  <Text style={styles.reelSheetRowText}>Edit Post</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.reelSheetRow, { borderBottomWidth: 0 }]}
+                  onPress={() => {
+                    setConfirmDeleteReel(menuReel);
+                    setMenuReel(null);
+                  }}
+                >
+                  <Trash2 size={18} color="#EF4444" />
+                  <Text style={[styles.reelSheetRowText, { color: '#FCA5A5' }]}>Delete Reel</Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={styles.reelSheetRow}
+                  onPress={() => {
+                    const targetId = menuReel.id;
+                    setVideos((prev) => prev.filter((v) => v.id !== targetId));
+                    setMenuReel(null);
+                    showToastNotice('Reel hidden from feed');
+                  }}
+                >
+                  <EyeOff size={18} color="#CBD5E1" />
+                  <Text style={styles.reelSheetRowText}>Not Interested / Hide</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.reelSheetRow}
+                  onPress={() => {
+                    setReportingReel(menuReel);
+                    setMenuReel(null);
+                  }}
+                >
+                  <Flag size={18} color="#F59E0B" />
+                  <Text style={[styles.reelSheetRowText, { color: '#FDE68A' }]}>Report Reel</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.reelSheetRow, { borderBottomWidth: 0 }]}
+                  onPress={() => {
+                    setBlockingUser(menuReel.user);
+                    setMenuReel(null);
+                  }}
+                >
+                  <Ban size={18} color="#EF4444" />
+                  <Text style={[styles.reelSheetRowText, { color: '#FCA5A5' }]}>
+                    Block / Restrict @{menuReel.user?.username}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
+          </View>
+        </View>
+      )}
+
+      {/* 10. EDIT OWN REEL MODAL */}
+      {editingReel && (
+        <View style={styles.centerModalOverlay}>
+          <View style={[styles.centerModalCard, { maxWidth: 330 }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>Edit Reel</Text>
+              <TouchableOpacity onPress={() => setEditingReel(null)}>
+                <X size={18} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: '#94A3B8', fontSize: 11.5, marginBottom: 4 }}>Title</Text>
+            <TextInput
+              value={editTitle}
+              onChangeText={setEditTitle}
+              placeholder="Optional title..."
+              placeholderTextColor="#64748B"
+              style={styles.editModalInput}
+            />
+            <Text style={{ color: '#94A3B8', fontSize: 11.5, marginBottom: 4, marginTop: 10 }}>Caption</Text>
+            <TextInput
+              value={editCaption}
+              onChangeText={setEditCaption}
+              placeholder="Write a caption..."
+              placeholderTextColor="#64748B"
+              multiline
+              style={[styles.editModalInput, { minHeight: 68, textAlignVertical: 'top' }]}
+            />
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+              {(['public', 'followers'] as const).map((aud) => (
+                <TouchableOpacity
+                  key={aud}
+                  onPress={() => setEditAudience(aud)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                    backgroundColor: editAudience === aud ? 'rgba(224,40,125,0.28)' : 'rgba(255,255,255,0.06)',
+                    borderWidth: 1,
+                    borderColor: editAudience === aud ? colors.primary : 'rgba(255,255,255,0.12)',
+                  }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                    {aud === 'public' ? 'Public' : 'Followers Only'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TouchableOpacity
+              disabled={savingEdit}
+              onPress={async () => {
+                setSavingEdit(true);
+                try {
+                  const res = await updateReelMetadata(editingReel.id, {
+                    title: editTitle.trim() || null,
+                    caption: editCaption.trim() || 'Shared on Besides',
+                    audience: editAudience,
+                  });
+                  if (res?.success) {
+                    setVideos((prev) =>
+                      prev.map((v) =>
+                        v.id === editingReel.id
+                          ? {
+                              ...v,
+                              title: res.video?.title ?? (editTitle.trim() || null),
+                              caption: res.video?.caption ?? (editCaption.trim() || 'Shared on Besides'),
+                              audience: editAudience,
+                            }
+                          : v
+                      )
+                    );
+                    setEditingReel(null);
+                    showToastNotice('Reel updated');
+                  }
+                } catch {
+                  showToastNotice('Failed to update Reel', true);
+                } finally {
+                  setSavingEdit(false);
+                }
+              }}
+              style={{ marginTop: 14, borderRadius: 12, overflow: 'hidden' }}
+            >
+              <LinearGradient
+                colors={[colors.gradientStart, colors.gradientEnd]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ paddingVertical: 11, alignItems: 'center' }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {/* 11. REPORT REEL REASON MODAL */}
+      {reportingReel && (
+        <View style={styles.centerModalOverlay}>
+          <View style={[styles.centerModalCard, { maxWidth: 320 }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>Report Reel</Text>
+              <TouchableOpacity onPress={() => setReportingReel(null)}>
+                <X size={18} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: '#94A3B8', fontSize: 12.5, marginBottom: 12 }}>
+              Why are you reporting this Reel?
+            </Text>
+            {['Spam or misleading', 'Inappropriate content', 'Harassment or hate speech', 'Copyright infringement'].map((reason) => (
+              <TouchableOpacity
+                key={reason}
+                style={styles.reelSheetRow}
+                onPress={async () => {
+                  const targetId = reportingReel.id;
+                  setReportingReel(null);
+                  try {
+                    await reportVideo(targetId, reason);
+                    showToastNotice('Report submitted. Thank you.');
+                  } catch {
+                    showToastNotice('Could not submit report', true);
+                  }
+                }}
+              >
+                <Flag size={15} color="#F59E0B" />
+                <Text style={styles.reelSheetRowText}>{reason}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      )}
+
+      {/* 12. BLOCK / RESTRICT USER CONFIRMATION */}
+      {blockingUser && (
+        <View style={styles.centerModalOverlay}>
+          <View style={[styles.centerModalCard, { maxWidth: 310, borderColor: 'rgba(239,68,68,0.45)' }]}>
+            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginBottom: 8 }}>
+              Block @{blockingUser.username}?
+            </Text>
+            <Text style={{ color: '#94A3B8', fontSize: 13, lineHeight: 19, marginBottom: 16 }}>
+              They will no longer be able to follow you, message you, or appear in your Reels feed.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setBlockingUser(null)}
+                style={{ flex: 1, paddingVertical: 11, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center' }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={async () => {
+                  const target = blockingUser;
+                  setBlockingUser(null);
+                  try {
+                    await blockUser(target.id);
+                    setVideos((prev) => prev.filter((v) => v.user?.id !== target.id));
+                    showToastNotice(`Blocked @${target.username}`);
+                    onFollowChanged?.();
+                  } catch {
+                    showToastNotice('Failed to block user', true);
+                  }
+                }}
+                style={{ flex: 1, paddingVertical: 11, borderRadius: 12, backgroundColor: '#EF4444', alignItems: 'center' }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>Block</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* 13. DELETE OWN REEL CONFIRMATION OVERLAY */}
       {confirmDeleteReel && (
         <View
           style={{
@@ -2105,14 +2391,14 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.22)',
   },
 
-  // RIGHT ACTIONS COLUMN (Shifted higher so it sits cleanly above the small preview card)
+  // RIGHT ACTIONS COLUMN (Cleanly anchored at bottom-right with generous gap below Mute)
   rightActionsColumn: {
     position: 'absolute',
     right: 14,
-    bottom: 204,
+    bottom: 98,
     alignItems: 'center',
     zIndex: 20,
-    gap: 12,
+    gap: 13,
   },
   actionItem: {
     alignItems: 'center',
@@ -2122,36 +2408,36 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '700',
-    marginTop: 4,
+    marginTop: 3,
     textShadowColor: 'rgba(0, 0, 0, 0.8)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
   },
   commentGridBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#E0287D',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.5,
+    shadowOpacity: 0.45,
     shadowRadius: 8,
     elevation: 6,
   },
   shareIconContainer: {
-    width: 44,
-    height: 32,
+    width: 38,
+    height: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cameraCircleBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(30, 24, 48, 0.75)',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(30, 24, 48, 0.78)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
@@ -2160,14 +2446,87 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 4,
   },
+  threeDotsBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(15, 11, 26, 0.68)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reelSheetOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    zIndex: 260,
+    justifyContent: 'flex-end',
+  },
+  reelSheetCard: {
+    backgroundColor: '#161129',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.12)',
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 28,
+  },
+  reelSheetHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    alignSelf: 'center',
+    marginBottom: 12,
+  },
+  reelSheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 13,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  reelSheetRowText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  centerModalOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    zIndex: 265,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 22,
+  },
+  centerModalCard: {
+    width: '100%',
+    backgroundColor: '#161129',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    padding: 18,
+  },
+  editModalInput: {
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    color: '#FFFFFF',
+    fontSize: 13,
+  },
 
-  // 3D STACKED PREVIEW DECK (Matching client video reference 200%)
+  // 3D STACKED PREVIEW DECK (Positioned cleanly beside right action column)
   floatingMiniPreviewDeck: {
     position: 'absolute',
-    bottom: 76,
-    right: 14,
-    width: 124,
-    height: 126,
+    bottom: 84,
+    right: 68,
+    width: 112,
+    height: 118,
     zIndex: 300,
     alignItems: 'center',
     justifyContent: 'center',

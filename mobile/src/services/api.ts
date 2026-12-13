@@ -214,6 +214,16 @@ export const reportVideo = async (videoId: string, reason: string) => {
   return res.data;
 };
 
+export const blockUser = async (userId: string) => {
+  const res = await api.post(`/users/${encodeURIComponent(userId)}/block`);
+  return res.data;
+};
+
+export const unblockUser = async (userId: string) => {
+  const res = await api.delete(`/users/${encodeURIComponent(userId)}/block`);
+  return res.data;
+};
+
 export const followUser = async (userId: string) => {
   const res = await api.post(`/users/${encodeURIComponent(userId)}/follow`);
   return res.data;

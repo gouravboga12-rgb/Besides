@@ -10,6 +10,7 @@ import { uploadFileToStorage } from '../utils/s3';
 import { normalizeUsername, validateUsername } from '../utils/username';
 import { generateTokens } from './auth.routes';
 import {
+  blockUserAndCleanupFollows,
   canViewerAccessPrivateAccount,
   createSlideRateLimiter,
   followOrRequestUser,
@@ -849,5 +850,39 @@ router.get(
     }
   }
 );
+
+// Block a user (removes follow & pending request links in both directions)
+router.post('/:id/block', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const blockerId = req.userId!;
+    const target = await resolveUserByIdentifier(req.params.id);
+    if (!target) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    await blockUserAndCleanupFollows(blockerId, target.id, req.app.locals.io);
+    return res.json({ success: true, message: `@${target.username} has been blocked` });
+  } catch (error: any) {
+    return res
+      .status(error?.statusCode || 500)
+      .json({ success: false, message: error?.message || 'Failed to block user' });
+  }
+});
+
+// Unblock a user
+router.delete('/:id/block', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const blockerId = req.userId!;
+    const target = await resolveUserByIdentifier(req.params.id);
+    if (!target) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    await prisma.blockedUser.deleteMany({
+      where: { blockerId, blockedId: target.id },
+    });
+    return res.json({ success: true, message: `@${target.username} unblocked` });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to unblock user' });
+  }
+});
 
 export default router;
