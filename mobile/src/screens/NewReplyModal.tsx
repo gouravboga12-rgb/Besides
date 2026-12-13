@@ -16,6 +16,7 @@ import * as ImagePicker from 'expo-image-picker';
 import {
   Camera,
   Check,
+  RefreshCw,
   RotateCcw,
   Square,
   Upload,
@@ -117,6 +118,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
   const [selectedThumbBlob, setSelectedThumbBlob] = useState<Blob | null>(null);
   const [videoDurationSec, setVideoDurationSec] = useState<number>(5);
   const [errorMessage, setErrorMessage] = useState('');
+  const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -255,7 +257,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 1280 } },
+        video: { facingMode: cameraFacing, width: { ideal: 720 }, height: { ideal: 1280 } },
         audio: true,
       });
       mediaStreamRef.current = stream;
@@ -531,10 +533,62 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                         width: '100%',
                         height: '100%',
                         objectFit: 'contain',
-                        transform: 'scaleX(-1)',
+                        transform: cameraFacing === 'user' ? 'scaleX(-1)' : 'none',
                       }}
                     />
                   )}
+                  <TouchableOpacity
+                    onPress={async () => {
+                      const nextFacing = cameraFacing === 'user' ? 'environment' : 'user';
+                      setCameraFacing(nextFacing);
+                      if (Platform.OS === 'web' && navigator.mediaDevices?.getUserMedia && mediaStreamRef.current) {
+                        try {
+                          const newVidStream = await navigator.mediaDevices.getUserMedia({
+                            video: { facingMode: { exact: nextFacing } },
+                            audio: false,
+                          }).catch(() =>
+                            navigator.mediaDevices.getUserMedia({
+                              video: { facingMode: nextFacing },
+                              audio: false,
+                            })
+                          );
+                          const newTrack = newVidStream.getVideoTracks()[0];
+                          if (newTrack) {
+                            mediaStreamRef.current.getVideoTracks().forEach((t) => {
+                              mediaStreamRef.current?.removeTrack(t);
+                              t.stop();
+                            });
+                            mediaStreamRef.current.addTrack(newTrack);
+                            if (liveVideoRef.current) {
+                              liveVideoRef.current.srcObject = mediaStreamRef.current;
+                              liveVideoRef.current.play?.().catch(() => {});
+                            }
+                          }
+                        } catch {}
+                      }
+                    }}
+                    style={{
+                      position: 'absolute',
+                      top: 12,
+                      right: 12,
+                      zIndex: 20,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 5,
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 16,
+                      backgroundColor: 'rgba(15, 11, 26, 0.78)',
+                      borderWidth: 1,
+                      borderColor: 'rgba(255,255,255,0.22)',
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <RefreshCw size={13} color="#FFFFFF" />
+                    <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                      {cameraFacing === 'user' ? 'Front' : 'Back'}
+                    </Text>
+                  </TouchableOpacity>
                   <View style={styles.recordingHeader}>
                     <View style={styles.redDot} />
                     <Text style={styles.recordingTimerText}>
@@ -560,6 +614,29 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                 </View>
               ) : (
                 <View style={styles.placeholderContainer}>
+                  <TouchableOpacity
+                    onPress={() => setCameraFacing((prev) => (prev === 'user' ? 'environment' : 'user'))}
+                    style={{
+                      position: 'absolute',
+                      top: 12,
+                      right: 12,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 5,
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 16,
+                      backgroundColor: 'rgba(255, 255, 255, 0.1)',
+                      borderWidth: 1,
+                      borderColor: 'rgba(255, 255, 255, 0.18)',
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <RefreshCw size={13} color="#00F2FE" />
+                    <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                      Camera: {cameraFacing === 'user' ? 'Front' : 'Back'}
+                    </Text>
+                  </TouchableOpacity>
                   <View style={styles.cameraIconCircle}>
                     <Camera size={40} color="rgba(255, 255, 255, 0.5)" strokeWidth={1.8} />
                   </View>

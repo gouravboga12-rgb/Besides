@@ -21,6 +21,7 @@ import {
   Hash,
   Lock,
   Music,
+  RefreshCw,
   RotateCcw,
   Scissors,
   Send,
@@ -153,6 +154,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -278,7 +280,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 1280 } },
+        video: { facingMode: cameraFacing, width: { ideal: 720 }, height: { ideal: 1280 } },
         audio: true,
       });
       streamRef.current = stream;
@@ -551,7 +553,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 width: '100%',
                 height: '100%',
                 objectFit: 'contain',
-                transform: 'scaleX(-1)',
+                transform: cameraFacing === 'user' ? 'scaleX(-1)' : 'none',
               }}
             />
           ) : (
@@ -564,6 +566,61 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 Record up to 60s with your camera or upload a video from your device (9:16 & landscape supported)
               </Text>
             </View>
+          )}
+
+          {Platform.OS === 'web' && (
+            <TouchableOpacity
+              onPress={async () => {
+                const nextFacing = cameraFacing === 'user' ? 'environment' : 'user';
+                setCameraFacing(nextFacing);
+                if (isRecording && navigator.mediaDevices?.getUserMedia && streamRef.current) {
+                  try {
+                    const newVidStream = await navigator.mediaDevices.getUserMedia({
+                      video: { facingMode: { exact: nextFacing } },
+                      audio: false,
+                    }).catch(() =>
+                      navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: nextFacing },
+                        audio: false,
+                      })
+                    );
+                    const newTrack = newVidStream.getVideoTracks()[0];
+                    if (newTrack) {
+                      streamRef.current.getVideoTracks().forEach((t) => {
+                        streamRef.current?.removeTrack(t);
+                        t.stop();
+                      });
+                      streamRef.current.addTrack(newTrack);
+                      if (liveVideoRef.current) {
+                        liveVideoRef.current.srcObject = streamRef.current;
+                        liveVideoRef.current.play?.().catch(() => {});
+                      }
+                    }
+                  } catch {}
+                }
+              }}
+              style={{
+                position: 'absolute',
+                top: 14,
+                right: 14,
+                zIndex: 25,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                borderRadius: 16,
+                backgroundColor: 'rgba(15, 11, 26, 0.82)',
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.2)',
+              }}
+              activeOpacity={0.85}
+            >
+              <RefreshCw size={13} color="#00F2FE" />
+              <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+                {cameraFacing === 'user' ? 'Front' : 'Back'}
+              </Text>
+            </TouchableOpacity>
           )}
 
           {isRecording && (
