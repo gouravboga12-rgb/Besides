@@ -170,6 +170,9 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   // Step 3: Metadata, Tagging, Location, Challenge & Privacy
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
+  const [hashtagInput, setHashtagInput] = useState('');
+  const [customHashtags, setCustomHashtags] = useState<string[]>([]);
+  const [trendingHashtags, setTrendingHashtags] = useState<any[]>([]);
   const [selectedCategory, setSelectedCategory] = useState('Travel');
   const [challenges, setChallenges] = useState<any[]>([]);
   const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(null);
@@ -197,6 +200,14 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   useEffect(() => {
     fetchChallenges().then(setChallenges).catch(() => {});
     fetchMusicTracks().then(setMusicTracks).catch(() => {});
+    api
+      .get('/explore', { params: { tab: 'hashtags' } })
+      .then((r) => {
+        if (Array.isArray(r.data?.trendingHashtags)) {
+          setTrendingHashtags(r.data.trendingHashtags.slice(0, 10));
+        }
+      })
+      .catch(() => {});
     return () => {
       stopWebcam();
     };
@@ -460,6 +471,9 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         if (taggedUsers.length > 0) {
           formData.append('taggedUserIds', JSON.stringify(taggedUsers.map((u) => u.id)));
         }
+        if (customHashtags.length > 0) {
+          formData.append('hashtags', customHashtags.join(','));
+        }
         const upRes = await api.post('/videos/upload', formData, { timeout: 120000 });
         setUploadProgress(100);
         if (upRes.data?.success) {
@@ -492,6 +506,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         downloadsEnabled,
         remixEnabled,
         taggedUserIds: taggedUsers.map((u) => u.id),
+        hashtags: customHashtags,
         status: asDraft ? 'draft' : 'published',
       });
 
@@ -758,6 +773,81 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           numberOfLines={3}
           style={[styles.textBox, { minHeight: 74, textAlignVertical: 'top', marginBottom: 12 }]}
         />
+
+        {/* Custom & Popular Hashtags */}
+        <Text style={styles.sectionLabel}>
+          <Hash size={13} color={colors.primary} /> Hashtags (Create your own or tap popular)
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+          <TextInput
+            value={hashtagInput}
+            onChangeText={setHashtagInput}
+            placeholder="Type #hashtag (e.g. herbalhairoil)..."
+            placeholderTextColor="#64748B"
+            onSubmitEditing={() => {
+              const clean = hashtagInput.trim().replace(/^#+/, '').toLowerCase().replace(/[^a-z0-9_]/g, '');
+              if (clean && !customHashtags.includes(clean)) {
+                setCustomHashtags((prev) => [...prev, clean].slice(0, 15));
+              }
+              setHashtagInput('');
+            }}
+            style={[styles.textBox, { flex: 1 }]}
+          />
+          <TouchableOpacity
+            onPress={() => {
+              const clean = hashtagInput.trim().replace(/^#+/, '').toLowerCase().replace(/[^a-z0-9_]/g, '');
+              if (clean && !customHashtags.includes(clean)) {
+                setCustomHashtags((prev) => [...prev, clean].slice(0, 15));
+              }
+              setHashtagInput('');
+            }}
+            style={{
+              paddingHorizontal: 14,
+              borderRadius: 12,
+              backgroundColor: colors.primary,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>+ Add</Text>
+          </TouchableOpacity>
+        </View>
+        {customHashtags.length > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+            {customHashtags.map((tag) => (
+              <TouchableOpacity
+                key={tag}
+                onPress={() => setCustomHashtags((prev) => prev.filter((t) => t !== tag))}
+                style={styles.taggedChip}
+              >
+                <Text style={{ color: '#00F2FE', fontSize: 12, fontWeight: '700' }}>#{tag} ✕</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+        {trendingHashtags.length > 0 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+            {trendingHashtags.map((ht) => {
+              const name = String(ht.name || '').toLowerCase();
+              const active = customHashtags.includes(name);
+              return (
+                <TouchableOpacity
+                  key={ht.id || name}
+                  onPress={() =>
+                    setCustomHashtags((prev) =>
+                      prev.includes(name) ? prev.filter((t) => t !== name) : [...prev, name].slice(0, 15)
+                    )
+                  }
+                  style={[styles.chip, active && styles.chipActive]}
+                >
+                  <Text style={styles.chipText}>
+                    #{name} {ht.videoCount ? `(${ht.videoCount})` : ''}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
 
         {/* Category & Challenge */}
         <Text style={styles.sectionLabel}>Category</Text>
