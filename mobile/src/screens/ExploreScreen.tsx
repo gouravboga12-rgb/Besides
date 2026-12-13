@@ -1242,7 +1242,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet" />
   <style>
-    html,body,#map{margin:0;padding:0;width:100%;height:100%;background:#0A0718;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif;}
+    html,body,#map{margin:0;padding:0;width:100%;height:100%;background:#0A0718;overflow:hidden;touch-action:none;font-family:-apple-system,BlinkMacSystemFont,sans-serif;}
     .center-pin{width:24px;height:24px;border-radius:50%;background:rgba(224,40,125,0.28);border:2px solid #E0287D;display:flex;align-items:center;justify-content:center;box-shadow:0 0 18px rgba(224,40,125,0.8);}
     .center-pin-core{width:10px;height:10px;border-radius:50%;background:#00F2FE;border:2px solid #fff;}
     .user-marker{cursor:pointer;display:flex;flex-direction:column;align-items:center;}
@@ -1265,6 +1265,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       center: [${userCoords.lng}, ${userCoords.lat}],
       zoom: ${radiusToMapboxZoom(distanceFilter)},
       pitch: 25,
+      touchZoomRotate: true,
+      touchPitch: false,
       attributionControl: false
     });
     var centerEl = document.createElement('div');
@@ -1511,7 +1513,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   }}
                   activeOpacity={0.7}
                 >
-                  <Crosshair size={18} color="#FFFFFF" />
+                  <Crosshair size={16} color="#FFFFFF" />
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -1519,15 +1521,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   onPress={() => setShowDiscoverySettings(true)}
                   activeOpacity={0.7}
                 >
-                  <Navigation size={18} color="#FFFFFF" />
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.mapControlButton}
-                  onPress={() => setShowDiscoverySettings(true)}
-                  activeOpacity={0.7}
-                >
-                  <SlidersHorizontal size={18} color="#FFFFFF" />
+                  <SlidersHorizontal size={16} color="#FFFFFF" />
                 </TouchableOpacity>
               </View>
 
@@ -2005,9 +1999,24 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           <View style={[styles.settingsModalCard, { maxHeight: '86%' }]}>
             <View style={styles.settingsDragIndicator} />
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="always">
-              <View style={styles.settingsHeader}>
-                <Text style={styles.settingsTitle}>Discovery & Location Settings</Text>
-                <Text style={styles.settingsSubtitle}>Choose a location or use GPS to find nearby creators.</Text>
+              <View style={[styles.settingsHeader, { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.settingsTitle}>Discovery & Location Settings</Text>
+                  <Text style={styles.settingsSubtitle}>Choose a location or use GPS to find nearby creators.</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setShowDiscoverySettings(false)}
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 16,
+                    backgroundColor: 'rgba(255,255,255,0.08)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <X size={18} color="#CBD5E1" />
+                </TouchableOpacity>
               </View>
 
               <View style={styles.settingsSection}>
@@ -2084,6 +2093,25 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   Only an approximate position and distance are shared. Location is requested while this page is open, never continuously tracked in the background.
                 </Text>
               </View>
+
+              <TouchableOpacity
+                onPress={() => setShowDiscoverySettings(false)}
+                style={{
+                  marginTop: 16,
+                  borderRadius: 14,
+                  overflow: 'hidden',
+                }}
+                activeOpacity={0.85}
+              >
+                <LinearGradient
+                  colors={[colors.gradientStart, colors.gradientEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={{ paddingVertical: 12, alignItems: 'center' }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' }}>Done</Text>
+                </LinearGradient>
+              </TouchableOpacity>
             </ScrollView>
           </View>
         </View>
@@ -2499,7 +2527,7 @@ const styles = StyleSheet.create({
     borderTopColor: 'rgba(255, 255, 255, 0.1)',
     paddingHorizontal: 20,
     paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 95 : 82,
+    paddingBottom: Platform.OS === 'ios' ? 110 : 102,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.4,
@@ -2742,18 +2770,18 @@ const styles = StyleSheet.create({
   // FLOATING MAP CONTROLS
   mapControlsColumn: {
     position: 'absolute',
-    right: 14,
-    top: 20,
-    gap: 8,
+    right: 12,
+    top: 10,
+    gap: 6,
     zIndex: 30,
   },
   mapControlButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: 'rgba(22, 17, 41, 0.9)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000000',
