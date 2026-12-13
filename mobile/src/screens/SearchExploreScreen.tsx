@@ -27,13 +27,14 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 interface MomentItem {
   id: string;
-  thumbnailUrl: string;
+  videoUrl?: string;
+  thumbnailUrl: string | null;
   views: string;
   category: string;
   title: string;
   user: {
     username: string;
-    avatarUrl: string;
+    avatarUrl: string | null;
   };
 }
 
@@ -203,19 +204,23 @@ export const SearchExploreScreen: React.FC<SearchExploreScreenProps> = ({
           if (Array.isArray(res.data?.users)) setSearchedUsers(res.data.users);
           if (Array.isArray(res.data?.videos) && res.data.videos.length > 0) {
             setLiveMoments(
-              res.data.videos.map((v: any) => ({
-                id: v.id,
-                thumbnailUrl: v.thumbnailUrl || v.videoUrl,
-                views: String(v.viewCount ?? 0),
-                category: (v.category || 'general').toLowerCase(),
-                title: v.caption || '',
-                user: {
-                  username: v.user?.username || 'besides',
-                  avatarUrl:
-                    v.user?.profile?.avatarUrl ||
-                    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
-                },
-              }))
+              res.data.videos
+                .filter((v: any) => v.mediaType !== 'image' && Boolean(v.videoUrl))
+                .map((v: any) => ({
+                  id: v.id,
+                  videoUrl: v.videoUrl,
+                  thumbnailUrl:
+                    v.thumbnailUrl && !String(v.thumbnailUrl).includes('photo-1611162617474')
+                      ? v.thumbnailUrl
+                      : null,
+                  views: String(v.viewCount ?? 0),
+                  category: (v.category || 'general').toLowerCase(),
+                  title: v.caption || '',
+                  user: {
+                    username: v.user?.username || 'besides',
+                    avatarUrl: v.user?.profile?.avatarUrl || null,
+                  },
+                }))
             );
           }
         })
@@ -264,8 +269,8 @@ export const SearchExploreScreen: React.FC<SearchExploreScreenProps> = ({
     } catch {}
   };
 
-  // Combine live moments first with fallback mock items
-  const sourceMoments = liveMoments.length > 0 ? liveMoments : MOCK_EXPLORE_MOMENTS;
+  // Use strictly live Moments (no dummy hardcoded grid)
+  const sourceMoments = liveMoments;
   const filteredMoments = sourceMoments.filter((item) => {
     const matchesCategory =
       activeCategory === 'all' || item.category === activeCategory;
@@ -284,11 +289,26 @@ export const SearchExploreScreen: React.FC<SearchExploreScreenProps> = ({
         onPress={() => onSelectMoment && onSelectMoment(item)}
         activeOpacity={0.85}
       >
-        <Image
-          source={{ uri: item.thumbnailUrl }}
-          style={styles.cardThumbnail}
-          resizeMode="cover"
-        />
+        {item.thumbnailUrl ? (
+          <Image
+            source={{ uri: item.thumbnailUrl }}
+            style={styles.cardThumbnail}
+            resizeMode="cover"
+          />
+        ) : Platform.OS === 'web' && item.videoUrl ? (
+          // @ts-ignore web video frame preview
+          <video
+            src={`${item.videoUrl}#t=0.5`}
+            muted
+            playsInline
+            preload="metadata"
+            style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', backgroundColor: '#130E24' }}
+          />
+        ) : (
+          <View style={[styles.cardThumbnail, { backgroundColor: '#130E24', alignItems: 'center', justifyContent: 'center' }]}>
+            <Play size={22} color="#FFFFFF" />
+          </View>
+        )}
 
         {/* Top-Right Translucent Play Badge */}
         <View style={styles.cardPlayBadge}>

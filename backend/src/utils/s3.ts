@@ -187,6 +187,18 @@ export const uploadPrivateChatFileToS3 = async (
   };
 };
 
+const inferVideoExtension = (mimeType: string, fallbackExt: string): string => {
+  const clean = (mimeType || '').split(';')[0].trim().toLowerCase();
+  if (clean === 'video/webm') return '.webm';
+  if (clean === 'video/quicktime') return '.mov';
+  if (clean === 'video/x-m4v') return '.m4v';
+  if (clean === 'video/mp4') return '.mp4';
+  if (clean === 'image/png') return '.png';
+  if (clean === 'image/webp') return '.webp';
+  if (clean === 'image/jpeg' || clean === 'image/jpg') return '.jpg';
+  return fallbackExt || '.bin';
+};
+
 /**
  * Generates a presigned PUT URL for direct client-to-S3 uploads.
  */
@@ -194,13 +206,13 @@ export const createPresignedUploadUrl = async (
   folder: string,
   filename: string,
   contentType: string
-): Promise<{ uploadUrl: string; publicUrl: string; key: string }> => {
+): Promise<{ uploadUrl: string; publicUrl: string; key: string; signedContentType: string }> => {
   if (!isS3Configured()) {
     throw new Error('AWS S3 is not configured on the server');
   }
-  const ext = path.extname(filename) || '.bin';
+  const cleanContentType = (contentType || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+  const ext = inferVideoExtension(cleanContentType, path.extname(filename));
   const key = `${folder}/${uuidv4()}${ext}`;
-  const cleanContentType = (contentType || 'application/octet-stream').split(';')[0].trim();
   const command = new PutObjectCommand({
     Bucket: getBucketName(),
     Key: key,
@@ -211,6 +223,7 @@ export const createPresignedUploadUrl = async (
     uploadUrl,
     publicUrl: buildS3PublicUrl(key),
     key,
+    signedContentType: cleanContentType,
   };
 };
 

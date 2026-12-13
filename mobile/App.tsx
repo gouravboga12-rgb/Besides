@@ -414,6 +414,11 @@ const MainNavigator: React.FC = () => {
               onOpenSearch={() => setCurrentScreen('search')}
               onOpenLocationPicker={() => setShowLocationPicker(true)}
               onFollowChanged={() => setFollowRefreshKey((k) => k + 1)}
+              onSelectVideo={(item) => {
+                setFocusedReelId(item.id);
+                setActiveTab('home');
+                setCurrentScreen('main');
+              }}
             />
           </View>
 

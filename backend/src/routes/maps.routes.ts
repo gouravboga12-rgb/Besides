@@ -205,12 +205,87 @@ router.post('/nearby', authenticateToken, async (req: AuthenticatedRequest, res:
     // Sort by closest first
     nearbyUsers.sort((a, b) => a.distanceMeters - b.distanceMeters);
 
+    // Fetch published Reels tagged at/near the queried coordinates or matching city
+    const cleanCity = typeof city === 'string' ? city.trim() : '';
+    const videoLatDelta = Math.max(0.25, latDelta);
+    const videoLonDelta = Math.max(0.25, lonDelta);
+    const candidateVideos = await prisma.video.findMany({
+      where: {
+        status: 'published',
+        mediaType: 'video',
+        ...(blockedIds.length > 0 ? { userId: { notIn: blockedIds } } : {}),
+        OR: [
+          {
+            latitude: { gte: currentLat - videoLatDelta, lte: currentLat + videoLatDelta },
+            longitude: { gte: currentLon - videoLonDelta, lte: currentLon + videoLonDelta },
+          },
+          ...(cleanCity ? [{ locationName: { contains: cleanCity } }] : []),
+        ],
+      },
+      take: 24,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            fullName: true,
+            accountType: true,
+            profile: { select: { avatarUrl: true } },
+          },
+        },
+        _count: { select: { likes: true, comments: true } },
+      },
+    });
+
+    const nearbyVideos = candidateVideos
+      .filter((v) => v.user.accountType !== 'private' || v.userId === userId)
+      .map((v) => {
+        const distMeters =
+          v.latitude !== null && v.longitude !== null
+            ? Math.round(calculateDistanceMeters(currentLat, currentLon, v.latitude, v.longitude))
+            : null;
+        return {
+          id: v.id,
+          videoUrl: v.videoUrl,
+          thumbnailUrl: v.thumbnailUrl || null,
+          title: v.title || null,
+          caption: v.caption,
+          category: v.category,
+          locationName: v.locationName || null,
+          latitude: v.latitude,
+          longitude: v.longitude,
+          viewCount: v.viewCount,
+          likeCount: v._count?.likes ?? v.likeCount ?? 0,
+          commentCount: v._count?.comments ?? v.commentCount ?? 0,
+          distanceMeters: distMeters,
+          createdAt: v.createdAt,
+          user: {
+            id: v.user.id,
+            username: v.user.username,
+            fullName: v.user.fullName,
+            avatarUrl: v.user.profile?.avatarUrl || null,
+          },
+        };
+      })
+      .filter((v) => v.distanceMeters === null || v.distanceMeters <= Math.max(MAX_RADIUS_METERS, 50000));
+
     return res.json({
       success: true,
       maxRadiusMeters: MAX_RADIUS_METERS,
       userLocationVisibility: isVisible,
+      queriedLocation: {
+        latitude: currentLat,
+        longitude: currentLon,
+        city: cleanCity || null,
+        state: typeof state === 'string' && state.trim() ? state.trim() : null,
+        country: typeof country === 'string' && country.trim() ? country.trim() : null,
+        address: typeof address === 'string' && address.trim() ? address.trim() : null,
+      },
       count: nearbyUsers.length,
       nearbyUsers,
+      nearbyVideosCount: nearbyVideos.length,
+      nearbyVideos,
     });
   } catch (error: any) {
     console.error('Nearby users error:', error);

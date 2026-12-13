@@ -72,9 +72,7 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
       where: whereClause,
       take: limit,
       skip,
-      orderBy: feedType === 'following'
-        ? { createdAt: 'desc' }
-        : [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+      orderBy: { createdAt: 'desc' },
       include: {
         user: {
           select: {

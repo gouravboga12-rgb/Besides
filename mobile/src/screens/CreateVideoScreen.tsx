@@ -379,31 +379,36 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     try {
       const blobToUpload =
         videoFile || (await (await fetch(videoUri)).blob());
-      const contentType = blobToUpload.type || 'video/mp4';
+      const rawContentType = blobToUpload.type || 'video/mp4';
+      const contentType = rawContentType.split(';')[0].trim().toLowerCase() || 'video/mp4';
 
       // 1. Try direct S3 pre-signed PUT upload first
       let finalVideoUrl = '';
       let finalThumbUrl: string | null = null;
       let originalS3Key: string | null = null;
       let thumbnailS3Key: string | null = null;
+      let s3UploadError: string | null = null;
 
       try {
         const presign = await presignReelUpload(contentType, 'image/jpeg');
         if (presign?.video?.uploadUrl && presign?.video?.publicUrl) {
           setUploadProgress(40);
+          const putContentType = presign.video.signedContentType || contentType;
           const putVid = await fetch(presign.video.uploadUrl, {
             method: 'PUT',
-            headers: { 'Content-Type': contentType },
+            headers: { 'Content-Type': putContentType },
             body: blobToUpload,
           });
           if (putVid.ok) {
             finalVideoUrl = presign.video.publicUrl;
             originalS3Key = presign.video.key;
+          } else {
+            s3UploadError = `S3 video upload failed (HTTP ${putVid.status})`;
           }
           if (thumbBlob && presign?.thumbnail?.uploadUrl && presign?.thumbnail?.publicUrl) {
             const putThumb = await fetch(presign.thumbnail.uploadUrl, {
               method: 'PUT',
-              headers: { 'Content-Type': 'image/jpeg' },
+              headers: { 'Content-Type': presign.thumbnail.signedContentType || 'image/jpeg' },
               body: thumbBlob,
             });
             if (putThumb.ok) {
@@ -412,15 +417,19 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             }
           }
         }
-      } catch {
-        // Fallback to multipart upload if S3 CORS blocks direct browser PUT
+      } catch (e: any) {
+        s3UploadError = e?.message || 'Direct S3 upload error';
       }
 
       setUploadProgress(75);
 
       if (!finalVideoUrl) {
+        const sizeBytes = (blobToUpload as any)?.size || 0;
+        if (Platform.OS === 'web' && sizeBytes > 4 * 1024 * 1024) {
+          throw new Error(s3UploadError || 'Video is larger than 4 MB and direct S3 upload failed. Please retry.');
+        }
         const formData = new FormData();
-        const ext = contentType.includes('webm') ? 'webm' : 'mp4';
+        const ext = contentType.includes('webm') ? 'webm' : contentType.includes('quicktime') ? 'mov' : 'mp4';
         formData.append('video', blobToUpload as any, `reel_${Date.now()}.${ext}`);
         if (thumbBlob) {
           formData.append('thumbnail', thumbBlob as any, `thumb_${Date.now()}.jpg`);
@@ -454,6 +463,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           onClose();
           return;
         }
+        throw new Error(upRes.data?.message || s3UploadError || 'Failed to upload Reel.');
       }
 
       const pubRes = await publishReel({

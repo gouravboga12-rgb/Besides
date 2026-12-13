@@ -49,7 +49,6 @@ import { LocationAutocompleteField } from '../components/LocationAutocompleteFie
 import { FollowersListModal, FollowersModalTab } from '../components/FollowersListModal';
 import { validateUsername } from '../utils/username';
 import * as ImagePicker from 'expo-image-picker';
-import { MOCK_USERS, MOCK_VIDEOS, MOCK_DECK_REELS } from '../services/mockData';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -191,10 +190,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         videoUrl: v.videoUrl,
         mediaType: v.mediaType,
         thumbnailUrl:
-          v.thumbnailUrl ||
-          (v.mediaType === 'image'
+          v.thumbnailUrl && !String(v.thumbnailUrl).includes('photo-1611162617474')
+            ? v.thumbnailUrl
+            : v.mediaType === 'image'
             ? v.videoUrl
-            : 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400'),
+            : null,
         views: v.viewCount || 0,
         caption: v.caption,
       }));
@@ -209,10 +209,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         videoUrl: v.videoUrl,
         mediaType: v.mediaType,
         thumbnailUrl:
-          v.thumbnailUrl ||
-          (v.mediaType === 'image'
+          v.thumbnailUrl && !String(v.thumbnailUrl).includes('photo-1611162617474')
+            ? v.thumbnailUrl
+            : v.mediaType === 'image'
             ? v.videoUrl
-            : 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400'),
+            : null,
         views: v.viewCount || 0,
         caption: v.caption,
       }));
@@ -962,12 +963,27 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <View style={styles.videoGrid}>
               {moments.map((item, idx) => (
                 <TouchableOpacity
-                  key={idx}
+                  key={item.id || idx}
                   style={styles.gridCard}
                   onPress={() => onSelectVideo && onSelectVideo(item)}
                   activeOpacity={0.8}
                 >
-                  <Image source={{ uri: item.thumbnailUrl }} style={styles.gridThumb} />
+                  {item.thumbnailUrl ? (
+                    <Image source={{ uri: item.thumbnailUrl }} style={styles.gridThumb} />
+                  ) : Platform.OS === 'web' && item.videoUrl ? (
+                    // @ts-ignore web video frame preview
+                    <video
+                      src={`${item.videoUrl}#t=0.5`}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', backgroundColor: '#130E24' }}
+                    />
+                  ) : (
+                    <View style={[styles.gridThumb, { backgroundColor: '#1B1433', alignItems: 'center', justifyContent: 'center' }]}>
+                      <Play size={22} color="#FFFFFF" />
+                    </View>
+                  )}
                   <View style={styles.gridOverlay}>
                     <Play size={10} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 4 }} />
                     <Text style={styles.gridViews}>{item.views ?? 0}</Text>
@@ -1035,7 +1051,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   onPress={() => onSelectVideo && onSelectVideo(item)}
                   activeOpacity={0.8}
                 >
-                  <Image source={{ uri: item.thumbnailUrl }} style={styles.gridThumb} />
+                  {item.thumbnailUrl ? (
+                    <Image source={{ uri: item.thumbnailUrl }} style={styles.gridThumb} />
+                  ) : Platform.OS === 'web' && item.videoUrl ? (
+                    // @ts-ignore web video frame preview
+                    <video
+                      src={`${item.videoUrl}#t=0.5`}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', backgroundColor: '#130E24' }}
+                    />
+                  ) : (
+                    <View style={[styles.gridThumb, { backgroundColor: '#1B1433', alignItems: 'center', justifyContent: 'center' }]}>
+                      <Play size={22} color="#FFFFFF" />
+                    </View>
+                  )}
                   <View style={styles.gridOverlay}>
                     <Play size={10} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 4 }} />
                     <Text style={styles.gridViews}>{item.views ?? 0}</Text>

@@ -105,6 +105,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [loadingFeed, setLoadingFeed] = useState<boolean>(true);
 
   useEffect(() => {
+    if (focusedVideoId) {
+      setIsDeckMode(false);
+      setIsPaused(false);
+      if (activeTab !== 'for_you') setActiveTab('for_you');
+      if (selectedTopic !== 'All') setSelectedTopic('All');
+    }
+  }, [focusedVideoId]);
+
+  useEffect(() => {
     const syncHomeFeed = async () => {
       try {
         const live = await fetchLiveFeed(activeTab, selectedTopic, selectedTopic !== 'All');
@@ -390,6 +399,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [containerHeight, setContainerHeight] = useState<number>(WINDOW_HEIGHT || 720);
   const [containerWidth, setContainerWidth] = useState<number>(WINDOW_WIDTH || 380);
 
+  const webVideoRefs = useRef<Record<string, any>>({});
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const activeItem = videos[currentIndex];
+    const shouldPlayActive = Boolean(activeItem && !isDeckMode && isVisible && appState === 'active' && !isPaused);
+    Object.entries(webVideoRefs.current).forEach(([vidId, el]) => {
+      if (!el) return;
+      el.muted = isMuted;
+      if (shouldPlayActive && activeItem?.id === vidId) {
+        if (el.paused) el.play?.().catch(() => {});
+      } else if (!el.paused) {
+        el.pause?.();
+      }
+    });
+  }, [currentIndex, isPaused, isDeckMode, isVisible, appState, isMuted, videos]);
+
   const flatListRef = useRef<FlatList>(null);
 
   useEffect(() => {
@@ -651,6 +677,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             playsInline
             preload="auto"
             ref={(el: any) => {
+              if (el) webVideoRefs.current[item.id] = el;
+              else delete webVideoRefs.current[item.id];
               if (!el) return;
               el.muted = isMuted;
               if (isFocused && !isPaused) {
@@ -1619,8 +1647,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           data={videos}
           renderItem={renderVideoItem}
           keyExtractor={(item) => item.id}
+          extraData={`${currentIndex}-${isPaused}-${isMuted}-${isDeckMode}-${isVisible}`}
           pagingEnabled
           showsVerticalScrollIndicator={false}
+          getItemLayout={(_, index) => {
+            const h = containerHeight > 0 ? containerHeight : 660;
+            return { length: h, offset: h * index, index };
+          }}
+          onScrollToIndexFailed={({ index }) => {
+            const h = containerHeight > 0 ? containerHeight : 660;
+            setTimeout(() => {
+              flatListRef.current?.scrollToOffset({ offset: h * index, animated: false });
+            }, 100);
+          }}
           onMomentumScrollEnd={(e) => {
             const h = containerHeight > 0 ? containerHeight : 660;
             const index = Math.round(e.nativeEvent.contentOffset.y / h);

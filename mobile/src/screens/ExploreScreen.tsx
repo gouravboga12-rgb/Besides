@@ -69,6 +69,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onMessageUser,
   onOpenNotifications,
   onOpenSearch,
+  onSelectVideo,
   onOpenLocationPicker,
   onFollowChanged,
 }) => {
@@ -106,9 +107,12 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     lng: authUser?.userLocation?.longitude ?? 78.3772,
   }));
   const [nearbyPeople, setNearbyPeople] = useState<any[]>([]);
+  const [nearbyVideos, setNearbyVideos] = useState<any[]>([]);
   const [allCreators, setAllCreators] = useState<any[]>([]);
+  const [showLocationSearchBox, setShowLocationSearchBox] = useState(false);
   const [exploreToast, setExploreToast] = useState<string | null>(null);
   const exploreToastTimerRef = useRef<any>(null);
+  const mapIframeRef = useRef<any>(null);
 
   const showExploreToast = (msg: string) => {
     setExploreToast(msg);
@@ -145,13 +149,37 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     return 2000;
   };
 
+  const radiusToMapboxZoom = (label: string) => {
+    if (label.includes('100')) return 16.2;
+    if (label.includes('500')) return 15.0;
+    if (label.includes('25')) return 11.4;
+    return 13.6;
+  };
+
+  const postToMapboxIframe = (payload: any) => {
+    if (Platform.OS !== 'web') return;
+    try {
+      mapIframeRef.current?.contentWindow?.postMessage(payload, '*');
+    } catch {}
+  };
+
   const applyLocationSelection = (loc: SelectedLocationValue | null) => {
     if (!loc) return;
     setSelectedLocationMeta(loc);
     setUserCoords({ lat: loc.latitude, lng: loc.longitude });
+    setShowLocationSearchBox(false);
+    postToMapboxIframe({
+      type: 'flyTo',
+      lat: loc.latitude,
+      lng: loc.longitude,
+      zoom: radiusToMapboxZoom(distanceFilter),
+      label: loc.city || loc.address || 'Selected Location',
+    });
+    api.put('/users/profile', { location: loc }).catch(() => {});
     if (updateUser) {
       updateUser({ userLocation: loc });
     }
+    showExploreToast(`Location: ${loc.city || loc.address || 'Updated'}`);
   };
 
   const requestLiveLocation = () => {
@@ -162,6 +190,13 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           setUserCoords(next);
           const resolved = await reverseGeocodeCoords(next.lat, next.lng);
           setSelectedLocationMeta(resolved);
+          postToMapboxIframe({
+            type: 'flyTo',
+            lat: next.lat,
+            lng: next.lng,
+            zoom: radiusToMapboxZoom(distanceFilter),
+            label: resolved.city || resolved.address || 'Current Location',
+          });
           if (updateUser) {
             updateUser({ userLocation: resolved });
           }
@@ -173,7 +208,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   };
 
   useEffect(() => {
-    requestLiveLocation();
+    if (!authUser?.userLocation?.latitude || !authUser?.userLocation?.longitude) {
+      requestLiveLocation();
+    }
   }, []);
 
   useEffect(() => {
@@ -227,6 +264,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       })
       .then((res) => {
         const list = Array.isArray(res.data?.nearbyUsers) ? res.data.nearbyUsers : [];
+        const vList = Array.isArray(res.data?.nearbyVideos) ? res.data.nearbyVideos : [];
+        setNearbyVideos(vList);
         setNearbyPeople(
           list.map((u: any) => ({
             id: u.id,
@@ -241,6 +280,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             followingCount: u.followingCount ?? 0,
             momentsCount: u.momentsCount ?? 0,
             city: u.city || null,
+            distanceMeters: u.distanceMeters ?? 0,
+            angleDegrees: u.angleDegrees ?? 0,
             relationshipStatus: u.relationshipStatus || (u.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
             requestId: u.requestId || null,
             isFollowing: Boolean(u.isFollowing),
@@ -253,7 +294,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         );
       })
       .catch(() => {});
-  }, [userCoords.lat, userCoords.lng, distanceFilter, isLocationEnabled, isDiscoverable, isVisible, refreshKey]);
+  }, [userCoords.lat, userCoords.lng, selectedLocationMeta?.city, distanceFilter, isLocationEnabled, isDiscoverable, isVisible, refreshKey]);
 
   const handleFollowTogglePerson = async (person: any) => {
     if (!person?.id) return;
@@ -410,8 +451,76 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     })
   ).current;
 
+  // Sync Mapbox center/zoom & creator pins dynamically whenever location or nearby list changes
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    postToMapboxIframe({
+      type: 'flyTo',
+      lat: userCoords.lat,
+      lng: userCoords.lng,
+      zoom: radiusToMapboxZoom(distanceFilter),
+      label: selectedLocationMeta?.city || selectedLocationMeta?.address || 'Active Area',
+    });
+  }, [userCoords.lat, userCoords.lng, distanceFilter]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const markersPayload = isLocationEnabled && isDiscoverable
+      ? nearbyPeople.slice(0, 25).map((u) => {
+          const dist = Math.max(40, Number(u.distanceMeters) || 180);
+          const angleRad = (((Number(u.angleDegrees) || 0) * Math.PI) / 180);
+          const latOffset = (dist * Math.cos(angleRad)) / 111320;
+          const cosLat = Math.max(0.2, Math.cos((userCoords.lat * Math.PI) / 180));
+          const lngOffset = (dist * Math.sin(angleRad)) / (111320 * cosLat);
+          return {
+            id: u.id,
+            username: u.username,
+            fullName: u.fullName,
+            initial: u.initial,
+            avatarUrl: u.avatarUrl || '',
+            lat: userCoords.lat + latOffset,
+            lng: userCoords.lng + lngOffset,
+            distanceLabel: u.shortDistance || 'Nearby',
+          };
+        })
+      : [];
+    postToMapboxIframe({
+      type: 'setUsers',
+      users: markersPayload,
+      center: {
+        lat: userCoords.lat,
+        lng: userCoords.lng,
+        label: selectedLocationMeta?.city || selectedLocationMeta?.address || 'You',
+      },
+    });
+  }, [nearbyPeople, isLocationEnabled, isDiscoverable, userCoords.lat, userCoords.lng]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.data?.type === 'BESIDES_SELECT_USER' && ev.data?.userId) {
+        const match = nearbyPeople.find((p) => p.id === ev.data.userId);
+        if (match) setSelectedUser(match);
+      } else if (ev.data?.type === 'BESIDES_MAP_READY') {
+        postToMapboxIframe({
+          type: 'flyTo',
+          lat: userCoords.lat,
+          lng: userCoords.lng,
+          zoom: radiusToMapboxZoom(distanceFilter),
+          label: selectedLocationMeta?.city || 'Selected Location',
+        });
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [nearbyPeople, userCoords.lat, userCoords.lng, distanceFilter, selectedLocationMeta?.city]);
+
   // Zoom In (+)
   const handleZoomIn = () => {
+    if (Platform.OS === 'web') {
+      postToMapboxIframe({ type: 'zoomIn' });
+      return;
+    }
     setMapZoom((prev) => {
       const nextZoom = Math.min(prev + 0.3, 2.5);
       Animated.spring(zoomAnim, {
@@ -426,6 +535,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   // Zoom Out (-)
   const handleZoomOut = () => {
+    if (Platform.OS === 'web') {
+      postToMapboxIframe({ type: 'zoomOut' });
+      return;
+    }
     setMapZoom((prev) => {
       const nextZoom = Math.max(prev - 0.3, 0.55);
       Animated.spring(zoomAnim, {
@@ -440,6 +553,16 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   // Recenter (⌖)
   const handleRecenter = () => {
+    if (Platform.OS === 'web') {
+      postToMapboxIframe({
+        type: 'flyTo',
+        lat: userCoords.lat,
+        lng: userCoords.lng,
+        zoom: radiusToMapboxZoom(distanceFilter),
+        label: selectedLocationMeta?.city || 'Current Location',
+      });
+      return;
+    }
     panOffset.current = { x: 0, y: 0 };
     setMapZoom(1.0);
     Animated.parallel([
@@ -460,9 +583,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   // Cycle distance filter
   const cycleDistance = () => {
-    if (distanceFilter === 'Within 100 m') setDistanceFilter('Within 300 m');
-    else if (distanceFilter === 'Within 300 m') setDistanceFilter('Within 500 m');
-    else if (distanceFilter === 'Within 500 m') setDistanceFilter('Within 1 km');
+    if (distanceFilter === 'Within 100 m') setDistanceFilter('Within 500 m');
+    else if (distanceFilter === 'Within 500 m') setDistanceFilter('Within 2 km');
+    else if (distanceFilter === 'Within 2 km') setDistanceFilter('Within 25 km');
     else setDistanceFilter('Within 100 m');
   };
 
@@ -698,13 +821,21 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.filterPill, { marginLeft: 8 }]}
-            onPress={() => setShowDiscoverySettings(true)}
+            style={[
+              styles.filterPill,
+              {
+                marginLeft: 8,
+                maxWidth: 165,
+                borderColor: showLocationSearchBox ? '#00F2FE' : 'rgba(224, 40, 125, 0.3)',
+                backgroundColor: showLocationSearchBox ? 'rgba(0, 242, 254, 0.16)' : 'rgba(224, 40, 125, 0.1)',
+              },
+            ]}
+            onPress={() => setShowLocationSearchBox((prev) => !prev)}
             activeOpacity={0.8}
           >
             <MapPin size={13} color="#00F2FE" style={{ marginRight: 5 }} />
             <Text style={styles.filterPillText} numberOfLines={1}>
-              {selectedLocationMeta?.city || 'Set Location'}
+              {selectedLocationMeta?.city || selectedLocationMeta?.address || 'Search Location'}
             </Text>
           </TouchableOpacity>
 
@@ -742,6 +873,85 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           }}
         >
           <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>{exploreToast}</Text>
+        </View>
+      )}
+
+      {/* 3B. INLINE LOCATION SEARCH & AREA DETAILS BAR */}
+      {showLocationSearchBox && (
+        <View
+          style={{
+            marginHorizontal: 16,
+            marginBottom: 8,
+            padding: 12,
+            borderRadius: 16,
+            backgroundColor: 'rgba(22, 17, 41, 0.96)',
+            borderWidth: 1,
+            borderColor: 'rgba(0, 242, 254, 0.35)',
+            zIndex: 95,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+            <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>
+              Search Any Location or City
+            </Text>
+            <TouchableOpacity onPress={() => setShowLocationSearchBox(false)}>
+              <X size={16} color="#94A3B8" />
+            </TouchableOpacity>
+          </View>
+          <LocationAutocompleteField
+            value={selectedLocationMeta}
+            onChange={(loc) => {
+              if (loc) applyLocationSelection(loc);
+            }}
+            placeholder="Search city, area, state (e.g. Mumbai, Bengaluru)..."
+          />
+          <Text style={{ color: '#94A3B8', fontSize: 11, marginTop: -4 }}>
+            Showing {filteredPeople.length} creators & {nearbyVideos.length} Reels within {distanceFilter.replace('Within ', '')} of{' '}
+            <Text style={{ color: '#00F2FE', fontWeight: '700' }}>
+              {selectedLocationMeta?.city || selectedLocationMeta?.address || `${userCoords.lat.toFixed(3)}, ${userCoords.lng.toFixed(3)}`}
+            </Text>
+          </Text>
+        </View>
+      )}
+
+      {!showLocationSearchBox && (selectedLocationMeta?.address || selectedLocationMeta?.city) && (
+        <View
+          style={{
+            marginHorizontal: 16,
+            marginBottom: 8,
+            paddingHorizontal: 12,
+            paddingVertical: 7,
+            borderRadius: 12,
+            backgroundColor: 'rgba(255, 255, 255, 0.04)',
+            borderWidth: 1,
+            borderColor: 'rgba(255, 255, 255, 0.08)',
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: '#E2E8F0', fontSize: 11.5, fontWeight: '700' }} numberOfLines={1}>
+              📍 {[selectedLocationMeta.city, selectedLocationMeta.state, selectedLocationMeta.country].filter(Boolean).join(', ') || selectedLocationMeta.address}
+            </Text>
+            <Text style={{ color: '#94A3B8', fontSize: 10.5, marginTop: 1 }} numberOfLines={1}>
+              {userCoords.lat.toFixed(4)}, {userCoords.lng.toFixed(4)} • {filteredPeople.length} creators • {nearbyVideos.length} Reels nearby
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={() => setShowLocationSearchBox(true)}
+            style={{
+              paddingHorizontal: 9,
+              paddingVertical: 4,
+              borderRadius: 10,
+              backgroundColor: 'rgba(0, 242, 254, 0.14)',
+              borderWidth: 1,
+              borderColor: 'rgba(0, 242, 254, 0.35)',
+            }}
+          >
+            <Text style={{ color: '#00F2FE', fontSize: 11, fontWeight: '800' }}>Change</Text>
+          </TouchableOpacity>
         </View>
       )}
 
@@ -812,6 +1022,61 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
               </TouchableOpacity>
             </View>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 110 }}>
+              {nearbyVideos.length > 0 && (
+                <View style={{ marginBottom: 14 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' }}>
+                      Reels Near {selectedLocationMeta?.city || 'This Location'} ({nearbyVideos.length})
+                    </Text>
+                  </View>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                    {nearbyVideos.map((rv) => (
+                      <TouchableOpacity
+                        key={rv.id}
+                        onPress={() => onSelectVideo?.(rv)}
+                        activeOpacity={0.85}
+                        style={{
+                          width: 112,
+                          height: 158,
+                          borderRadius: 14,
+                          overflow: 'hidden',
+                          backgroundColor: '#161028',
+                          borderWidth: 1,
+                          borderColor: 'rgba(224,40,125,0.28)',
+                          position: 'relative',
+                        }}
+                      >
+                        {rv.thumbnailUrl ? (
+                          <Image source={{ uri: rv.thumbnailUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                        ) : Platform.OS === 'web' && rv.videoUrl ? (
+                          // @ts-ignore web video frame preview
+                          <video
+                            src={`${rv.videoUrl}#t=0.5`}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
+                          />
+                        ) : null}
+                        <LinearGradient
+                          colors={['transparent', 'rgba(0,0,0,0.85)']}
+                          style={StyleSheet.absoluteFillObject}
+                          pointerEvents="none"
+                        />
+                        <View style={{ position: 'absolute', bottom: 7, left: 7, right: 7 }}>
+                          <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }} numberOfLines={1}>
+                            @{rv.user?.username || 'creator'}
+                          </Text>
+                          <Text style={{ color: '#CBD5E1', fontSize: 10 }} numberOfLines={1}>
+                            {rv.locationName || rv.caption}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </View>
+              )}
+
               {filteredPeople.map((person) => {
                 const isFollowingPerson = Boolean(person.isFollowing);
                 const isRequested = person.relationshipStatus === 'REQUESTED';
@@ -947,41 +1212,138 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         )}
 
         {/* ============================================================== */}
-        {/* TAB 2: MAP VIEW (Interactive Dark Mode Map with Cluster Pins) */}
+        {/* TAB 2: MAP VIEW (Real Interactive Full-Bleed Mapbox Map)       */}
         {/* ============================================================== */}
         {segmentTab === 'map' && (
           <View style={styles.mapViewWrapper}>
-            {/* Styled Dark Cartography Surface with simulated street vectors */}
+            {Platform.OS === 'web' ? (
+              <View style={styles.mapCanvas}>
+                {/* Full-bleed Mapbox GL JS canvas (native zoom/pan/flyTo via postMessage, NO CSS transform crop) */}
+                <iframe
+                  ref={mapIframeRef}
+                  key={mapLayer}
+                  title="Besides Mapbox Interactive Map"
+                  style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+                  srcDoc={`<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet" />
+  <style>
+    html,body,#map{margin:0;padding:0;width:100%;height:100%;background:#0A0718;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif;}
+    .center-pin{width:24px;height:24px;border-radius:50%;background:rgba(224,40,125,0.28);border:2px solid #E0287D;display:flex;align-items:center;justify-content:center;box-shadow:0 0 18px rgba(224,40,125,0.8);}
+    .center-pin-core{width:10px;height:10px;border-radius:50%;background:#00F2FE;border:2px solid #fff;}
+    .user-marker{cursor:pointer;display:flex;flex-direction:column;align-items:center;}
+    .user-ring{width:38px;height:38px;border-radius:50%;border:2px solid #E0287D;background:#161028;overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,0.6);}
+    .user-ring img{width:100%;height:100%;object-fit:cover;}
+    .user-initial{color:#fff;font-weight:800;font-size:14px;}
+    .user-tag{margin-top:3px;background:rgba(15,11,26,0.92);color:#fff;padding:2px 7px;border-radius:10px;font-size:10px;font-weight:700;border:1px solid rgba(255,255,255,0.18);white-space:nowrap;}
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
+  <script>
+    mapboxgl.accessToken = '${process.env.EXPO_PUBLIC_MAPBOX_TOKEN || ''}';
+    var map = new mapboxgl.Map({
+      container: 'map',
+      style: '${mapLayer}' === 'satellite'
+        ? 'mapbox://styles/mapbox/satellite-streets-v12'
+        : 'mapbox://styles/mapbox/dark-v11',
+      center: [${userCoords.lng}, ${userCoords.lat}],
+      zoom: ${radiusToMapboxZoom(distanceFilter)},
+      pitch: 25,
+      attributionControl: false
+    });
+    var centerEl = document.createElement('div');
+    centerEl.className = 'center-pin';
+    centerEl.innerHTML = '<div class="center-pin-core"></div>';
+    var centerMarker = new mapboxgl.Marker({ element: centerEl }).setLngLat([${userCoords.lng}, ${userCoords.lat}]).addTo(map);
+    var userMarkers = [];
+    function renderUsers(list) {
+      userMarkers.forEach(function(m) { m.remove(); });
+      userMarkers = [];
+      (list || []).forEach(function(u) {
+        var el = document.createElement('div');
+        el.className = 'user-marker';
+        var ring = document.createElement('div');
+        ring.className = 'user-ring';
+        if (u.avatarUrl) {
+          var img = document.createElement('img');
+          img.src = u.avatarUrl;
+          ring.appendChild(img);
+        } else {
+          var sp = document.createElement('span');
+          sp.className = 'user-initial';
+          sp.textContent = u.initial || 'U';
+          ring.appendChild(sp);
+        }
+        var tag = document.createElement('div');
+        tag.className = 'user-tag';
+        tag.textContent = '@' + u.username;
+        el.appendChild(ring);
+        el.appendChild(tag);
+        el.addEventListener('click', function(ev) {
+          ev.stopPropagation();
+          window.parent.postMessage({ type: 'BESIDES_SELECT_USER', userId: u.id }, '*');
+        });
+        var mk = new mapboxgl.Marker({ element: el }).setLngLat([u.lng, u.lat]).addTo(map);
+        userMarkers.push(mk);
+      });
+    }
+    map.on('load', function() {
+      map.resize();
+      window.parent.postMessage({ type: 'BESIDES_MAP_READY' }, '*');
+    });
+    window.addEventListener('message', function(ev) {
+      var d = ev.data || {};
+      if (d.type === 'flyTo' && typeof d.lat === 'number' && typeof d.lng === 'number') {
+        centerMarker.setLngLat([d.lng, d.lat]);
+        map.flyTo({ center: [d.lng, d.lat], zoom: typeof d.zoom === 'number' ? d.zoom : map.getZoom(), essential: true, duration: 750 });
+      } else if (d.type === 'zoomIn') {
+        map.zoomIn({ duration: 250 });
+      } else if (d.type === 'zoomOut') {
+        map.zoomOut({ duration: 250 });
+      } else if (d.type === 'setUsers') {
+        if (d.center && typeof d.center.lat === 'number' && typeof d.center.lng === 'number') {
+          centerMarker.setLngLat([d.center.lng, d.center.lat]);
+        }
+        renderUsers(d.users || []);
+      }
+    });
+  </script>
+</body>
+</html>`}
+                />
+
+                {/* Map Layer Switcher Pill (Aerial Satellite vs Midnight Streets) */}
+                <TouchableOpacity
+                  onPress={() => setMapLayer((prev) => (prev === 'satellite' ? 'streets' : 'satellite'))}
+                  style={{
+                    position: 'absolute',
+                    top: 12,
+                    left: 12,
+                    zIndex: 40,
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: 18,
+                    backgroundColor: 'rgba(15, 11, 26, 0.88)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(224, 40, 125, 0.45)',
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+                    {mapLayer === 'satellite' ? '🛰️ Aerial Satellite' : '🌙 Midnight Streets'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
             <View
               style={styles.mapCanvas}
               {...mapPanResponder.panHandlers}
-              {...(Platform.OS === 'web'
-                ? {
-                    onClick: () => {
-                      if (selectedUserRef.current) {
-                        setSelectedUser(null);
-                      }
-                    },
-                    onWheel: (e: any) => {
-                      if (e.ctrlKey) {
-                        const zoomFactor = -e.deltaY * 0.01;
-                        setMapZoom((prev) => {
-                          const nextZoom = Math.min(Math.max(prev + zoomFactor, 0.5), 3.0);
-                          zoomAnim.setValue(nextZoom);
-                          return nextZoom;
-                        });
-                      } else {
-                        if (e.deltaY < 0) {
-                          handleZoomIn();
-                        } else {
-                          handleZoomOut();
-                        }
-                      }
-                    },
-                  }
-                : {})}
             >
-              {/* Scalable & Pannable Cartography Surface */}
+              {/* Scalable & Pannable Cartography Surface (Native) */}
               <Animated.View
                 style={[
                   styles.animatedMapSurface,
@@ -994,47 +1356,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   },
                 ]}
               >
-                {/* Real Mapbox GL JS (Satellite Streets / Dark) Map on Web */}
-                {Platform.OS === 'web' ? (
-                  <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
-                    <iframe
-                      key={`${mapLayer}-${userCoords.lat}-${userCoords.lng}`}
-                      title="Besides Mapbox Interactive Map"
-                      style={{ width: '100%', height: '100%', border: 'none', opacity: 0.94 }}
-                      srcDoc={`<!DOCTYPE html>
-<html>
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet" />
-  <style>html,body,#map{margin:0;padding:0;width:100%;height:100%;background:#0A0718;}</style>
-</head>
-<body>
-  <div id="map"></div>
-  <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
-  <script>
-    mapboxgl.accessToken = '${process.env.EXPO_PUBLIC_MAPBOX_TOKEN || ''}';
-    new mapboxgl.Map({
-      container: 'map',
-      style: '${mapLayer}' === 'satellite'
-        ? 'mapbox://styles/mapbox/satellite-streets-v12'
-        : 'mapbox://styles/mapbox/dark-v11',
-      center: [${userCoords.lng}, ${userCoords.lat}],
-      zoom: 16.5,
-      pitch: 35,
-      attributionControl: false
-    });
-  </script>
-</body>
-</html>`}
-                    />
-                    <View
-                      style={{
-                        ...StyleSheet.absoluteFillObject,
-                        backgroundColor: mapLayer === 'satellite' ? 'rgba(10, 7, 24, 0.28)' : 'rgba(10, 7, 24, 0.15)',
-                      }}
-                    />
-                  </View>
-                ) : (
                   <View style={styles.mapGridStreets}>
                     <View style={[styles.mapRoadLine, { top: '20%', left: -200, right: -200, transform: [{ rotate: '18deg' }] }]} />
                     <View style={[styles.mapRoadLine, { top: '45%', left: -200, right: -200, transform: [{ rotate: '-12deg' }] }]} />
@@ -1044,31 +1365,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                     <View style={styles.mapWaterBody} />
                     <View style={styles.mapParkArea} />
                   </View>
-                )}
-
-                {/* Map Layer Switcher Pill (Aerial Satellite vs Midnight Streets) */}
-                {Platform.OS === 'web' && (
-                  <TouchableOpacity
-                    onPress={() => setMapLayer((prev) => (prev === 'satellite' ? 'streets' : 'satellite'))}
-                    style={{
-                      position: 'absolute',
-                      top: 12,
-                      left: 12,
-                      zIndex: 40,
-                      paddingHorizontal: 12,
-                      paddingVertical: 7,
-                      borderRadius: 18,
-                      backgroundColor: 'rgba(15, 11, 26, 0.85)',
-                      borderWidth: 1,
-                      borderColor: 'rgba(224, 40, 125, 0.45)',
-                    }}
-                    activeOpacity={0.85}
-                  >
-                    <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
-                      {mapLayer === 'satellite' ? '🛰️ Aerial Satellite' : '🌙 Midnight Streets'}
-                    </Text>
-                  </TouchableOpacity>
-                )}
 
                 {/* Central Glowing Radar Circle & User Indicator */}
                 <View style={styles.centralRadarContainer} pointerEvents="box-none">
@@ -1146,6 +1442,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   </View>
                 )}
               </Animated.View>
+            </View>
+            )}
 
               {/* Privacy Mode: When Location Discovery is OFF */}
               {!isLocationActive && (
@@ -1220,7 +1518,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   <SlidersHorizontal size={18} color="#FFFFFF" />
                 </TouchableOpacity>
               </View>
-            </View>
 
             {/* Map Dismiss Backdrop: tapping anywhere on the map outside the card closes the Profile Preview Sheet */}
             {selectedUser && (
@@ -1393,15 +1690,19 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                 ) : (
                   <>
                     <View style={styles.bottomSheetHeader}>
-                      <Text style={styles.peopleNearbyTitle}>
-                        {isLocationActive ? `${filteredPeople.length} people nearby` : '0 people nearby'}
+                      <Text style={styles.peopleNearbyTitle} numberOfLines={1}>
+                        {isLocationActive
+                          ? `${filteredPeople.length} people • ${nearbyVideos.length} Reels${selectedLocationMeta?.city ? ` in ${selectedLocationMeta.city}` : ' nearby'}`
+                          : '0 people nearby'}
                       </Text>
                       {isLocationActive ? (
                         <TouchableOpacity
-                          onPress={() => setSegmentTab('people')}
+                          onPress={() => setSegmentTab(filteredPeople.length > 0 ? 'people' : 'nearby')}
                           activeOpacity={0.7}
                         >
-                          <Text style={styles.seePeopleLink}>See people</Text>
+                          <Text style={styles.seePeopleLink}>
+                            {filteredPeople.length > 0 ? 'See people' : 'Details'}
+                          </Text>
                         </TouchableOpacity>
                       ) : (
                         <TouchableOpacity onPress={handleEnableLocation}>
@@ -1412,6 +1713,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
                     {/* Horizontal scroll cards */}
                     {isLocationActive ? (
+                      filteredPeople.length > 0 || nearbyVideos.length > 0 ? (
                       <ScrollView
                         horizontal
                         showsHorizontalScrollIndicator={false}
@@ -1460,7 +1762,34 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                             </TouchableOpacity>
                           );
                         })}
+                        {nearbyVideos.map((rv) => (
+                          <TouchableOpacity
+                            key={`map-reel-${rv.id}`}
+                            style={[styles.mapUserCard, { borderColor: 'rgba(0, 242, 254, 0.32)' }]}
+                            onPress={() => onSelectVideo?.(rv)}
+                            activeOpacity={0.85}
+                          >
+                            <View style={[styles.cardInitialCircle, { backgroundColor: '#130E26', borderColor: '#00F2FE' }]}>
+                              <Text style={{ color: '#00F2FE', fontSize: 12, fontWeight: '800' }}>▶</Text>
+                            </View>
+                            <View style={styles.cardInfo}>
+                              <Text style={styles.cardNameText} numberOfLines={1}>
+                                {rv.caption || 'Local Reel'}
+                              </Text>
+                              <Text style={styles.cardDistanceText} numberOfLines={1}>
+                                @{rv.user?.username || 'creator'}
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        ))}
                       </ScrollView>
+                      ) : (
+                        <View style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
+                          <Text style={{ color: '#94A3B8', fontSize: 12 }}>
+                            No creators or local Reels in this exact radius yet. Tap Change or widen distance.
+                          </Text>
+                        </View>
+                      )
                     ) : (
                       <View style={{ paddingHorizontal: 16, paddingVertical: 10 }}>
                         <Text style={{ color: '#94A3B8', fontSize: 12 }}>
