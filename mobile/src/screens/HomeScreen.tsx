@@ -418,13 +418,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const flashTimerRef = useRef<any>(null);
 
   const togglePlayPause = () => {
-    setIsPaused((prev) => {
-      const next = !prev;
-      setPlayPauseFlash(next ? 'pause' : 'play');
-      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-      flashTimerRef.current = setTimeout(() => setPlayPauseFlash(null), 650);
-      return next;
-    });
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    setPlayPauseFlash(null);
+    setIsPaused((prev) => !prev);
   };
 
   // Comments, Share, Three-Dots Menu, Edit, Report, Block & Delete modals
@@ -883,15 +879,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             activeOpacity={1}
             onPress={togglePlayPause}
           >
-            {/* Center Frosted Play/Pause Indicator: flashes || on pause tap, stays Play while paused */}
-            {(isFocused && isPaused) || (index === currentIndex && playPauseFlash) ? (
+            {/* Center Frosted Play Badge when paused (instant, no 650ms icon swap) */}
+            {isFocused && isPaused ? (
               <View style={styles.centerPlayPauseOverlay} pointerEvents="none">
                 <View style={styles.centerPlayPauseCircle}>
-                  {playPauseFlash === 'pause' ? (
-                    <Pause size={32} color="#FFFFFF" fill="#FFFFFF" />
-                  ) : (
-                    <Play size={34} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 4 }} />
-                  )}
+                  <Play size={34} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 4 }} />
                 </View>
               </View>
             ) : null}
