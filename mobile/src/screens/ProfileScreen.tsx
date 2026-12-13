@@ -29,6 +29,7 @@ import {
   ChevronLeft,
   MessageCircle,
   Lock,
+  Trash2,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Audio } from 'expo-av';
@@ -36,6 +37,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useAuth, UserLocationPayload } from '../context/AuthContext';
 import api, {
   cancelFollowRequestApi,
+  deleteMyVideo,
   fetchFollowRequests,
   fetchUserLikedVideos,
   fetchUserVideoReplies,
@@ -167,6 +169,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [videoComments, setVideoComments] = useState<any[]>([]);
   const [likedMoments, setLikedMoments] = useState<any[]>([]);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [confirmDeleteVideo, setConfirmDeleteVideo] = useState<any | null>(null);
+  const [deletingVideo, setDeletingVideo] = useState(false);
 
   const syncProfileMoments = async () => {
     const targetIdentifier = isOtherUser
@@ -988,6 +992,31 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     <Play size={10} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 4 }} />
                     <Text style={styles.gridViews}>{item.views ?? 0}</Text>
                   </View>
+                  {!isOtherUser && (
+                    <TouchableOpacity
+                      onPress={(e: any) => {
+                        e?.stopPropagation?.();
+                        setConfirmDeleteVideo(item);
+                      }}
+                      activeOpacity={0.8}
+                      style={{
+                        position: 'absolute',
+                        top: 6,
+                        right: 6,
+                        width: 26,
+                        height: 26,
+                        borderRadius: 13,
+                        backgroundColor: 'rgba(15, 11, 26, 0.8)',
+                        borderWidth: 1,
+                        borderColor: 'rgba(239, 68, 68, 0.55)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        zIndex: 10,
+                      }}
+                    >
+                      <Trash2 size={13} color="#FCA5A5" />
+                    </TouchableOpacity>
+                  )}
                 </TouchableOpacity>
               ))}
             </View>
@@ -1071,6 +1100,31 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     <Play size={10} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 4 }} />
                     <Text style={styles.gridViews}>{item.views ?? 0}</Text>
                   </View>
+                  {!isOtherUser && (
+                    <TouchableOpacity
+                      onPress={(e: any) => {
+                        e?.stopPropagation?.();
+                        setConfirmDeleteVideo(item);
+                      }}
+                      activeOpacity={0.8}
+                      style={{
+                        position: 'absolute',
+                        top: 6,
+                        right: 6,
+                        width: 26,
+                        height: 26,
+                        borderRadius: 13,
+                        backgroundColor: 'rgba(15, 11, 26, 0.8)',
+                        borderWidth: 1,
+                        borderColor: 'rgba(239, 68, 68, 0.55)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        zIndex: 10,
+                      }}
+                    >
+                      <Trash2 size={13} color="#FCA5A5" />
+                    </TouchableOpacity>
+                  )}
                 </TouchableOpacity>
               ))}
             </View>
@@ -1182,6 +1236,75 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </LinearGradient>
               </TouchableOpacity>
             </ScrollView>
+          </View>
+        </View>
+      </MobileModal>
+
+      <MobileModal
+        visible={Boolean(confirmDeleteVideo)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !deletingVideo && setConfirmDeleteVideo(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { maxWidth: 320 }]}>
+            <Text style={[styles.modalTitle, { marginBottom: 8 }]}>Delete Reel?</Text>
+            <Text style={{ color: '#94A3B8', fontSize: 13, lineHeight: 19, marginBottom: 18 }}>
+              This will permanently delete your posted Reel from Besides.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setConfirmDeleteVideo(null)}
+                disabled={deletingVideo}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 12,
+                  backgroundColor: 'rgba(255,255,255,0.08)',
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={deletingVideo}
+                onPress={async () => {
+                  if (!confirmDeleteVideo?.id) return;
+                  setDeletingVideo(true);
+                  try {
+                    const res = await deleteMyVideo(confirmDeleteVideo.id);
+                    if (res?.success) {
+                      const deletedId = confirmDeleteVideo.id;
+                      setMoments((prev) => prev.filter((m) => m.id !== deletedId));
+                      setLikedMoments((prev) => prev.filter((m) => m.id !== deletedId));
+                      setProfileData((prev: any) => ({
+                        ...prev,
+                        stats: {
+                          ...prev.stats,
+                          moments: Math.max(0, (prev.stats?.moments || 1) - 1),
+                        },
+                      }));
+                      setConfirmDeleteVideo(null);
+                      void fetchProfileMeta();
+                    }
+                  } catch {
+                  } finally {
+                    setDeletingVideo(false);
+                  }
+                }}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 12,
+                  backgroundColor: '#EF4444',
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                  {deletingVideo ? 'Deleting...' : 'Delete'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </MobileModal>

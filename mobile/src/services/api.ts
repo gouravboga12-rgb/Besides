@@ -204,6 +204,11 @@ export const toggleSaveVideo = async (videoId: string) => {
   return res.data;
 };
 
+export const deleteMyVideo = async (videoId: string) => {
+  const res = await api.delete(`/videos/${encodeURIComponent(videoId)}`);
+  return res.data;
+};
+
 export const reportVideo = async (videoId: string, reason: string) => {
   const res = await api.post(`/videos/${videoId}/report`, { reason });
   return res.data;

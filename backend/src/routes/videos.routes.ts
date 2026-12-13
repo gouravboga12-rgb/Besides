@@ -6,7 +6,7 @@ import {
   optionalAuthenticateToken,
 } from '../middleware/auth';
 import { upload } from '../utils/upload';
-import { uploadFileToStorage, createPresignedUploadUrl } from '../utils/s3';
+import { uploadFileToStorage, createPresignedUploadUrl, deleteFromS3ByUrl } from '../utils/s3';
 import { getBatchRelationshipMap, getBlockedUserIds } from '../services/follow.service';
 
 const router = Router();
@@ -97,19 +97,25 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
       },
     });
 
-    // Check if current user liked each video
+    // Check if current user liked or saved each video
     let likedVideoIds = new Set<string>();
+    let savedVideoIds = new Set<string>();
     const followingUserIds = followingSet;
 
     if (currentUserId && videos.length > 0) {
-      const userLikes = await prisma.videoLike.findMany({
-        where: {
-          userId: currentUserId,
-          videoId: { in: videos.map((v) => v.id) },
-        },
-        select: { videoId: true },
-      });
+      const videoIds = videos.map((v) => v.id);
+      const [userLikes, userSaves] = await Promise.all([
+        prisma.videoLike.findMany({
+          where: { userId: currentUserId, videoId: { in: videoIds } },
+          select: { videoId: true },
+        }),
+        prisma.savedVideo.findMany({
+          where: { userId: currentUserId, videoId: { in: videoIds } },
+          select: { videoId: true },
+        }),
+      ]);
       likedVideoIds = new Set(userLikes.map((l) => l.videoId));
+      savedVideoIds = new Set(userSaves.map((s) => s.videoId));
     }
 
     const relationshipMap = await getBatchRelationshipMap(
@@ -156,6 +162,7 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
         hashtags: v.hashtags.map((h) => h.hashtag.name),
         taggedUsers: (v.tags || []).map((t) => t.taggedUser),
         isLiked: likedVideoIds.has(v.id),
+        isSaved: savedVideoIds.has(v.id),
         isFollowing: rel?.isFollowing ?? followingUserIds.has(v.userId),
         relationshipStatus: rel?.status ?? (followingUserIds.has(v.userId) ? 'FOLLOWING' : 'NOT_FOLLOWING'),
         requestId: rel?.requestId ?? null,
@@ -525,6 +532,8 @@ router.delete('/:id', authenticateToken, async (req: AuthenticatedRequest, res: 
     }
 
     await prisma.video.delete({ where: { id } });
+    if (video.videoUrl) deleteFromS3ByUrl(video.videoUrl).catch(() => {});
+    if (video.thumbnailUrl) deleteFromS3ByUrl(video.thumbnailUrl).catch(() => {});
     return res.json({ success: true, message: 'Video deleted successfully' });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: 'Internal server error' });

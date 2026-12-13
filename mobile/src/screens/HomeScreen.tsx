@@ -33,6 +33,8 @@ import {
   Pause,
   Undo2,
   MapPin,
+  Bookmark,
+  Trash2,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -43,12 +45,14 @@ import { ShareReelModal } from '../components/ShareReelModal';
 import { ScrollView } from 'react-native';
 import {
   cancelFollowRequestApi,
+  deleteMyVideo,
   deleteVideoReply,
   fetchLiveFeed,
   fetchVideoReplies,
   followUser,
   getSyncSocket,
   toggleLikeVideo,
+  toggleSaveVideo,
   unfollowUser,
   updateVideoReply,
 } from '../services/api';
@@ -138,10 +142,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               shareCount: v.shareCount || 0,
               countLabel: `${idx + 1}/${Math.max(1, live.length)}`,
               locationName: v.locationName || null,
+              hashtags: Array.isArray(v.hashtags) ? v.hashtags : [],
               taggedUsers: Array.isArray(v.taggedUsers) ? v.taggedUsers : [],
               commentsEnabled: v.commentsEnabled !== false,
               sharingEnabled: v.sharingEnabled !== false,
               isLiked: Boolean(v.isLiked),
+              isSaved: Boolean(v.isSaved),
               isFollowing: Boolean(v.isFollowing),
               relationshipStatus: v.relationshipStatus || (v.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
               requestId: v.requestId ?? null,
@@ -373,38 +379,61 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 85 }).current;
+  const viewabilityTimerRef = useRef<any>(null);
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: any[] }) => {
     if (viewableItems && viewableItems.length > 0 && typeof viewableItems[0].index === 'number') {
       const nextIdx = viewableItems[0].index;
-      setCurrentIndex((prev) => {
-        if (prev !== nextIdx) setIsPaused(false);
-        return nextIdx;
-      });
+      if (viewabilityTimerRef.current) clearTimeout(viewabilityTimerRef.current);
+      viewabilityTimerRef.current = setTimeout(() => {
+        setCurrentIndex((prev) => {
+          if (prev !== nextIdx) setIsPaused(false);
+          return nextIdx;
+        });
+      }, 120);
     }
   }).current;
 
-  // Play/pause states
+  // Play/pause states & brief auto-hiding tap flash
   const [isPaused, setIsPaused] = useState(false);
   const [isDeckPaused, setIsDeckPaused] = useState(false);
+  const [playPauseFlash, setPlayPauseFlash] = useState<'play' | 'pause' | null>(null);
+  const flashTimerRef = useRef<any>(null);
 
   const togglePlayPause = () => {
-    setIsPaused((prev) => !prev);
+    setIsPaused((prev) => {
+      const next = !prev;
+      setPlayPauseFlash(next ? 'pause' : 'play');
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = setTimeout(() => setPlayPauseFlash(null), 650);
+      return next;
+    });
   };
 
-  // Comments & Share-to-Chat modals
+  // Comments, Share & Delete modals
   const [selectedVideoForComments, setSelectedVideoForComments] = useState<any | null>(null);
   const [selectedVideoForShare, setSelectedVideoForShare] = useState<any | null>(null);
+  const [confirmDeleteReel, setConfirmDeleteReel] = useState<any | null>(null);
+  const [deletingReel, setDeletingReel] = useState(false);
 
   // Screen container dimensions (initialized from window dimensions so there is 0 layout jump on start)
   const [containerHeight, setContainerHeight] = useState<number>(WINDOW_HEIGHT || 720);
   const [containerWidth, setContainerWidth] = useState<number>(WINDOW_WIDTH || 380);
+
+  const hasOverlayModalOpen =
+    isVideoCommentsOpen ||
+    Boolean(selectedVideoForComments) ||
+    Boolean(selectedVideoForShare) ||
+    Boolean(selectedVideoForReply) ||
+    Boolean(confirmDeleteReel);
 
   const webVideoRefs = useRef<Record<string, any>>({});
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const activeItem = videos[currentIndex];
-    const shouldPlayActive = Boolean(activeItem && !isDeckMode && isVisible && appState === 'active' && !isPaused);
+    const shouldPlayActive = Boolean(
+      activeItem && !isDeckMode && isVisible && appState === 'active' && !isPaused && !hasOverlayModalOpen
+    );
     Object.entries(webVideoRefs.current).forEach(([vidId, el]) => {
       if (!el) return;
       el.muted = isMuted;
@@ -414,7 +443,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         el.pause?.();
       }
     });
-  }, [currentIndex, isPaused, isDeckMode, isVisible, appState, isMuted, videos]);
+  }, [currentIndex, isPaused, isDeckMode, isVisible, appState, isMuted, hasOverlayModalOpen, videos]);
 
   const flatListRef = useRef<FlatList>(null);
 
@@ -575,6 +604,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     });
   };
 
+  const toggleSave = (index: number) => {
+    const cur = videos[index];
+    if (!cur?.id) return;
+    const nextSaved = !cur.isSaved;
+    setVideos((prev) =>
+      prev.map((v, i) => (i === index ? { ...v, isSaved: nextSaved } : v))
+    );
+    showToastNotice(nextSaved ? 'Saved to bookmarks' : 'Removed from bookmarks');
+    toggleSaveVideo(cur.id).catch(() => {});
+  };
+
   const toggleFollow = async (index: number) => {
     const cur = videos[index];
     const targetKey = cur?.user?.id || cur?.user?.username;
@@ -650,7 +690,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   // 1. RENDER FULL-SCREEN VERTICAL REEL ITEM
   // =========================================================================
   const renderVideoItem = ({ item, index }: { item: any; index: number }) => {
-    const isFocused = index === currentIndex && !isDeckMode && isVisible && appState === 'active';
+    const isFocused =
+      index === currentIndex &&
+      !isDeckMode &&
+      isVisible &&
+      appState === 'active' &&
+      !hasOverlayModalOpen;
+    const webPreload =
+      index === currentIndex ? 'auto' : Math.abs(index - currentIndex) === 1 ? 'metadata' : 'none';
     const cardHeight = containerHeight > 0 ? containerHeight : 660;
 
     return (
@@ -675,7 +722,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             loop
             muted={isMuted}
             playsInline
-            preload="auto"
+            preload={webPreload}
             ref={(el: any) => {
               if (el) webVideoRefs.current[item.id] = el;
               else delete webVideoRefs.current[item.id];
@@ -772,14 +819,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             activeOpacity={1}
             onPress={togglePlayPause}
           >
-            {/* Center Frosted Play Badge when paused */}
-            {isFocused && isPaused && (
+            {/* Center Frosted Play/Pause Indicator (static when paused, brief flash on tap) */}
+            {(isFocused && isPaused) || (index === currentIndex && playPauseFlash) ? (
               <View style={styles.centerPlayPauseOverlay} pointerEvents="none">
                 <View style={styles.centerPlayPauseCircle}>
-                  <Play size={34} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 4 }} />
+                  {isPaused || playPauseFlash === 'pause' ? (
+                    <Pause size={32} color="#FFFFFF" fill="#FFFFFF" />
+                  ) : (
+                    <Play size={34} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 4 }} />
+                  )}
                 </View>
               </View>
-            )}
+            ) : null}
           </TouchableOpacity>
         )}
 
@@ -860,7 +911,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </Text>
             </TouchableOpacity>
 
-            {/* 4. Video Camera / New Reply Button */}
+            {/* 4. Save / Bookmark Button */}
+            <TouchableOpacity
+              style={styles.actionItem}
+              onPress={() => toggleSave(index)}
+              activeOpacity={0.75}
+            >
+              <Bookmark
+                size={25}
+                color={item.isSaved ? '#FBBF24' : '#FFFFFF'}
+                fill={item.isSaved ? '#FBBF24' : 'none'}
+                strokeWidth={2}
+              />
+            </TouchableOpacity>
+
+            {/* 5. Video Camera / New Reply Button */}
             <TouchableOpacity
               style={styles.actionItem}
               onPress={() => setSelectedVideoForReply(item)}
@@ -870,6 +935,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <VideoIcon size={22} color="#FFFFFF" strokeWidth={2} />
               </View>
             </TouchableOpacity>
+
+            {/* 6. Owner Delete Button (Only visible on your own posted Reel) */}
+            {(item.relationshipStatus === 'SELF' || (authUser?.id && item.user?.id === authUser.id)) && (
+              <TouchableOpacity
+                style={styles.actionItem}
+                onPress={() => setConfirmDeleteReel(item)}
+                activeOpacity={0.8}
+              >
+                <View
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 19,
+                    backgroundColor: 'rgba(15, 11, 26, 0.65)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(239, 68, 68, 0.5)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Trash2 size={17} color="#FCA5A5" />
+                </View>
+              </TouchableOpacity>
+            )}
           </View>
         )}
 
@@ -943,6 +1032,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <Text style={styles.captionText} numberOfLines={2}>
               {item.caption}
             </Text>
+
+            {Array.isArray(item.hashtags) && item.hashtags.length > 0 && (
+              <Text style={{ color: '#00F2FE', fontSize: 11.5, fontWeight: '700', marginTop: 2 }} numberOfLines={1}>
+                {item.hashtags.slice(0, 5).map((h: string) => `#${h.replace(/^#/, '')}`).join(' ')}
+              </Text>
+            )}
 
             {(item.locationName || (item.taggedUsers && item.taggedUsers.length > 0)) && (
               <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '600', marginTop: 3 }} numberOfLines={1}>
@@ -1660,14 +1755,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               flatListRef.current?.scrollToOffset({ offset: h * index, animated: false });
             }, 100);
           }}
-          onMomentumScrollEnd={(e) => {
-            const h = containerHeight > 0 ? containerHeight : 660;
-            const index = Math.round(e.nativeEvent.contentOffset.y / h);
-            if (index !== currentIndex) {
-              setIsPaused(false);
-            }
-            setCurrentIndex(index);
-          }}
           snapToInterval={containerHeight > 0 ? containerHeight : 660}
           snapToAlignment="start"
           decelerationRate="fast"
@@ -1823,6 +1910,92 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         video={selectedVideoForShare}
         onClose={() => setSelectedVideoForShare(null)}
       />
+
+      {/* 9. DELETE OWN REEL CONFIRMATION OVERLAY */}
+      {confirmDeleteReel && (
+        <View
+          style={{
+            ...StyleSheet.absoluteFillObject,
+            backgroundColor: 'rgba(0,0,0,0.75)',
+            zIndex: 260,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 24,
+          }}
+        >
+          <View
+            style={{
+              width: '100%',
+              maxWidth: 310,
+              backgroundColor: '#161129',
+              borderRadius: 20,
+              borderWidth: 1,
+              borderColor: 'rgba(239, 68, 68, 0.45)',
+              padding: 18,
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginBottom: 8 }}>
+              Delete Reel?
+            </Text>
+            <Text style={{ color: '#94A3B8', fontSize: 13, lineHeight: 19, marginBottom: 16 }}>
+              This will permanently remove your posted Reel from Besides.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setConfirmDeleteReel(null)}
+                disabled={deletingReel}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 12,
+                  backgroundColor: 'rgba(255,255,255,0.08)',
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={deletingReel}
+                onPress={async () => {
+                  if (!confirmDeleteReel?.id) return;
+                  setDeletingReel(true);
+                  try {
+                    const res = await deleteMyVideo(confirmDeleteReel.id);
+                    if (res?.success) {
+                      const deletedId = confirmDeleteReel.id;
+                      setVideos((prev) => {
+                        const next = prev.filter((v) => v.id !== deletedId);
+                        if (currentIndex >= next.length && next.length > 0) {
+                          setCurrentIndex(next.length - 1);
+                        }
+                        return next;
+                      });
+                      setConfirmDeleteReel(null);
+                      showToastNotice('Reel deleted');
+                      onFollowChanged?.();
+                    }
+                  } catch {
+                    showToastNotice('Failed to delete Reel', true);
+                  } finally {
+                    setDeletingReel(false);
+                  }
+                }}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 12,
+                  backgroundColor: '#EF4444',
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                  {deletingReel ? 'Deleting...' : 'Delete'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
     </View>
   );
 };
