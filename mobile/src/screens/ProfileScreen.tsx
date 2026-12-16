@@ -1149,17 +1149,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     }
                     activeOpacity={0.85}
                   >
-                    {item.thumbnailUrl ? (
-                      <Image source={{ uri: item.thumbnailUrl }} style={styles.gridThumb} resizeMode="cover" />
-                    ) : Platform.OS === 'web' && item.videoUrl ? (
-                      // @ts-ignore web video frame preview
+                    {Platform.OS === 'web' && item.videoUrl ? (
+                      // @ts-ignore web video frame preview (reliable even if thumbnailUrl is missing/broken)
                       <video
                         src={`${item.videoUrl}#t=0.5`}
+                        poster={item.thumbnailUrl || undefined}
                         muted
                         playsInline
-                        preload="metadata"
+                        preload="auto"
                         style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', backgroundColor: '#130E24' }}
                       />
+                    ) : item.thumbnailUrl ? (
+                      <Image source={{ uri: item.thumbnailUrl }} style={styles.gridThumb} resizeMode="cover" />
                     ) : (
                       <View style={[styles.gridThumb, { backgroundColor: '#1B1433', alignItems: 'center', justifyContent: 'center' }]}>
                         <Play size={22} color="#FFFFFF" />
@@ -1172,28 +1173,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       pointerEvents="none"
                     />
 
-                    {/* Top-left Reply Icon */}
+                    {/* Top-left Reply Icon (Pink) */}
                     <View style={styles.replyTopLeftBadge}>
-                      <CornerDownRight size={13} color="#4ADE80" strokeWidth={2.4} />
+                      <CornerDownRight size={13} color="#FF5FA2" strokeWidth={2.4} />
                     </View>
 
                     {/* Top-right Parent Video Inset Photo */}
                     {(item.parentThumbnailUrl || item.parentVideoUrl || item.parentAvatarUrl) ? (
                       <View style={styles.replyParentInset}>
-                        {item.parentThumbnailUrl || item.parentAvatarUrl ? (
+                        {Platform.OS === 'web' && item.parentVideoUrl ? (
+                          // @ts-ignore web video frame preview
+                          <video
+                            src={`${item.parentVideoUrl}#t=0.5`}
+                            poster={item.parentThumbnailUrl || item.parentAvatarUrl || undefined}
+                            muted
+                            playsInline
+                            preload="auto"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
+                          />
+                        ) : (item.parentThumbnailUrl || item.parentAvatarUrl) ? (
                           <Image
                             source={{ uri: item.parentThumbnailUrl || item.parentAvatarUrl }}
                             style={{ width: '100%', height: '100%' }}
                             resizeMode="cover"
-                          />
-                        ) : Platform.OS === 'web' && item.parentVideoUrl ? (
-                          // @ts-ignore web video frame preview
-                          <video
-                            src={`${item.parentVideoUrl}#t=0.5`}
-                            muted
-                            playsInline
-                            preload="metadata"
-                            style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
                           />
                         ) : null}
                       </View>
@@ -1891,7 +1893,7 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     backgroundColor: 'rgba(10, 8, 20, 0.72)',
     borderWidth: 1,
-    borderColor: 'rgba(74, 222, 128, 0.45)',
+    borderColor: 'rgba(224, 40, 125, 0.55)',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
@@ -1905,7 +1907,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: '#4ADE80',
+    borderColor: '#E0287D',
     backgroundColor: '#120F1D',
     zIndex: 10,
   },
@@ -1917,7 +1919,7 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   replyParentHandle: {
-    color: '#4ADE80',
+    color: '#FF5FA2',
     fontSize: 12,
     fontWeight: '800',
   },

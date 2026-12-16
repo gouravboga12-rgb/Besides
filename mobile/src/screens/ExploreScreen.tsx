@@ -79,14 +79,14 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   // Top header toggle: 'following' | 'for_you'
   const [headerFeedTab, setHeaderFeedTab] = useState<'following' | 'for_you'>('for_you');
 
-  // Main 3-segment switcher: 'nearby' | 'map' | 'people' (Map active by default)
-  const [segmentTab, setSegmentTab] = useState<'nearby' | 'map' | 'people'>('map');
+  // Main 3-segment switcher: 'nearby' | 'map' | 'people'
+  const [segmentTab, setSegmentTab] = useState<'nearby' | 'map' | 'people'>('nearby');
 
   // Location discovery permission state (ask permission first before showing map/nearby people)
   const [isLocationEnabled, setIsLocationEnabled] = useState(false);
 
-  // Filter distance (100m, 500m, 2km, 25km)
-  const [distanceFilter, setDistanceFilter] = useState('Within 25 km');
+  // Filter distance (100m, 200m, 1km, 2km)
+  const [distanceFilter, setDistanceFilter] = useState('Within 100 m');
   const [isDiscoverable, setIsDiscoverable] = useState(true);
   const [showDiscoverySettings, setShowDiscoverySettings] = useState(false);
   const [mapLayer, setMapLayer] = useState<'satellite' | 'streets'>('satellite');
@@ -147,16 +147,16 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   const parseRadiusMeters = (label: string) => {
     if (label.includes('100')) return 100;
-    if (label.includes('500')) return 500;
-    if (label.includes('25')) return 25000;
+    if (label.includes('200')) return 200;
+    if (label.includes('1 km')) return 1000;
     return 2000;
   };
 
   const radiusToMapboxZoom = (label: string) => {
     if (label.includes('100')) return 16.2;
-    if (label.includes('500')) return 15.0;
-    if (label.includes('25')) return 11.4;
-    return 13.6;
+    if (label.includes('200')) return 15.6;
+    if (label.includes('1 km')) return 14.3;
+    return 13.5;
   };
 
   const postToMapboxIframe = (payload: any) => {
@@ -604,11 +604,11 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     ]).start();
   };
 
-  // Cycle distance filter
+  // Cycle distance filter (100m -> 200m -> 1km -> 2km)
   const cycleDistance = () => {
-    if (distanceFilter === 'Within 100 m') setDistanceFilter('Within 500 m');
-    else if (distanceFilter === 'Within 500 m') setDistanceFilter('Within 2 km');
-    else if (distanceFilter === 'Within 2 km') setDistanceFilter('Within 25 km');
+    if (distanceFilter === 'Within 100 m') setDistanceFilter('Within 200 m');
+    else if (distanceFilter === 'Within 200 m') setDistanceFilter('Within 1 km');
+    else if (distanceFilter === 'Within 1 km') setDistanceFilter('Within 2 km');
     else setDistanceFilter('Within 100 m');
   };
 
@@ -843,25 +843,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[
-              styles.filterPill,
-              {
-                marginLeft: 8,
-                maxWidth: 165,
-                borderColor: showLocationSearchBox ? '#00F2FE' : 'rgba(224, 40, 125, 0.3)',
-                backgroundColor: showLocationSearchBox ? 'rgba(0, 242, 254, 0.16)' : 'rgba(224, 40, 125, 0.1)',
-              },
-            ]}
-            onPress={() => setShowLocationSearchBox((prev) => !prev)}
-            activeOpacity={0.8}
-          >
-            <MapPin size={13} color="#00F2FE" style={{ marginRight: 5 }} />
-            <Text style={styles.filterPillText} numberOfLines={1}>
-              {selectedLocationMeta?.city || selectedLocationMeta?.address || 'Search Location'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
             style={[styles.filterPill, { marginLeft: 8 }]}
             onPress={() => setIsDiscoverable(!isDiscoverable)}
             activeOpacity={0.8}
@@ -948,46 +929,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         </View>
       )}
 
-      {!showLocationSearchBox && (selectedLocationMeta?.address || selectedLocationMeta?.city) && (
-        <View
-          style={{
-            marginHorizontal: 16,
-            marginBottom: 8,
-            paddingHorizontal: 12,
-            paddingVertical: 7,
-            borderRadius: 12,
-            backgroundColor: 'rgba(255, 255, 255, 0.04)',
-            borderWidth: 1,
-            borderColor: 'rgba(255, 255, 255, 0.08)',
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: '#E2E8F0', fontSize: 11.5, fontWeight: '700' }} numberOfLines={1}>
-              📍 {[selectedLocationMeta.city, selectedLocationMeta.state, selectedLocationMeta.country].filter(Boolean).join(', ') || selectedLocationMeta.address}
-            </Text>
-            <Text style={{ color: '#94A3B8', fontSize: 10.5, marginTop: 1 }} numberOfLines={1}>
-              {userCoords.lat.toFixed(4)}, {userCoords.lng.toFixed(4)} • {filteredPeople.length} creators • {nearbyVideos.length} Reels nearby
-            </Text>
-          </View>
-          <TouchableOpacity
-            onPress={() => setShowLocationSearchBox(true)}
-            style={{
-              paddingHorizontal: 9,
-              paddingVertical: 4,
-              borderRadius: 10,
-              backgroundColor: 'rgba(0, 242, 254, 0.14)',
-              borderWidth: 1,
-              borderColor: 'rgba(0, 242, 254, 0.35)',
-            }}
-          >
-            <Text style={{ color: '#00F2FE', fontSize: 11, fontWeight: '800' }}>Change</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+      {/* Location change banner removed — location is changed from header */}
 
       {/* 4. MAIN CONTENT AREA DEPENDING ON ACTIVE SEGMENT */}
       <View style={styles.contentContainer}>
@@ -1602,7 +1544,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
               style={[
                 styles.mapBottomSheet,
                 !selectedUser && segmentTab === 'nearby' && {
-                  backgroundColor: 'rgba(10, 7, 24, 0.34)',
+                  backgroundColor: 'rgba(10, 7, 24, 0.24)',
                   borderTopColor: 'rgba(255, 255, 255, 0.12)',
                 },
               ]}
@@ -2102,9 +2044,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                 <View style={styles.distanceOptionsRow}>
                   {[
                     { id: 'Within 100 m', label: '100 m' },
-                    { id: 'Within 500 m', label: '500 m' },
+                    { id: 'Within 200 m', label: '200 m' },
+                    { id: 'Within 1 km', label: '1 km' },
                     { id: 'Within 2 km', label: '2 km' },
-                    { id: 'Within 25 km', label: '25 km' },
                   ].map((opt) => {
                     const isActive = distanceFilter === opt.id;
                     return (
@@ -2920,9 +2862,9 @@ const styles = StyleSheet.create({
   mapUserCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#161129',
+    backgroundColor: 'rgba(15, 11, 26, 0.28)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: 'rgba(255, 255, 255, 0.16)',
     borderRadius: 18,
     paddingHorizontal: 12,
     paddingVertical: 10,
