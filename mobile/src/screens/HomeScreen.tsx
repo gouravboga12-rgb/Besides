@@ -1211,7 +1211,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const safeIdx = miniDeckIndex % replyList.length;
     const activeReply = replyList[safeIdx];
     return (
-      <View style={styles.floatingMiniPreviewDeck} {...miniPanResponder.panHandlers}>
+      <View
+        style={[
+          styles.floatingMiniPreviewDeck,
+          isDeckMode && styles.floatingMiniPreviewDeckBehind,
+        ]}
+        {...miniPanResponder.panHandlers}
+      >
         {/* Stacked Cards behind to the LEFT */}
         {safeIdx > 0 && (
           <View style={styles.miniStackLeft1} pointerEvents="none">
@@ -2720,6 +2726,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none' } : {}),
   },
+  floatingMiniPreviewDeckBehind: {
+    zIndex: 100,
+    opacity: 0.72,
+  },
   miniCardMain: {
     width: 94,
     height: 112,
@@ -2977,7 +2987,7 @@ const styles = StyleSheet.create({
     left: 10,
     top: '46%',
     gap: 10,
-    zIndex: 175,
+    zIndex: 220,
   },
   deckSideBtn: {
     width: 32,
@@ -2998,6 +3008,7 @@ const styles = StyleSheet.create({
     height: CARD_HEIGHT + 14,
     alignItems: 'center',
     justifyContent: 'center',
+    zIndex: 200,
   },
   stackedDeckContainer: {
     width: CARD_WIDTH + 60,
@@ -3108,7 +3119,6 @@ const styles = StyleSheet.create({
   },
   deckCardLikeBtn: {
     marginLeft: 8,
-    marginBottom: 44,
     padding: 6,
     alignItems: 'center',
     justifyContent: 'center',
@@ -3138,7 +3148,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.5,
     shadowRadius: 10,
     elevation: 8,
-    zIndex: 170,
+    zIndex: 250,
     maxWidth: 248,
   },
   deckIndicatorRow: {
