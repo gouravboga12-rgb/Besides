@@ -159,6 +159,8 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
+  const [cameraPreviewReady, setCameraPreviewReady] = useState(false);
+  const previewStreamRef = useRef<MediaStream | null>(null);
   const [studioDuration, setStudioDuration] = useState<'10m' | '60s' | '15s' | 'PHOTO' | 'TEXT'>('15s');
   const [studioTab, setStudioTab] = useState<'LIVE' | 'CAMERA' | 'CREATE'>('CAMERA');
   const [showGridOverlay, setShowGridOverlay] = useState(false);
@@ -243,6 +245,47 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     return () => clearTimeout(t);
   }, [tagQuery]);
 
+  const stopPreviewStream = () => {
+    try {
+      previewStreamRef.current?.getTracks().forEach((t) => t.stop());
+    } catch {}
+    previewStreamRef.current = null;
+    setCameraPreviewReady(false);
+  };
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || videoUri || isRecording) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
+    let cancelled = false;
+    navigator.mediaDevices
+      .getUserMedia({
+        video: { facingMode: cameraFacing, width: { ideal: 720 }, height: { ideal: 1280 } },
+        audio: false,
+      })
+      .then((stream) => {
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stopPreviewStream();
+        previewStreamRef.current = stream;
+        setCameraPreviewReady(true);
+        setTimeout(() => {
+          if (liveVideoRef.current) {
+            liveVideoRef.current.srcObject = stream;
+            liveVideoRef.current.play?.().catch(() => {});
+          }
+        }, 50);
+      })
+      .catch(() => {
+        if (!cancelled) setCameraPreviewReady(false);
+      });
+    return () => {
+      cancelled = true;
+      stopPreviewStream();
+    };
+  }, [videoUri, isRecording, cameraFacing]);
+
   const stopWebcam = () => {
     if (timerRef.current) clearInterval(timerRef.current);
     try {
@@ -292,6 +335,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     }
 
     try {
+      stopPreviewStream();
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: cameraFacing, width: { ideal: 720 }, height: { ideal: 1280 } },
         audio: true,
@@ -594,10 +638,17 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       <View style={[styles.container, { backgroundColor: '#050508' }]}>
         {/* Full-bleed Camera Stage */}
         <View style={styles.studioFullStage}>
-          {isRecording && Platform.OS === 'web' ? (
+          {(isRecording || cameraPreviewReady) && Platform.OS === 'web' ? (
             // @ts-ignore web video element
             <video
-              ref={liveVideoRef}
+              ref={(el: any) => {
+                liveVideoRef.current = el;
+                const activeStream = streamRef.current || previewStreamRef.current;
+                if (el && activeStream && el.srcObject !== activeStream) {
+                  el.srcObject = activeStream;
+                  el.play?.().catch(() => {});
+                }
+              }}
               autoPlay
               muted
               playsInline
@@ -640,8 +691,8 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             </View>
           )}
 
-          {/* Center Focus Brackets */}
-          {!isRecording && (
+          {/* Center Focus Brackets (only shown if camera preview isn't active yet or countdown running) */}
+          {(!cameraPreviewReady || countdownSec !== null) && !isRecording && (
             <View pointerEvents="none" style={styles.studioFocusBox}>
               <View style={[styles.focusCorner, { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2 }]} />
               <View style={[styles.focusCorner, { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2 }]} />

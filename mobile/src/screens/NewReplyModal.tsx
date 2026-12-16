@@ -130,8 +130,51 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
   const [replyZoom, setReplyZoom] = useState<1 | 1.5 | 2>(1);
   const [replyTimer, setReplyTimer] = useState<0 | 3 | 10>(0);
   const [replyCountdown, setReplyCountdown] = useState<number | null>(null);
-  const REPLY_FILTERS = ['transparent', 'rgba(245,158,11,0.14)', 'rgba(56,189,248,0.14)', 'rgba(224,40,125,0.12)'];
   const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
+  const [replyPreviewReady, setReplyPreviewReady] = useState(false);
+  const replyPreviewStreamRef = useRef<MediaStream | null>(null);
+  const REPLY_FILTERS = ['transparent', 'rgba(245,158,11,0.14)', 'rgba(56,189,248,0.14)', 'rgba(224,40,125,0.12)'];
+
+  const stopReplyPreview = () => {
+    try {
+      replyPreviewStreamRef.current?.getTracks().forEach((t) => t.stop());
+    } catch {}
+    replyPreviewStreamRef.current = null;
+    setReplyPreviewReady(false);
+  };
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !visible || hasRecordedMedia || isRecording) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
+    let cancelled = false;
+    navigator.mediaDevices
+      .getUserMedia({
+        video: { facingMode: cameraFacing, width: { ideal: 720 }, height: { ideal: 1280 } },
+        audio: false,
+      })
+      .then((stream) => {
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stopReplyPreview();
+        replyPreviewStreamRef.current = stream;
+        setReplyPreviewReady(true);
+        setTimeout(() => {
+          if (liveVideoRef.current) {
+            liveVideoRef.current.srcObject = stream;
+            liveVideoRef.current.play?.().catch(() => {});
+          }
+        }, 50);
+      })
+      .catch(() => {
+        if (!cancelled) setReplyPreviewReady(false);
+      });
+    return () => {
+      cancelled = true;
+      stopReplyPreview();
+    };
+  }, [visible, hasRecordedMedia, isRecording, cameraFacing]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -269,6 +312,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
     }
 
     try {
+      stopReplyPreview();
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: cameraFacing, width: { ideal: 720 }, height: { ideal: 1280 } },
         audio: true,
@@ -508,10 +552,17 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         onRequestClose={onClose}
       >
         <View style={styles.replyStudioRoot}>
-          {isRecording && Platform.OS === 'web' ? (
+          {(isRecording || replyPreviewReady) && Platform.OS === 'web' ? (
             // @ts-ignore react-native-web renders native HTML video
             <video
-              ref={liveVideoRef}
+              ref={(el: any) => {
+                liveVideoRef.current = el;
+                const activeStream = mediaStreamRef.current || replyPreviewStreamRef.current;
+                if (el && activeStream && el.srcObject !== activeStream) {
+                  el.srcObject = activeStream;
+                  el.play?.().catch(() => {});
+                }
+              }}
               autoPlay
               muted
               playsInline
@@ -554,7 +605,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
             </View>
           )}
 
-          {!isRecording && (
+          {(!replyPreviewReady || replyCountdown !== null) && !isRecording && (
             <View pointerEvents="none" style={styles.replyFocusBox}>
               <View style={[styles.replyFocusCorner, { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2 }]} />
               <View style={[styles.replyFocusCorner, { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2 }]} />

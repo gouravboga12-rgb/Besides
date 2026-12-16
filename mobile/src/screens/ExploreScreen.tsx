@@ -2185,9 +2185,9 @@ const styles = StyleSheet.create({
     zIndex: 100,
   },
   logoCircleWrapper: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2196,8 +2196,8 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   headerLogoImg: {
-    width: 20,
-    height: 20,
+    width: 32,
+    height: 32,
   },
   segmentedSwitcher: {
     flexDirection: 'row',
