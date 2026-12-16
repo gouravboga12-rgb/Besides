@@ -2090,11 +2090,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {/* Bottom Deck Indicator Pill (Directly below the main Deck Card) */}
           <TouchableOpacity
             style={styles.deckResumeIndicator}
-            onPress={
-              deckSource === 'comments'
-                ? handleCloseDeckToComments
-                : () => handleSelectReelFromDeck(deckActiveIndex)
-            }
+            onPress={() => {
+              if (deckSource === 'comments') {
+                setIsDeckMode(false);
+                setIsVideoCommentsOpen(false);
+                setIsPaused(false);
+              } else {
+                handleSelectReelFromDeck(deckActiveIndex);
+              }
+            }}
             activeOpacity={0.85}
           >
             <View style={styles.deckIndicatorRow}>

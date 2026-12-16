@@ -638,8 +638,33 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     allCreators.filter((c) => !nearbyPeople.some((n) => n.id === c.id))
   );
 
+  const isMapVisible = isLocationEnabled && (segmentTab === 'nearby' || segmentTab === 'map');
+
   return (
     <View style={[styles.container, { backgroundColor: '#0B0814' }]}>
+      {/* Floating Top Chrome (Transparent over Map on Nearby & Map tabs) */}
+      <View
+        style={
+          isMapVisible
+            ? {
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                zIndex: 90,
+                backgroundColor: 'transparent',
+              }
+            : undefined
+        }
+        pointerEvents="box-none"
+      >
+        {isMapVisible && (
+          <LinearGradient
+            colors={['rgba(11, 8, 20, 0.72)', 'rgba(11, 8, 20, 0.25)', 'transparent']}
+            style={StyleSheet.absoluteFillObject}
+            pointerEvents="none"
+          />
+        )}
       {/* 1. TOP HEADER BAR (Identical to HomeScreen for 100% seamless tab transitions) */}
       <View style={styles.topHeaderBar}>
         {/* Left: Transparent Besides Logo */}
@@ -859,6 +884,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           </TouchableOpacity>
         </View>
       )}
+      </View>
 
       {exploreToast && (
         <View
@@ -1335,7 +1361,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   onPress={() => setMapLayer((prev) => (prev === 'satellite' ? 'streets' : 'satellite'))}
                   style={{
                     position: 'absolute',
-                    top: 12,
+                    top: 172,
                     left: 12,
                     zIndex: 40,
                     paddingHorizontal: 12,
@@ -2238,11 +2264,11 @@ const styles = StyleSheet.create({
   switcherTrack: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: 'rgba(15, 11, 26, 0.55)',
     borderRadius: 24,
     padding: 4,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
   segmentButton: {
     flex: 1,
@@ -2289,9 +2315,9 @@ const styles = StyleSheet.create({
   filterPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(224, 40, 125, 0.1)',
+    backgroundColor: 'rgba(15, 11, 26, 0.58)',
     borderWidth: 1,
-    borderColor: 'rgba(224, 40, 125, 0.3)',
+    borderColor: 'rgba(224, 40, 125, 0.35)',
     borderRadius: 16,
     paddingHorizontal: 12,
     paddingVertical: 5,
@@ -2785,7 +2811,7 @@ const styles = StyleSheet.create({
   mapControlsColumn: {
     position: 'absolute',
     right: 12,
-    top: 10,
+    top: Platform.OS === 'ios' ? 204 : 172,
     gap: 6,
     zIndex: 30,
   },
