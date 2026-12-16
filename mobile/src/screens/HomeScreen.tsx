@@ -3002,6 +3002,7 @@ const styles = StyleSheet.create({
   stackedDeckContainer: {
     width: CARD_WIDTH + 60,
     height: CARD_HEIGHT,
+    marginLeft: -10,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -3071,7 +3072,7 @@ const styles = StyleSheet.create({
   },
   deckCardBottomMeta: {
     position: 'absolute',
-    bottom: 14,
+    bottom: 26,
     left: 14,
     right: 14,
     zIndex: 10,
@@ -3107,6 +3108,7 @@ const styles = StyleSheet.create({
   },
   deckCardLikeBtn: {
     marginLeft: 8,
+    marginBottom: 44,
     padding: 6,
     alignItems: 'center',
     justifyContent: 'center',
@@ -3124,12 +3126,12 @@ const styles = StyleSheet.create({
   deckResumeIndicator: {
     position: 'absolute',
     bottom: 84,
-    left: 14,
+    left: 12,
     backgroundColor: 'rgba(22, 17, 41, 0.95)',
     borderWidth: 1,
     borderColor: 'rgba(224, 40, 125, 0.45)',
     borderRadius: 20,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 7,
     shadowColor: '#E0287D',
     shadowOffset: { width: 0, height: 4 },
@@ -3137,7 +3139,7 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 8,
     zIndex: 170,
-    maxWidth: 215,
+    maxWidth: 248,
   },
   deckIndicatorRow: {
     flexDirection: 'row',
@@ -3149,9 +3151,9 @@ const styles = StyleSheet.create({
   },
   deckResumeText: {
     color: '#CBD5E1',
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '600',
-    letterSpacing: -0.1,
+    letterSpacing: -0.2,
   },
   centerPlayPauseOverlay: {
     ...StyleSheet.absoluteFillObject,
