@@ -75,10 +75,10 @@ import {
 const TOPIC_CATEGORIES = ['All', 'Travel', 'Tech', 'Food', 'Music', 'Fitness', 'Fashion', 'Comedy'];
 
 const { height: WINDOW_HEIGHT, width: WINDOW_WIDTH } = Dimensions.get('window');
-const CARD_WIDTH = 275;
+const CARD_WIDTH = 248;
 const CARD_SPACING = 14;
 const ITEM_WIDTH = CARD_WIDTH + CARD_SPACING;
-const CARD_HEIGHT = 364;
+const CARD_HEIGHT = 432;
 
 interface HomeScreenProps {
   focusedVideoId?: string | null;
@@ -634,9 +634,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   // Advance to next card in the deck (with smooth slide animation)
   const activeDeckList =
     deckSource === 'comments' && currentVideoReplies.length > 0 ? currentVideoReplies : videos;
+  const activeDeckLenRef = useRef(0);
+  activeDeckLenRef.current = activeDeckList.length;
 
   const nextCard = () => {
-    const maxLen = activeDeckList.length;
+    const maxLen = activeDeckLenRef.current;
     if (deckActiveIndexRef.current < maxLen - 1) {
       Animated.timing(deckPanX, {
         toValue: -CARD_WIDTH - 60,
@@ -671,14 +673,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   };
 
+  const nextCardRef = useRef(nextCard);
+  nextCardRef.current = nextCard;
+  const prevCardRef = useRef(prevCard);
+  prevCardRef.current = prevCard;
+
   // Keyboard navigation for web
   useEffect(() => {
     if (Platform.OS === 'web' && isDeckMode) {
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-          nextCard();
+          nextCardRef.current();
         } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-          prevCard();
+          prevCardRef.current();
         } else if (e.key === 'Escape') {
           setIsDeckMode(false);
         }
@@ -688,19 +695,28 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   }, [isDeckMode]);
 
-  // PanResponder to enable smooth drag gestures on web & mobile
+  // PanResponder to enable smooth horizontal swipe AND vertical touch scroll on web & mobile
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, gestureState) => Math.abs(gestureState.dx) > 6,
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: (_, gestureState) =>
+        Math.abs(gestureState.dx) > 10 || Math.abs(gestureState.dy) > 12,
+      onMoveShouldSetPanResponder: (_, gestureState) =>
+        Math.abs(gestureState.dx) > 10 || Math.abs(gestureState.dy) > 12,
+      onPanResponderTerminationRequest: () => false,
       onPanResponderMove: (_, gestureState) => {
-        deckPanX.setValue(gestureState.dx);
+        if (Math.abs(gestureState.dx) >= Math.abs(gestureState.dy)) {
+          deckPanX.setValue(gestureState.dx);
+        }
       },
       onPanResponderRelease: (_, gestureState) => {
-        if (gestureState.dx < -45 && deckActiveIndexRef.current < videos.length - 1) {
-          nextCard();
-        } else if (gestureState.dx > 45 && deckActiveIndexRef.current > 0) {
-          prevCard();
+        const maxLen = activeDeckLenRef.current;
+        const isHorizontal = Math.abs(gestureState.dx) >= Math.abs(gestureState.dy);
+        const delta = isHorizontal ? gestureState.dx : gestureState.dy;
+        if (delta < -38 && deckActiveIndexRef.current < maxLen - 1) {
+          nextCardRef.current();
+        } else if (delta > 38 && deckActiveIndexRef.current > 0) {
+          prevCardRef.current();
         } else {
           Animated.spring(deckPanX, {
             toValue: 0,
@@ -1321,12 +1337,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           activeOpacity={0.7}
         />
 
-        {/* Stacked Cards behind to the RIGHT */}
+        {/* Stacked Cards behind to the RIGHT (sequential layers) */}
+        {safeIdx + 2 < replyList.length && (
+          <View style={styles.miniStackRight2} pointerEvents="none">
+            <Image
+              source={{ uri: replyList[safeIdx + 2]?.thumbnailUrl || replyList[safeIdx + 2]?.user?.avatarUrl }}
+              style={styles.miniStackImg}
+              blurRadius={4}
+            />
+            <View style={styles.miniStackTintDark} />
+          </View>
+        )}
         {safeIdx < replyList.length - 1 && (
           <View style={styles.miniStackRight1} pointerEvents="none">
             <Image
               source={{ uri: replyList[safeIdx + 1]?.thumbnailUrl || replyList[safeIdx + 1]?.user?.avatarUrl }}
               style={styles.miniStackImg}
+              blurRadius={3}
             />
             <View style={styles.miniStackTint} />
           </View>
@@ -1580,12 +1607,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }}
           activeOpacity={isActive ? 0.95 : 0.85}
         >
-          {/* Card Media Preview */}
+          {/* Card Media Preview (Sharp on active card, blurred on inactive peeking cards) */}
           <Image
             source={{ uri: item.thumbnailUrl }}
-            style={StyleSheet.absoluteFillObject}
+            style={[
+              StyleSheet.absoluteFillObject,
+              !isActive && Platform.OS === 'web' ? ({ filter: 'blur(6px)' } as any) : null,
+            ]}
+            blurRadius={isActive ? 0 : 10}
             resizeMode="cover"
           />
+          {!isActive && (
+            <View
+              style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(10, 8, 20, 0.42)' }]}
+              pointerEvents="none"
+            />
+          )}
 
           {isActive && (
             Platform.OS === 'web' ? (
@@ -2840,17 +2877,17 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none' } : {}),
   },
   floatingMiniPreviewDeckBehind: {
-    zIndex: 220,
-    opacity: 0.78,
-    right: 0,
+    zIndex: 120,
+    opacity: 0.72,
+    right: 6,
     bottom: 76,
-    transform: [{ scale: 0.9 }],
+    transform: [{ scale: 0.92 }],
   },
   miniCardMain: {
-    width: 94,
-    height: 112,
-    marginTop: 12,
-    borderRadius: 18,
+    width: 82,
+    height: 118,
+    marginTop: 10,
+    borderRadius: 16,
     overflow: 'hidden',
     borderWidth: 1.6,
     borderColor: 'rgba(255, 255, 255, 0.75)',
@@ -2939,26 +2976,26 @@ const styles = StyleSheet.create({
   // Right stack layers
   miniStackRight1: {
     position: 'absolute',
-    right: 7,
-    top: 6,
-    width: 94,
-    height: 112,
-    borderRadius: 17,
+    right: 6,
+    top: 14,
+    width: 82,
+    height: 110,
+    borderRadius: 15,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     zIndex: 10,
   },
   miniStackRight2: {
     position: 'absolute',
-    right: 1,
-    top: 10,
-    width: 94,
-    height: 104,
-    borderRadius: 16,
+    right: 0,
+    top: 18,
+    width: 82,
+    height: 102,
+    borderRadius: 14,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     zIndex: 8,
   },
   miniStackRight3: {
@@ -3095,7 +3132,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     zIndex: 150,
     justifyContent: 'flex-start',
-    paddingTop: Platform.OS === 'ios' ? 72 : 52,
+    paddingTop: Platform.OS === 'ios' ? 76 : 58,
     paddingBottom: 70,
   },
   deckSideControls: {
@@ -3117,7 +3154,8 @@ const styles = StyleSheet.create({
   },
   deckBackdropDimmer: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    backgroundColor: 'rgba(0, 0, 0, 0.58)',
+    ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)' } as any) : {}),
   },
   deckCarouselWrapper: {
     width: '100%',
@@ -3127,9 +3165,9 @@ const styles = StyleSheet.create({
     zIndex: 200,
   },
   stackedDeckContainer: {
-    width: CARD_WIDTH + 60,
+    width: CARD_WIDTH + 72,
     height: CARD_HEIGHT,
-    marginLeft: -10,
+    marginLeft: -22,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
