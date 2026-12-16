@@ -78,7 +78,7 @@ const { height: WINDOW_HEIGHT, width: WINDOW_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = 275;
 const CARD_SPACING = 14;
 const ITEM_WIDTH = CARD_WIDTH + CARD_SPACING;
-const CARD_HEIGHT = 440;
+const CARD_HEIGHT = 392;
 
 interface HomeScreenProps {
   focusedVideoId?: string | null;
@@ -364,15 +364,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     })
   ).current;
 
-  // Mute state
+  // Sound ON by default unless user explicitly muted
   const [isMuted, setIsMuted] = useState<boolean>(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const saved = window.localStorage.getItem('besides_reels_muted');
-      if (saved === '0') return false;
       if (saved === '1') return true;
     }
-    return true;
+    return false;
   });
+  const userWantsMutedRef = useRef<boolean>(isMuted);
   const [appState, setAppState] = useState(AppState.currentState);
   const [bufferingById, setBufferingById] = useState<Record<string, boolean>>({});
   const [errorById, setErrorById] = useState<Record<string, boolean>>({});
@@ -385,9 +385,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return () => sub.remove();
   }, []);
 
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const unlockSound = () => {
+      if (!userWantsMutedRef.current) {
+        setIsMuted(false);
+        Object.values(webVideoRefs.current).forEach((el: any) => {
+          if (el) el.muted = false;
+        });
+      }
+      window.removeEventListener('pointerdown', unlockSound);
+      window.removeEventListener('touchstart', unlockSound);
+      window.removeEventListener('keydown', unlockSound);
+    };
+    window.addEventListener('pointerdown', unlockSound, { passive: true });
+    window.addEventListener('touchstart', unlockSound, { passive: true });
+    window.addEventListener('keydown', unlockSound, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockSound);
+      window.removeEventListener('touchstart', unlockSound);
+      window.removeEventListener('keydown', unlockSound);
+    };
+  }, []);
+
   const toggleGlobalMute = () => {
     setIsMuted((prev) => {
       const next = !prev;
+      userWantsMutedRef.current = next;
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         try {
           window.localStorage.setItem('besides_reels_muted', next ? '1' : '0');
@@ -2727,8 +2751,10 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none' } : {}),
   },
   floatingMiniPreviewDeckBehind: {
-    zIndex: 100,
-    opacity: 0.72,
+    zIndex: 220,
+    opacity: 0.78,
+    right: 16,
+    bottom: 80,
   },
   miniCardMain: {
     width: 94,
@@ -2979,7 +3005,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     zIndex: 150,
     justifyContent: 'flex-start',
-    paddingTop: Platform.OS === 'ios' ? 96 : 64,
+    paddingTop: Platform.OS === 'ios' ? 76 : 56,
     paddingBottom: 70,
   },
   deckSideControls: {

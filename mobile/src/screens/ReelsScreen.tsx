@@ -42,7 +42,7 @@ export const ReelsScreen: React.FC<ReelsScreenProps> = ({ onOpenChat, onOpenProf
   const [activeTab, setActiveTab] = useState<'for_you' | 'following'>('for_you');
   const [videos, setVideos] = useState<any[]>(MOCK_VIDEOS);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [isMuted, setIsMuted] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
   const [selectedVideoForComments, setSelectedVideoForComments] = useState<any | null>(null);
   const [containerHeight, setContainerHeight] = useState<number>(0);
 
