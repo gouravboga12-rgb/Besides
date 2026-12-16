@@ -259,7 +259,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     let cancelled = false;
     navigator.mediaDevices
       .getUserMedia({
-        video: { facingMode: cameraFacing, width: { ideal: 720 }, height: { ideal: 1280 } },
+        video: { facingMode: cameraFacing },
         audio: false,
       })
       .then((stream) => {
@@ -267,6 +267,13 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
+        try {
+          const track = stream.getVideoTracks()[0];
+          const caps: any = track?.getCapabilities?.();
+          if (caps?.zoom) {
+            track.applyConstraints({ advanced: [{ zoom: 1 }] } as any).catch(() => {});
+          }
+        } catch {}
         stopPreviewStream();
         previewStreamRef.current = stream;
         setCameraPreviewReady(true);
@@ -337,7 +344,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     try {
       stopPreviewStream();
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: cameraFacing, width: { ideal: 720 }, height: { ideal: 1280 } },
+        video: { facingMode: cameraFacing },
         audio: true,
       });
       streamRef.current = stream;
@@ -655,7 +662,8 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               style={{
                 width: '100%',
                 height: '100%',
-                objectFit: 'cover',
+                objectFit: 'contain',
+                backgroundColor: '#050508',
                 transform: `${cameraFacing === 'user' ? 'scaleX(-1) ' : ''}scale(${zoomLevel})`,
               }}
             />

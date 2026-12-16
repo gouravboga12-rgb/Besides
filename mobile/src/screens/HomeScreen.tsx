@@ -742,6 +742,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     });
   };
 
+  const toggleDeckLike = (replyItem: any, index: number) => {
+    if (deckSource === 'comments') {
+      const parentId = videos[currentIndex]?.id;
+      if (!parentId) return;
+      setRepliesByVideoId((prev) => {
+        const list = [...(prev[parentId] || [])];
+        const cur = list[index] || replyItem;
+        if (!cur) return prev;
+        const wasLiked = Boolean(cur.isLiked);
+        list[index] = {
+          ...cur,
+          isLiked: !wasLiked,
+          likeCount: Math.max(0, (cur.likeCount || 0) + (wasLiked ? -1 : 1)),
+        };
+        return { ...prev, [parentId]: list };
+      });
+      return;
+    }
+    toggleLike(index);
+  };
+
   const toggleSave = (index: number) => {
     const cur = videos[index];
     if (!cur?.id) return;
@@ -1728,8 +1749,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </Text>
                 </View>
                 <TouchableOpacity
-                  onPress={() => toggleLike(index)}
+                  onPress={(e: any) => {
+                    e?.stopPropagation?.();
+                    toggleDeckLike(item, index);
+                  }}
                   style={styles.deckCardLikeBtn}
+                  activeOpacity={0.75}
                 >
                   <Heart
                     size={22}
@@ -1737,7 +1762,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     fill={item.isLiked ? '#EF4444' : 'none'}
                   />
                   <Text style={styles.deckCardLikeCount}>
-                    {item.likeCount > 999 ? `${(item.likeCount / 1000).toFixed(1)}K` : item.likeCount}
+                    {(item.likeCount ?? 0) > 999 ? `${((item.likeCount ?? 0) / 1000).toFixed(1)}K` : (item.likeCount ?? 0)}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -2806,7 +2831,7 @@ const styles = StyleSheet.create({
   floatingMiniPreviewDeck: {
     position: 'absolute',
     bottom: 84,
-    right: 14,
+    right: 4,
     width: 112,
     height: 128,
     zIndex: 300,
@@ -2817,7 +2842,7 @@ const styles = StyleSheet.create({
   floatingMiniPreviewDeckBehind: {
     zIndex: 220,
     opacity: 0.78,
-    right: 12,
+    right: 0,
     bottom: 76,
     transform: [{ scale: 0.9 }],
   },

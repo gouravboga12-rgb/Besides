@@ -149,7 +149,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
     let cancelled = false;
     navigator.mediaDevices
       .getUserMedia({
-        video: { facingMode: cameraFacing, width: { ideal: 720 }, height: { ideal: 1280 } },
+        video: { facingMode: cameraFacing },
         audio: false,
       })
       .then((stream) => {
@@ -157,6 +157,13 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
+        try {
+          const track = stream.getVideoTracks()[0];
+          const caps: any = track?.getCapabilities?.();
+          if (caps?.zoom) {
+            track.applyConstraints({ advanced: [{ zoom: 1 }] } as any).catch(() => {});
+          }
+        } catch {}
         stopReplyPreview();
         replyPreviewStreamRef.current = stream;
         setReplyPreviewReady(true);
@@ -314,7 +321,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
     try {
       stopReplyPreview();
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: cameraFacing, width: { ideal: 720 }, height: { ideal: 1280 } },
+        video: { facingMode: cameraFacing },
         audio: true,
       });
       mediaStreamRef.current = stream;
@@ -571,7 +578,8 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                 inset: 0,
                 width: '100%',
                 height: '100%',
-                objectFit: 'cover',
+                objectFit: 'contain',
+                backgroundColor: '#050508',
                 transform: `${cameraFacing === 'user' ? 'scaleX(-1) ' : ''}scale(${replyZoom})`,
               }}
             />
