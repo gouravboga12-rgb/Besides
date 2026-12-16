@@ -33,6 +33,21 @@ interface RegisterScreenProps {
   onRegisterSuccess: () => void;
 }
 
+const SIGNUP_INTERESTS = [
+  { id: 'Movies', emoji: '🎬' },
+  { id: 'Sports', emoji: '⚽' },
+  { id: 'Music', emoji: '🎵' },
+  { id: 'Travel', emoji: '✈️' },
+  { id: 'Food', emoji: '🍜' },
+  { id: 'Comedy', emoji: '😄' },
+  { id: 'Fashion', emoji: '✨' },
+  { id: 'Fitness', emoji: '💪' },
+  { id: 'Gaming', emoji: '🎮' },
+  { id: 'Technology', emoji: '💻' },
+  { id: 'Art', emoji: '🎨' },
+  { id: 'Nature', emoji: '🌿' },
+];
+
 export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   onNavigateLogin,
   onRegisterSuccess,
@@ -64,6 +79,9 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   const [otpStep, setOtpStep] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
+  // Interests onboarding step ("What's your thing? Choose at least 3 interests.")
+  const [interestsStep, setInterestsStep] = useState(false);
+  const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
 
   const isGoogleVerifiedMode = Boolean(pendingGoogleProfile);
 
@@ -118,8 +136,29 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
     return true;
   };
 
+  const toggleInterest = (id: string) => {
+    setSelectedInterests((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
   const handleSubmitForm = async () => {
     if (!validateBaseFields()) return;
+    setErrorMessage('');
+    setInterestsStep(true);
+  };
+
+  const handleContinueFromInterests = async () => {
+    setErrorMessage('');
+    if (selectedInterests.length < 3) {
+      setErrorMessage('Please choose at least 3 interests to continue.');
+      return;
+    }
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem('besides_user_interests', JSON.stringify(selectedInterests));
+      }
+    } catch {}
 
     // Google Verified Sign-Up: Skip OTP completely & create account directly
     if (isGoogleVerifiedMode) {
@@ -137,7 +176,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
       return;
     }
 
-    // Standard Sign-Up Step 1: Send Email OTP
+    // Standard Sign-Up Step 2: Send Email OTP
     const otpRes = await sendSignupOtp({
       fullName: fullName.trim(),
       username: username.trim(),
@@ -146,6 +185,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
     });
     if (otpRes.success) {
       setDevOtpHint(otpRes.devOtp || null);
+      setInterestsStep(false);
       setOtpStep(true);
     } else {
       setErrorMessage(otpRes.message || 'Failed to send verification code');
@@ -185,6 +225,75 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
       setErrorMessage(res.message);
     }
   };
+
+  if (interestsStep && !otpStep) {
+    const canContinue = selectedInterests.length >= 3;
+    return (
+      <ScrollView
+        contentContainerStyle={[styles.container, styles.interestsContainer]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.interestsHeader}>
+          <TouchableOpacity
+            onPress={() => setInterestsStep(false)}
+            style={styles.interestsLogoRow}
+            activeOpacity={0.8}
+          >
+            <Image
+              source={require('../../assets/logo.png')}
+              style={{ width: 42, height: 42 }}
+              resizeMode="contain"
+            />
+          </TouchableOpacity>
+          <Text style={styles.interestsTitle}>What’s your thing?</Text>
+          <Text style={styles.interestsSubtitle}>Choose at least 3 interests.</Text>
+        </View>
+
+        {errorMessage ? (
+          <View style={[styles.errorBanner, { backgroundColor: 'rgba(239, 68, 68, 0.15)', marginBottom: 12 }]}>
+            <Text style={styles.errorText}>{errorMessage}</Text>
+          </View>
+        ) : null}
+
+        <View style={styles.interestsGrid}>
+          {SIGNUP_INTERESTS.map((item) => {
+            const active = selectedInterests.includes(item.id);
+            return (
+              <TouchableOpacity
+                key={item.id}
+                style={[styles.interestCard, active && styles.interestCardActive]}
+                onPress={() => toggleInterest(item.id)}
+                activeOpacity={0.82}
+              >
+                <Text style={styles.interestEmoji}>{item.emoji}</Text>
+                <Text style={[styles.interestLabel, active && styles.interestLabelActive]}>
+                  {item.id}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <Text style={styles.interestsCountText}>{selectedInterests.length} selected</Text>
+
+        <TouchableOpacity
+          style={[
+            styles.interestsContinueBtn,
+            !canContinue && styles.interestsContinueBtnDisabled,
+          ]}
+          onPress={handleContinueFromInterests}
+          disabled={!canContinue || isLoading}
+          activeOpacity={0.85}
+        >
+          {isLoading ? (
+            <ActivityIndicator color="#051B0E" />
+          ) : (
+            <Text style={styles.interestsContinueText}>Continue  →</Text>
+          )}
+        </TouchableOpacity>
+      </ScrollView>
+    );
+  }
 
   return (
     <ScrollView
@@ -692,5 +801,87 @@ const styles = StyleSheet.create({
   loginText: {
     fontSize: 13,
     fontWeight: '700',
+  },
+  interestsContainer: {
+    backgroundColor: '#050806',
+    paddingHorizontal: 20,
+    paddingTop: 32,
+    paddingBottom: 32,
+    justifyContent: 'space-between',
+  },
+  interestsHeader: {
+    marginBottom: 20,
+  },
+  interestsLogoRow: {
+    marginBottom: 16,
+    alignSelf: 'flex-start',
+  },
+  interestsTitle: {
+    color: '#FFFFFF',
+    fontSize: 28,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+  },
+  interestsSubtitle: {
+    color: '#94A3B8',
+    fontSize: 14,
+    marginTop: 6,
+    fontWeight: '500',
+  },
+  interestsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  interestCard: {
+    width: '31%',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderRadius: 16,
+    paddingVertical: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  interestCardActive: {
+    backgroundColor: 'rgba(74, 222, 128, 0.16)',
+    borderColor: '#4ADE80',
+  },
+  interestEmoji: {
+    fontSize: 24,
+    marginBottom: 8,
+  },
+  interestLabel: {
+    color: '#E2E8F0',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  interestLabelActive: {
+    color: '#4ADE80',
+  },
+  interestsCountText: {
+    color: '#94A3B8',
+    fontSize: 12.5,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 18,
+    marginBottom: 14,
+  },
+  interestsContinueBtn: {
+    width: '100%',
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#3B7A2A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  interestsContinueBtnDisabled: {
+    opacity: 0.45,
+  },
+  interestsContinueText: {
+    color: '#051B0E',
+    fontSize: 16,
+    fontWeight: '800',
   },
 });

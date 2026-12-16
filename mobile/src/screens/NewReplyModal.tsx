@@ -16,8 +16,14 @@ import * as ImagePicker from 'expo-image-picker';
 import {
   Camera,
   Check,
+  Clock,
+  LayoutGrid,
+  Maximize2,
+  Music,
+  Palette,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   Square,
   Upload,
   Video as VideoIcon,
@@ -118,6 +124,13 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
   const [selectedThumbBlob, setSelectedThumbBlob] = useState<Blob | null>(null);
   const [videoDurationSec, setVideoDurationSec] = useState<number>(5);
   const [errorMessage, setErrorMessage] = useState('');
+  const [replyFilterIndex, setReplyFilterIndex] = useState(0);
+  const [replyBeauty, setReplyBeauty] = useState(false);
+  const [replyGrid, setReplyGrid] = useState(false);
+  const [replyZoom, setReplyZoom] = useState<1 | 1.5 | 2>(1);
+  const [replyTimer, setReplyTimer] = useState<0 | 3 | 10>(0);
+  const [replyCountdown, setReplyCountdown] = useState<number | null>(null);
+  const REPLY_FILTERS = ['transparent', 'rgba(245,158,11,0.14)', 'rgba(56,189,248,0.14)', 'rgba(224,40,125,0.12)'];
   const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -462,6 +475,252 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
       setIsSubmitting(false);
     }
   };
+
+  const triggerReplyShutter = () => {
+    if (isRecording) {
+      void handleStartRecording();
+      return;
+    }
+    if (replyTimer > 0 && replyCountdown === null) {
+      let left = replyTimer;
+      setReplyCountdown(left);
+      const iv = setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          clearInterval(iv);
+          setReplyCountdown(null);
+          void handleStartRecording();
+        } else {
+          setReplyCountdown(left);
+        }
+      }, 1000);
+      return;
+    }
+    void handleStartRecording();
+  };
+
+  if (!hasRecordedMedia) {
+    return (
+      <MobileModal
+        visible={visible}
+        transparent
+        animationType="slide"
+        onRequestClose={onClose}
+      >
+        <View style={styles.replyStudioRoot}>
+          {isRecording && Platform.OS === 'web' ? (
+            // @ts-ignore react-native-web renders native HTML video
+            <video
+              ref={liveVideoRef}
+              autoPlay
+              muted
+              playsInline
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                transform: `${cameraFacing === 'user' ? 'scaleX(-1) ' : ''}scale(${replyZoom})`,
+              }}
+            />
+          ) : (
+            <LinearGradient
+              colors={['#1E1B3A', '#110D24', '#080612']}
+              style={StyleSheet.absoluteFillObject}
+            />
+          )}
+
+          {(REPLY_FILTERS[replyFilterIndex] !== 'transparent' || replyBeauty) && (
+            <View
+              pointerEvents="none"
+              style={[
+                StyleSheet.absoluteFillObject,
+                {
+                  backgroundColor: replyBeauty
+                    ? 'rgba(255, 214, 232, 0.12)'
+                    : REPLY_FILTERS[replyFilterIndex],
+                },
+              ]}
+            />
+          )}
+
+          {replyGrid && (
+            <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+              <View style={{ position: 'absolute', top: '33%', left: 0, right: 0, height: 1, backgroundColor: 'rgba(255,255,255,0.22)' }} />
+              <View style={{ position: 'absolute', top: '66%', left: 0, right: 0, height: 1, backgroundColor: 'rgba(255,255,255,0.22)' }} />
+              <View style={{ position: 'absolute', left: '33%', top: 0, bottom: 0, width: 1, backgroundColor: 'rgba(255,255,255,0.22)' }} />
+              <View style={{ position: 'absolute', left: '66%', top: 0, bottom: 0, width: 1, backgroundColor: 'rgba(255,255,255,0.22)' }} />
+            </View>
+          )}
+
+          {!isRecording && (
+            <View pointerEvents="none" style={styles.replyFocusBox}>
+              <View style={[styles.replyFocusCorner, { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2 }]} />
+              <View style={[styles.replyFocusCorner, { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2 }]} />
+              <View style={[styles.replyFocusCorner, { bottom: 0, left: 0, borderBottomWidth: 2, borderLeftWidth: 2 }]} />
+              <View style={[styles.replyFocusCorner, { bottom: 0, right: 0, borderBottomWidth: 2, borderRightWidth: 2 }]} />
+              {replyCountdown !== null ? (
+                <Text style={{ color: '#FFFFFF', fontSize: 42, fontWeight: '900' }}>{replyCountdown}</Text>
+              ) : (
+                <Camera size={26} color="rgba(255,255,255,0.55)" />
+              )}
+            </View>
+          )}
+
+          <View style={styles.replyStudioTopBar}>
+            <TouchableOpacity onPress={onClose} style={styles.replyStudioCircleBtn} activeOpacity={0.8}>
+              <X size={20} color="#FFFFFF" />
+            </TouchableOpacity>
+            <View style={styles.replyStudioSoundPill}>
+              <Music size={13} color="#FFFFFF" style={{ marginRight: 6 }} />
+              <Text style={styles.replyStudioSoundText}>Video Reply • 15s</Text>
+            </View>
+            <View style={{ width: 38 }} />
+          </View>
+
+          <View style={styles.replyStudioRail}>
+            <TouchableOpacity
+              style={styles.replyToolItem}
+              onPress={async () => {
+                const nextFacing = cameraFacing === 'user' ? 'environment' : 'user';
+                setCameraFacing(nextFacing);
+                if (isRecording && Platform.OS === 'web' && navigator.mediaDevices?.getUserMedia && mediaStreamRef.current) {
+                  try {
+                    const newVidStream = await navigator.mediaDevices.getUserMedia({
+                      video: { facingMode: { exact: nextFacing } },
+                      audio: false,
+                    }).catch(() =>
+                      navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: nextFacing },
+                        audio: false,
+                      })
+                    );
+                    const newTrack = newVidStream.getVideoTracks()[0];
+                    if (newTrack) {
+                      mediaStreamRef.current.getVideoTracks().forEach((t) => {
+                        mediaStreamRef.current?.removeTrack(t);
+                        t.stop();
+                      });
+                      mediaStreamRef.current.addTrack(newTrack);
+                      if (liveVideoRef.current) {
+                        liveVideoRef.current.srcObject = mediaStreamRef.current;
+                        liveVideoRef.current.play?.().catch(() => {});
+                      }
+                    }
+                  } catch {}
+                }
+              }}
+              activeOpacity={0.8}
+            >
+              <View style={styles.replyToolCircle}>
+                <RefreshCw size={18} color="#FFFFFF" />
+              </View>
+              <Text style={styles.replyToolLabel}>Flip</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.replyToolItem} onPress={() => setReplyBeauty((b) => !b)} activeOpacity={0.8}>
+              <View style={[styles.replyToolCircle, replyBeauty && styles.replyToolCircleActive]}>
+                <Sparkles size={18} color="#FFFFFF" />
+              </View>
+              <Text style={styles.replyToolLabel}>Beauty</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.replyToolItem} onPress={() => setReplyTimer((t) => (t === 0 ? 3 : t === 3 ? 10 : 0))} activeOpacity={0.8}>
+              <View style={[styles.replyToolCircle, replyTimer > 0 && styles.replyToolCircleActive]}>
+                <Clock size={18} color="#FFFFFF" />
+              </View>
+              <Text style={styles.replyToolLabel}>{replyTimer > 0 ? `${replyTimer}s` : 'Timer'}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.replyToolItem} onPress={() => setReplyGrid((g) => !g)} activeOpacity={0.8}>
+              <View style={[styles.replyToolCircle, replyGrid && styles.replyToolCircleActive]}>
+                <LayoutGrid size={18} color="#FFFFFF" />
+              </View>
+              <Text style={styles.replyToolLabel}>Grid</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.replyToolItem} onPress={() => setReplyZoom((z) => (z === 1 ? 1.5 : z === 1.5 ? 2 : 1))} activeOpacity={0.8}>
+              <View style={[styles.replyToolCircle, replyZoom > 1 && styles.replyToolCircleActive]}>
+                <Maximize2 size={18} color="#FFFFFF" />
+              </View>
+              <Text style={styles.replyToolLabel}>{replyZoom === 1 ? 'Zoom' : `${replyZoom}x`}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.replyToolItem} onPress={() => setReplyFilterIndex((i) => (i + 1) % REPLY_FILTERS.length)} activeOpacity={0.8}>
+              <View style={[styles.replyToolCircle, replyFilterIndex > 0 && styles.replyToolCircleActive]}>
+                <Palette size={18} color="#FFFFFF" />
+              </View>
+              <Text style={styles.replyToolLabel}>Filters</Text>
+            </TouchableOpacity>
+          </View>
+
+          {isRecording && (
+            <View style={[styles.recordingHeader, { top: 68, left: 16 }]}>
+              <View style={styles.redDot} />
+              <Text style={styles.recordingTimerText}>
+                0:{recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds} / 0:15
+              </Text>
+            </View>
+          )}
+
+          {errorMessage ? (
+            <View style={[styles.errorBanner, { position: 'absolute', bottom: 185, left: 18, right: 18, zIndex: 30 }]}>
+              <Text style={styles.errorText}>{errorMessage}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.replyStudioBottom}>
+            <View style={styles.replyDurationRow}>
+              <View style={styles.replyDurationPillActive}>
+                <Text style={styles.replyDurationTextActive}>15s</Text>
+              </View>
+            </View>
+
+            <View style={styles.replyShutterRow}>
+              <TouchableOpacity
+                style={styles.replyGalleryBtn}
+                onPress={handleUploadVideo}
+                disabled={isRecording || isSubmitting}
+                activeOpacity={0.85}
+              >
+                <Upload size={18} color="#FFFFFF" />
+                <Text style={styles.replyGalleryLabel}>Upload</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={triggerReplyShutter}
+                disabled={isSubmitting}
+                activeOpacity={0.85}
+                style={styles.replyShutterOuter}
+              >
+                <LinearGradient
+                  colors={isRecording ? ['#EF4444', '#DC2626'] : [colors.gradientStart || '#E0287D', colors.gradientEnd || '#8A2BE2']}
+                  style={styles.replyShutterRing}
+                >
+                  <View style={[styles.replyShutterInner, isRecording && styles.replyShutterInnerRec]} />
+                </LinearGradient>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.replyFilterBtn}
+                onPress={() => setReplyFilterIndex((i) => (i + 1) % REPLY_FILTERS.length)}
+                activeOpacity={0.85}
+              >
+                <Sparkles size={18} color="#FFFFFF" />
+                <Text style={styles.replyGalleryLabel}>Filter</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.replyBottomTabs}>
+              <Text style={styles.replyBottomTabText}>CAMERA</Text>
+              <View style={styles.replyBottomTabDot} />
+            </View>
+          </View>
+        </View>
+      </MobileModal>
+    );
+  }
 
   return (
     <MobileModal
@@ -999,5 +1258,187 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  replyStudioRoot: {
+    flex: 1,
+    backgroundColor: '#050508',
+    position: 'relative',
+  },
+  replyFocusBox: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '38%',
+    width: 110,
+    height: 110,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replyFocusCorner: {
+    position: 'absolute',
+    width: 18,
+    height: 18,
+    borderColor: 'rgba(224, 40, 125, 0.85)',
+  },
+  replyStudioTopBar: {
+    position: 'absolute',
+    top: Platform.OS === 'ios' ? 48 : 18,
+    left: 14,
+    right: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    zIndex: 25,
+  },
+  replyStudioCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replyStudioSoundPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  replyStudioSoundText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  replyStudioRail: {
+    position: 'absolute',
+    right: 12,
+    top: Platform.OS === 'ios' ? 100 : 72,
+    alignItems: 'center',
+    gap: 12,
+    zIndex: 25,
+  },
+  replyToolItem: {
+    alignItems: 'center',
+  },
+  replyToolCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(15, 11, 26, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replyToolCircleActive: {
+    backgroundColor: 'rgba(224, 40, 125, 0.72)',
+  },
+  replyToolLabel: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 3,
+  },
+  replyStudioBottom: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingBottom: Platform.OS === 'ios' ? 28 : 18,
+    paddingTop: 12,
+    alignItems: 'center',
+    backgroundColor: 'rgba(5, 5, 10, 0.45)',
+    zIndex: 25,
+  },
+  replyDurationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  replyDurationPillActive: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 16,
+  },
+  replyDurationTextActive: {
+    color: '#0B0B10',
+    fontSize: 12.5,
+    fontWeight: '900',
+  },
+  replyShutterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 28,
+    marginBottom: 14,
+  },
+  replyGalleryBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replyGalleryLabel: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  replyShutterOuter: {
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replyShutterRing: {
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    padding: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replyShutterInner: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 35,
+    backgroundColor: '#FFFFFF',
+  },
+  replyShutterInnerRec: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    backgroundColor: '#FFFFFF',
+  },
+  replyFilterBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replyBottomTabs: {
+    alignItems: 'center',
+  },
+  replyBottomTabText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  replyBottomTabDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#E0287D',
+    marginTop: 4,
   },
 });

@@ -82,8 +82,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   // Main 3-segment switcher: 'nearby' | 'map' | 'people' (Map active by default)
   const [segmentTab, setSegmentTab] = useState<'nearby' | 'map' | 'people'>('map');
 
-  // Location discovery permission state (enabled so map radar & people are interactive immediately)
-  const [isLocationEnabled, setIsLocationEnabled] = useState(true);
+  // Location discovery permission state (ask permission first before showing map/nearby people)
+  const [isLocationEnabled, setIsLocationEnabled] = useState(false);
 
   // Filter distance (100m, 500m, 2km, 25km)
   const [distanceFilter, setDistanceFilter] = useState('Within 25 km');
@@ -113,6 +113,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [exploreToast, setExploreToast] = useState<string | null>(null);
   const exploreToastTimerRef = useRef<any>(null);
   const mapIframeRef = useRef<any>(null);
+  // Session-stable randomized offsets so exact user locations are never shown on the map
+  const randomOffsetsRef = useRef<Record<string, { angleRad: number; ratio: number }>>({});
 
   const showExploreToast = (msg: string) => {
     setExploreToast(msg);
@@ -459,16 +461,25 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       lat: userCoords.lat,
       lng: userCoords.lng,
       zoom: radiusToMapboxZoom(distanceFilter),
+      radiusMeters: parseRadiusMeters(distanceFilter),
       label: selectedLocationMeta?.city || selectedLocationMeta?.address || 'Active Area',
     });
   }, [userCoords.lat, userCoords.lng, distanceFilter]);
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
+    const activeRadius = parseRadiusMeters(distanceFilter);
     const markersPayload = isLocationEnabled && isDiscoverable
       ? nearbyPeople.slice(0, 25).map((u) => {
-          const dist = Math.max(40, Number(u.distanceMeters) || 180);
-          const angleRad = (((Number(u.angleDegrees) || 0) * Math.PI) / 180);
+          if (!randomOffsetsRef.current[u.id]) {
+            randomOffsetsRef.current[u.id] = {
+              angleRad: Math.random() * Math.PI * 2,
+              ratio: 0.28 + Math.random() * 0.58,
+            };
+          }
+          const { angleRad, ratio } = randomOffsetsRef.current[u.id];
+          const baseDist = Math.min(activeRadius * 0.88, Math.max(25, Number(u.distanceMeters) || activeRadius * 0.5));
+          const dist = Math.max(20, Math.min(activeRadius * 0.88, baseDist * ratio + activeRadius * 0.12));
           const latOffset = (dist * Math.cos(angleRad)) / 111320;
           const cosLat = Math.max(0.2, Math.cos((userCoords.lat * Math.PI) / 180));
           const lngOffset = (dist * Math.sin(angleRad)) / (111320 * cosLat);
@@ -487,13 +498,14 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     postToMapboxIframe({
       type: 'setUsers',
       users: markersPayload,
+      radiusMeters: activeRadius,
       center: {
         lat: userCoords.lat,
         lng: userCoords.lng,
         label: selectedLocationMeta?.city || selectedLocationMeta?.address || 'You',
       },
     });
-  }, [nearbyPeople, isLocationEnabled, isDiscoverable, userCoords.lat, userCoords.lng]);
+  }, [nearbyPeople, isLocationEnabled, isDiscoverable, userCoords.lat, userCoords.lng, distanceFilter]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -808,8 +820,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         </View>
       </View>
 
-      {/* 3. SUB-FILTER BADGES (Within 100m • Discoverable) - Shown on Map & People */}
-      {(segmentTab === 'map' || segmentTab === 'people' || isLocationEnabled) && (
+      {/* 3. SUB-FILTER BADGES (Within 100m • Discoverable) - Shown only once location is enabled */}
+      {isLocationEnabled && (segmentTab === 'map' || segmentTab === 'people') && (
         <View style={styles.filtersRow}>
           <TouchableOpacity
             style={styles.filterPill}
@@ -970,9 +982,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       {/* 4. MAIN CONTENT AREA DEPENDING ON ACTIVE SEGMENT */}
       <View style={styles.contentContainer}>
         {/* ============================================================== */}
-        {/* TAB 1: NEARBY (Permission Landing if not enabled) */}
+        {/* PERMISSION GATE (Ask location permission first on Explore) */}
         {/* ============================================================== */}
-        {segmentTab === 'nearby' && !isLocationEnabled && (
+        {!isLocationEnabled && (
           <View style={styles.nearbyPermissionContainer}>
             {/* Glowing Center Radar Pin */}
             <View style={styles.radarGraphicWrapper}>
@@ -1226,7 +1238,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         {/* ============================================================== */}
         {/* TAB 2: MAP VIEW (Real Interactive Full-Bleed Mapbox Map)       */}
         {/* ============================================================== */}
-        {segmentTab === 'map' && (
+        {isLocationEnabled && segmentTab === 'map' && (
           <View style={styles.mapViewWrapper}>
             {Platform.OS === 'web' ? (
               <View style={styles.mapCanvas}>
@@ -1305,14 +1317,49 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         userMarkers.push(mk);
       });
     }
+    var currentRadiusMeters = ${parseRadiusMeters(distanceFilter)};
+    function makeCircleGeoJSON(lng, lat, radiusMeters) {
+      var pts = 64;
+      var coords = [];
+      var cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+      for (var i = 0; i <= pts; i++) {
+        var theta = (i / pts) * Math.PI * 2;
+        var dLat = (radiusMeters * Math.sin(theta)) / 111320;
+        var dLng = (radiusMeters * Math.cos(theta)) / (111320 * cosLat);
+        coords.push([lng + dLng, lat + dLat]);
+      }
+      return { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [coords] } }] };
+    }
+    function updateCircle(lng, lat, radiusMeters) {
+      currentRadiusMeters = radiusMeters || currentRadiusMeters;
+      var src = map.getSource('proximity-circle');
+      if (src) src.setData(makeCircleGeoJSON(lng, lat, currentRadiusMeters));
+    }
     map.on('load', function() {
       map.resize();
+      map.addSource('proximity-circle', {
+        type: 'geojson',
+        data: makeCircleGeoJSON(${userCoords.lng}, ${userCoords.lat}, currentRadiusMeters)
+      });
+      map.addLayer({
+        id: 'proximity-circle-fill',
+        type: 'fill',
+        source: 'proximity-circle',
+        paint: { 'fill-color': '#4ADE80', 'fill-opacity': 0.14 }
+      });
+      map.addLayer({
+        id: 'proximity-circle-outline',
+        type: 'line',
+        source: 'proximity-circle',
+        paint: { 'line-color': '#4ADE80', 'line-width': 2, 'line-opacity': 0.85 }
+      });
       window.parent.postMessage({ type: 'BESIDES_MAP_READY' }, '*');
     });
     window.addEventListener('message', function(ev) {
       var d = ev.data || {};
       if (d.type === 'flyTo' && typeof d.lat === 'number' && typeof d.lng === 'number') {
         centerMarker.setLngLat([d.lng, d.lat]);
+        updateCircle(d.lng, d.lat, d.radiusMeters);
         map.flyTo({ center: [d.lng, d.lat], zoom: typeof d.zoom === 'number' ? d.zoom : map.getZoom(), essential: true, duration: 750 });
       } else if (d.type === 'zoomIn') {
         map.zoomIn({ duration: 250 });
@@ -1321,6 +1368,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       } else if (d.type === 'setUsers') {
         if (d.center && typeof d.center.lat === 'number' && typeof d.center.lng === 'number') {
           centerMarker.setLngLat([d.center.lng, d.center.lat]);
+          updateCircle(d.center.lng, d.center.lat, d.radiusMeters);
         }
         renderUsers(d.users || []);
       }
@@ -1819,7 +1867,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         {/* ============================================================== */}
         {/* TAB 3: PEOPLE VIEW (Clean vertical list matching screenshot)   */}
         {/* ============================================================== */}
-        {segmentTab === 'people' && (
+        {isLocationEnabled && segmentTab === 'people' && (
           <ScrollView
             style={styles.peopleListScroll}
             showsVerticalScrollIndicator={false}

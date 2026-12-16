@@ -16,11 +16,15 @@ import * as ImagePicker from 'expo-image-picker';
 import {
   Camera,
   Check,
+  Clock,
   Film,
   Globe,
   Hash,
+  LayoutGrid,
   Lock,
+  Maximize2,
   Music,
+  Palette,
   RefreshCw,
   RotateCcw,
   Scissors,
@@ -155,6 +159,13 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
+  const [studioDuration, setStudioDuration] = useState<'10m' | '60s' | '15s' | 'PHOTO' | 'TEXT'>('15s');
+  const [studioTab, setStudioTab] = useState<'LIVE' | 'CAMERA' | 'CREATE'>('CAMERA');
+  const [showGridOverlay, setShowGridOverlay] = useState(false);
+  const [beautyEnabled, setBeautyEnabled] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState<1 | 1.5 | 2>(1);
+  const [timerMode, setTimerMode] = useState<0 | 3 | 10>(0);
+  const [countdownSec, setCountdownSec] = useState<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -547,22 +558,42 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     }
   };
 
-  // ==================== VIEW 1: DEDICATED UPLOAD / RECORD REEL ====================
+  // ==================== VIEW 1: TIKTOK-STYLE CAMERA & UPLOAD STUDIO ====================
   if (!videoUri) {
-    return (
-      <View style={styles.container}>
-        <View style={styles.topHeader}>
-          <TouchableOpacity onPress={onClose} style={styles.iconBtn}>
-            <X size={20} color="#FFFFFF" />
-          </TouchableOpacity>
-          <View style={styles.headerPill}>
-            <Film size={14} color={colors.primary} style={{ marginRight: 6 }} />
-            <Text style={styles.headerTitle}>Upload Reel</Text>
-          </View>
-          <View style={{ width: 36 }} />
-        </View>
+    const activeFilterColor = selectedFilter?.color || 'transparent';
+    const selectedTrackObj = musicTracks.find((m) => m.id === selectedMusicId);
+    const cycleFilter = () => {
+      const idx = FILTERS.findIndex((f) => f.id === selectedFilter?.id);
+      const nextIdx = (idx + 1) % FILTERS.length;
+      setSelectedFilter(FILTERS[nextIdx]);
+    };
+    const triggerShutter = () => {
+      if (isRecording) {
+        void handleStartRecord();
+        return;
+      }
+      if (timerMode > 0 && countdownSec === null) {
+        let left = timerMode;
+        setCountdownSec(left);
+        const iv = setInterval(() => {
+          left -= 1;
+          if (left <= 0) {
+            clearInterval(iv);
+            setCountdownSec(null);
+            void handleStartRecord();
+          } else {
+            setCountdownSec(left);
+          }
+        }, 1000);
+        return;
+      }
+      void handleStartRecord();
+    };
 
-        <View style={styles.captureStage}>
+    return (
+      <View style={[styles.container, { backgroundColor: '#050508' }]}>
+        {/* Full-bleed Camera Stage */}
+        <View style={styles.studioFullStage}>
           {isRecording && Platform.OS === 'web' ? (
             // @ts-ignore web video element
             <video
@@ -573,24 +604,85 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               style={{
                 width: '100%',
                 height: '100%',
-                objectFit: 'contain',
-                transform: cameraFacing === 'user' ? 'scaleX(-1)' : 'none',
+                objectFit: 'cover',
+                transform: `${cameraFacing === 'user' ? 'scaleX(-1) ' : ''}scale(${zoomLevel})`,
               }}
             />
           ) : (
-            <View style={styles.emptyStage}>
-              <View style={styles.stageIconCircle}>
-                <Film size={40} color={colors.primary} />
-              </View>
-              <Text style={styles.stageHeadline}>Create a New Reel</Text>
-              <Text style={styles.stageSub}>
-                Record up to 60s with your camera or upload a video from your device (9:16 & landscape supported)
-              </Text>
+            <LinearGradient
+              colors={['#1E1B3A', '#110D24', '#080612']}
+              style={StyleSheet.absoluteFillObject}
+            />
+          )}
+
+          {/* Filter / Beauty Tint */}
+          {(activeFilterColor !== 'transparent' || beautyEnabled) && (
+            <View
+              pointerEvents="none"
+              style={[
+                StyleSheet.absoluteFillObject,
+                {
+                  backgroundColor: beautyEnabled
+                    ? 'rgba(255, 214, 232, 0.12)'
+                    : activeFilterColor,
+                },
+              ]}
+            />
+          )}
+
+          {/* Optional 3x3 Rule-of-Thirds Grid */}
+          {showGridOverlay && (
+            <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+              <View style={{ position: 'absolute', top: '33%', left: 0, right: 0, height: 1, backgroundColor: 'rgba(255,255,255,0.22)' }} />
+              <View style={{ position: 'absolute', top: '66%', left: 0, right: 0, height: 1, backgroundColor: 'rgba(255,255,255,0.22)' }} />
+              <View style={{ position: 'absolute', left: '33%', top: 0, bottom: 0, width: 1, backgroundColor: 'rgba(255,255,255,0.22)' }} />
+              <View style={{ position: 'absolute', left: '66%', top: 0, bottom: 0, width: 1, backgroundColor: 'rgba(255,255,255,0.22)' }} />
             </View>
           )}
 
-          {Platform.OS === 'web' && (
+          {/* Center Focus Brackets */}
+          {!isRecording && (
+            <View pointerEvents="none" style={styles.studioFocusBox}>
+              <View style={[styles.focusCorner, { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2 }]} />
+              <View style={[styles.focusCorner, { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2 }]} />
+              <View style={[styles.focusCorner, { bottom: 0, left: 0, borderBottomWidth: 2, borderLeftWidth: 2 }]} />
+              <View style={[styles.focusCorner, { bottom: 0, right: 0, borderBottomWidth: 2, borderRightWidth: 2 }]} />
+              {countdownSec !== null ? (
+                <Text style={{ color: '#FFFFFF', fontSize: 44, fontWeight: '900' }}>{countdownSec}</Text>
+              ) : (
+                <Camera size={28} color="rgba(255,255,255,0.55)" />
+              )}
+            </View>
+          )}
+
+          {/* Top Bar: Close (X) + Add Sound Pill */}
+          <View style={styles.studioTopBar}>
+            <TouchableOpacity onPress={onClose} style={styles.studioCircleBtn} activeOpacity={0.8}>
+              <X size={20} color="#FFFFFF" />
+            </TouchableOpacity>
             <TouchableOpacity
+              onPress={() => {
+                if (musicTracks.length > 0 && !selectedMusicId) {
+                  setSelectedMusicId(musicTracks[0].id);
+                } else {
+                  setSelectedMusicId(null);
+                }
+              }}
+              style={styles.studioAddSoundPill}
+              activeOpacity={0.85}
+            >
+              <Music size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+              <Text style={styles.studioAddSoundText} numberOfLines={1}>
+                {selectedTrackObj ? selectedTrackObj.title : 'Add sound'}
+              </Text>
+            </TouchableOpacity>
+            <View style={{ width: 38 }} />
+          </View>
+
+          {/* Right Vertical Tool Rail */}
+          <View style={styles.studioRightRail}>
+            <TouchableOpacity
+              style={styles.studioToolItem}
               onPress={async () => {
                 const nextFacing = cameraFacing === 'user' ? 'environment' : 'user';
                 setCameraFacing(nextFacing);
@@ -620,70 +712,165 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                   } catch {}
                 }
               }}
-              style={{
-                position: 'absolute',
-                top: 14,
-                right: 14,
-                zIndex: 25,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 5,
-                paddingHorizontal: 11,
-                paddingVertical: 6,
-                borderRadius: 16,
-                backgroundColor: 'rgba(15, 11, 26, 0.82)',
-                borderWidth: 1,
-                borderColor: 'rgba(255,255,255,0.2)',
-              }}
-              activeOpacity={0.85}
+              activeOpacity={0.8}
             >
-              <RefreshCw size={13} color="#00F2FE" />
-              <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
-                {cameraFacing === 'user' ? 'Front' : 'Back'}
-              </Text>
+              <View style={styles.studioToolCircle}>
+                <RefreshCw size={18} color="#FFFFFF" />
+              </View>
+              <Text style={styles.studioToolLabel}>Flip</Text>
             </TouchableOpacity>
-          )}
 
+            <TouchableOpacity
+              style={styles.studioToolItem}
+              onPress={() => setBeautyEnabled((b) => !b)}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.studioToolCircle, beautyEnabled && styles.studioToolCircleActive]}>
+                <Sparkles size={18} color="#FFFFFF" />
+              </View>
+              <Text style={styles.studioToolLabel}>Beauty</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.studioToolItem}
+              onPress={() => setTimerMode((t) => (t === 0 ? 3 : t === 3 ? 10 : 0))}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.studioToolCircle, timerMode > 0 && styles.studioToolCircleActive]}>
+                <Clock size={18} color="#FFFFFF" />
+              </View>
+              <Text style={styles.studioToolLabel}>{timerMode > 0 ? `${timerMode}s` : 'Timer'}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.studioToolItem}
+              onPress={() => setShowGridOverlay((g) => !g)}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.studioToolCircle, showGridOverlay && styles.studioToolCircleActive]}>
+                <LayoutGrid size={18} color="#FFFFFF" />
+              </View>
+              <Text style={styles.studioToolLabel}>Grid</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.studioToolItem}
+              onPress={() => setZoomLevel((z) => (z === 1 ? 1.5 : z === 1.5 ? 2 : 1))}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.studioToolCircle, zoomLevel > 1 && styles.studioToolCircleActive]}>
+                <Maximize2 size={18} color="#FFFFFF" />
+              </View>
+              <Text style={styles.studioToolLabel}>{zoomLevel === 1 ? 'Zoom' : `${zoomLevel}x`}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.studioToolItem}
+              onPress={cycleFilter}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.studioToolCircle, selectedFilter?.id !== 'normal' && styles.studioToolCircleActive]}>
+                <Palette size={18} color="#FFFFFF" />
+              </View>
+              <Text style={styles.studioToolLabel}>Filters</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Recording Timer Badge */}
           {isRecording && (
-            <View style={styles.recBadge}>
+            <View style={[styles.recBadge, { top: 68, left: 16 }]}>
               <View style={styles.recDot} />
               <Text style={styles.recText}>0:{recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds} / 1:00</Text>
             </View>
           )}
-        </View>
 
-        {cameraError && (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{cameraError}</Text>
+          {/* Error Notice */}
+          {cameraError && (
+            <View style={[styles.errorBox, { position: 'absolute', bottom: 185, left: 18, right: 18, zIndex: 30 }]}>
+              <Text style={styles.errorText}>{cameraError}</Text>
+            </View>
+          )}
+
+          {/* Bottom Controls Overlay */}
+          <View style={styles.studioBottomOverlay}>
+            {/* Duration / Mode Selector Row */}
+            <View style={styles.studioDurationRow}>
+              {(['10m', '60s', '15s', 'PHOTO', 'TEXT'] as const).map((mode) => {
+                const active = studioDuration === mode;
+                return (
+                  <TouchableOpacity
+                    key={mode}
+                    onPress={() => setStudioDuration(mode)}
+                    style={[styles.studioDurationPill, active && styles.studioDurationPillActive]}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={[styles.studioDurationText, active && styles.studioDurationTextActive]}>
+                      {mode}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* Shutter & Gallery Upload Row */}
+            <View style={styles.studioShutterRow}>
+              <TouchableOpacity
+                style={styles.studioGalleryBtn}
+                onPress={handlePickVideo}
+                activeOpacity={0.85}
+              >
+                <Upload size={18} color="#FFFFFF" />
+                <Text style={styles.studioGalleryLabel}>Upload</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={triggerShutter}
+                activeOpacity={0.85}
+                style={styles.studioShutterOuter}
+              >
+                <LinearGradient
+                  colors={isRecording ? ['#EF4444', '#DC2626'] : [colors.gradientStart, colors.gradientEnd]}
+                  style={styles.studioShutterRing}
+                >
+                  <View style={[styles.studioShutterInner, isRecording && styles.studioShutterInnerRec]} />
+                </LinearGradient>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.studioQuickFilterBtn}
+                onPress={cycleFilter}
+                activeOpacity={0.85}
+              >
+                <Sparkles size={18} color="#FFFFFF" />
+                <Text style={styles.studioGalleryLabel}>{selectedFilter?.label || 'Normal'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Bottom Mode Tabs: LIVE | CAMERA | CREATE */}
+            <View style={styles.studioBottomTabs}>
+              {(['LIVE', 'CAMERA', 'CREATE'] as const).map((tab) => {
+                const active = studioTab === tab;
+                return (
+                  <TouchableOpacity
+                    key={tab}
+                    onPress={() => {
+                      setStudioTab(tab);
+                      if (tab === 'CREATE') {
+                        void handlePickVideo();
+                      }
+                    }}
+                    style={styles.studioBottomTabBtn}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.studioBottomTabText, active && styles.studioBottomTabTextActive]}>
+                      {tab}
+                    </Text>
+                    {active && <View style={styles.studioBottomTabDot} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
-        )}
-
-        <View style={styles.captureFooter}>
-          <TouchableOpacity style={styles.galleryBtn} onPress={handlePickVideo} activeOpacity={0.85}>
-            <Upload size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
-            <Text style={styles.galleryBtnText}>Upload Video</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.recordBtnWrap} onPress={handleStartRecord} activeOpacity={0.85}>
-            <LinearGradient
-              colors={isRecording ? ['#EF4444', '#DC2626'] : [colors.gradientStart, colors.gradientEnd]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.recordBtnGrad}
-            >
-              {isRecording ? (
-                <>
-                  <Square size={16} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 7 }} />
-                  <Text style={styles.recordBtnText}>Stop Recording</Text>
-                </>
-              ) : (
-                <>
-                  <Camera size={18} color="#FFFFFF" style={{ marginRight: 7 }} />
-                  <Text style={styles.recordBtnText}>Record Reel</Text>
-                </>
-              )}
-            </LinearGradient>
-          </TouchableOpacity>
         </View>
       </View>
     );
@@ -1353,4 +1540,205 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   errorText: { color: '#FCA5A5', fontSize: 12, fontWeight: '600', textAlign: 'center' },
+  studioFullStage: {
+    flex: 1,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  studioFocusBox: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '38%',
+    width: 110,
+    height: 110,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  focusCorner: {
+    position: 'absolute',
+    width: 18,
+    height: 18,
+    borderColor: 'rgba(224, 40, 125, 0.85)',
+  },
+  studioTopBar: {
+    position: 'absolute',
+    top: Platform.OS === 'ios' ? 48 : 18,
+    left: 14,
+    right: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    zIndex: 25,
+  },
+  studioCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  studioAddSoundPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    maxWidth: 190,
+  },
+  studioAddSoundText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  studioRightRail: {
+    position: 'absolute',
+    right: 12,
+    top: Platform.OS === 'ios' ? 100 : 72,
+    alignItems: 'center',
+    gap: 12,
+    zIndex: 25,
+  },
+  studioToolItem: {
+    alignItems: 'center',
+  },
+  studioToolCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(15, 11, 26, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  studioToolCircleActive: {
+    backgroundColor: 'rgba(224, 40, 125, 0.72)',
+  },
+  studioToolLabel: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 3,
+    textShadowColor: 'rgba(0,0,0,0.8)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
+  },
+  studioBottomOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingBottom: Platform.OS === 'ios' ? 28 : 18,
+    paddingTop: 12,
+    alignItems: 'center',
+    backgroundColor: 'rgba(5, 5, 10, 0.45)',
+    zIndex: 25,
+  },
+  studioDurationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 16,
+  },
+  studioDurationPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 16,
+  },
+  studioDurationPillActive: {
+    backgroundColor: '#FFFFFF',
+  },
+  studioDurationText: {
+    color: 'rgba(255, 255, 255, 0.78)',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  studioDurationTextActive: {
+    color: '#0B0B10',
+    fontWeight: '900',
+  },
+  studioShutterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 28,
+    marginBottom: 16,
+  },
+  studioGalleryBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  studioGalleryLabel: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  studioShutterOuter: {
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  studioShutterRing: {
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    padding: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  studioShutterInner: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 35,
+    backgroundColor: '#FFFFFF',
+  },
+  studioShutterInnerRec: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    backgroundColor: '#FFFFFF',
+  },
+  studioQuickFilterBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  studioBottomTabs: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 26,
+  },
+  studioBottomTabBtn: {
+    alignItems: 'center',
+  },
+  studioBottomTabText: {
+    color: 'rgba(255, 255, 255, 0.65)',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  studioBottomTabTextActive: {
+    color: '#FFFFFF',
+  },
+  studioBottomTabDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#E0287D',
+    marginTop: 4,
+  },
 });

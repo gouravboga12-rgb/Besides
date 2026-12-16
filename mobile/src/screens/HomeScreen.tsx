@@ -31,6 +31,8 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
   Play,
   Pause,
   Undo2,
@@ -417,6 +419,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   // Play/pause states & brief auto-hiding tap flash
   const [isPaused, setIsPaused] = useState(false);
   const [isDeckPaused, setIsDeckPaused] = useState(false);
+  const [deckElapsedSec, setDeckElapsedSec] = useState(0);
   const [playPauseFlash, setPlayPauseFlash] = useState<'play' | 'pause' | null>(null);
   const flashTimerRef = useRef<any>(null);
 
@@ -1646,16 +1649,61 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
 
           {isActive && (
-            <Video
-              source={{ uri: item.videoUrl }}
-              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
-              videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
-              resizeMode={ResizeMode.CONTAIN}
-              shouldPlay={isDeckMode && !isDeckPaused}
-              isLooping
-              isMuted={isMuted}
-              useNativeControls={false}
-            />
+            Platform.OS === 'web' ? (
+              // @ts-ignore
+              <video
+                key={`deck-${item.id}`}
+                src={item.videoUrl}
+                poster={item.thumbnailUrl || undefined}
+                autoPlay={isDeckMode && !isDeckPaused}
+                loop
+                muted={isMuted}
+                playsInline
+                onLoadedData={(e: any) => {
+                  const el = e?.currentTarget;
+                  if (isDeckMode && !isDeckPaused && el?.paused) safePlayWebVideo(el);
+                }}
+                onTimeUpdate={(e: any) => {
+                  const el = e?.currentTarget;
+                  if (el && Number.isFinite(el.currentTime)) {
+                    setDeckElapsedSec(Math.floor(el.currentTime));
+                  }
+                }}
+                ref={(el: any) => {
+                  if (!el) return;
+                  el.muted = isMuted;
+                  if (isDeckMode && !isDeckPaused) {
+                    if (el.paused) safePlayWebVideo(el);
+                  } else if (!el.paused) {
+                    el.pause?.();
+                  }
+                }}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'contain',
+                  backgroundColor: '#000000',
+                }}
+              />
+            ) : (
+              <Video
+                source={{ uri: item.videoUrl }}
+                style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
+                videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
+                resizeMode={ResizeMode.CONTAIN}
+                shouldPlay={isDeckMode && !isDeckPaused}
+                isLooping
+                isMuted={isMuted}
+                useNativeControls={false}
+                onPlaybackStatusUpdate={(st: any) => {
+                  if (st?.isLoaded && typeof st.positionMillis === 'number') {
+                    setDeckElapsedSec(Math.floor(st.positionMillis / 1000));
+                  }
+                }}
+              />
+            )
           )}
 
           {/* Vignette */}
@@ -1674,7 +1722,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </View>
           )}
 
-          {/* Top Bar on Active Card (← @creator + Play/Pause + Mute) */}
+          {/* Top Bar on Active Card (avatar + ↩ @creator + 2x2 Grid + Mute) */}
           {isActive && (
             <View style={styles.deckCardTopBar}>
               <View style={styles.deckCardUserRow}>
@@ -1687,9 +1735,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     }
                   }}
                   activeOpacity={0.7}
-                  style={{ paddingRight: 5 }}
+                  style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 4 }}
                 >
-                  <ArrowLeft size={14} color="#FFFFFF" />
+                  {item.user?.avatarUrl ? (
+                    <Image source={{ uri: item.user.avatarUrl }} style={styles.deckCardTopAvatar} />
+                  ) : null}
+                  <Undo2 size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -1701,23 +1752,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </View>
 
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                {/* Play/Pause Button */}
+                {/* 2x2 Grid Button -> Opens all Video Replies Grid */}
                 <TouchableOpacity
                   style={[styles.deckCardMuteBtn, { marginRight: 8 }]}
-                  onPress={() => setIsDeckPaused((prev) => !prev)}
+                  onPress={() => {
+                    setIsDeckMode(false);
+                    setIsPaused(true);
+                    setIsVideoCommentsOpen(true);
+                  }}
                   activeOpacity={0.8}
                 >
-                  {isDeckPaused ? (
-                    <Play size={14} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
-                  ) : (
-                    <Pause size={14} color="#FFFFFF" fill="#FFFFFF" />
-                  )}
+                  <LayoutGrid size={14} color="#FFFFFF" />
                 </TouchableOpacity>
 
                 {/* Volume Button */}
                 <TouchableOpacity
                   style={styles.deckCardMuteBtn}
-                  onPress={() => setIsMuted(!isMuted)}
+                  onPress={toggleGlobalMute}
                   activeOpacity={0.8}
                 >
                   {isMuted ? (
@@ -1837,9 +1888,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         }
       }}
     >
-      {/* 1. TOP HEADER BAR (Hidden in deck mode so background reel is clean) */}
-      {!isDeckMode && (
-        <View style={styles.topHeaderBar}>
+      {/* 1. TOP HEADER BAR */}
+      <View style={styles.topHeaderBar}>
           {/* Left: Transparent Besides Logo (or Close pill when viewing focused Reel) */}
           {focusedVideoId && onClearFocus ? (
             <TouchableOpacity
@@ -1910,30 +1960,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* Right: Location, Search & Bell Buttons */}
+          {/* Right: Search & Bell Buttons */}
           <View style={styles.rightTopButtons}>
-            {onOpenLocationPicker && (
-              <TouchableOpacity
-                style={[
-                  styles.topCircleIconBtn,
-                  {
-                    width: 'auto',
-                    paddingHorizontal: 7,
-                    flexDirection: 'row',
-                    gap: 3,
-                    borderColor: authUser?.userLocation?.city ? 'rgba(0, 242, 254, 0.45)' : 'rgba(255,255,255,0.18)',
-                  },
-                ]}
-                onPress={onOpenLocationPicker}
-                activeOpacity={0.8}
-              >
-                <MapPin size={12} color="#00F2FE" strokeWidth={2.4} />
-                <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '700', maxWidth: 54 }} numberOfLines={1}>
-                  {authUser?.userLocation?.city || 'Location'}
-                </Text>
-              </TouchableOpacity>
-            )}
-
             <TouchableOpacity
               style={styles.topCircleIconBtn}
               onPress={onOpenSearch}
@@ -1951,7 +1979,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </TouchableOpacity>
           </View>
         </View>
-      )}
 
       {/* Floating Besides-Themed Glass Feedback Toast */}
       {followToast && (
@@ -2072,6 +2099,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </View>
           </View>
 
+          {/* Left-edge Up/Down Stepper Controls */}
+          <View style={styles.deckSideControls}>
+            <TouchableOpacity
+              style={styles.deckSideBtn}
+              onPress={prevCard}
+              activeOpacity={0.8}
+            >
+              <ChevronUp size={16} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.deckSideBtn}
+              onPress={nextCard}
+              activeOpacity={0.8}
+            >
+              <ChevronDown size={16} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+
           {/* Bottom Deck Indicator Pill */}
           <TouchableOpacity
             style={styles.deckResumeIndicator}
@@ -2089,9 +2134,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <Text style={styles.deckResumeDot}> • </Text>
               <Undo2 size={12} color="#CBD5E1" style={{ marginRight: 4 }} />
               <Text style={styles.deckResumeText} numberOfLines={1}>
-                {deckSource === 'comments'
-                  ? 'Tap outside for all comments'
-                  : 'Tap the Reel to resume • 0:01'}
+                {`Tap the Reel to resume • ${Math.floor(deckElapsedSec / 60)}:${String(deckElapsedSec % 60).padStart(2, '0')}`}
               </Text>
             </View>
           </TouchableOpacity>
@@ -3098,8 +3141,25 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     zIndex: 150,
     justifyContent: 'flex-start',
-    paddingTop: Platform.OS === 'ios' ? 24 : 18,
+    paddingTop: Platform.OS === 'ios' ? 96 : 64,
     paddingBottom: 70,
+  },
+  deckSideControls: {
+    position: 'absolute',
+    left: 10,
+    top: '46%',
+    gap: 10,
+    zIndex: 175,
+  },
+  deckSideBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(15, 11, 26, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   deckBackdropDimmer: {
     ...StyleSheet.absoluteFillObject,
