@@ -1201,10 +1201,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       </View>
                     ) : null}
 
-                    {/* Bottom-left Replied-to handle + Likes & Date */}
+                    {/* Bottom-left Replier's handle + Likes & Date */}
                     <View style={styles.replyBottomMeta}>
                       <Text style={styles.replyParentHandle} numberOfLines={1}>
-                        {`↩ @${item.parentUsername || item.user?.username || 'creator'}`}
+                        {`↩ @${item.user?.username || item.parentUsername || 'creator'}`}
                       </Text>
                       <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
                         <Heart size={11} color="#CBD5E1" style={{ marginRight: 4 }} />

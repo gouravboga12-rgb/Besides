@@ -394,7 +394,10 @@ const MainNavigator: React.FC = () => {
                   setSelectedConversation(conv);
                   setCurrentScreen('chat_detail');
                 }}
-                onOpenMap={() => setCurrentScreen('maps')}
+                onOpenMap={() => {
+                  setActiveTab('explore');
+                  setCurrentScreen('main');
+                }}
                 onOpenProfile={(id) => {
                   setSelectedProfileId(id);
                   setCurrentScreen('view_profile');

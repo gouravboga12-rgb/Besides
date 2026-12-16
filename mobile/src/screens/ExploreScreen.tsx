@@ -89,7 +89,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [distanceFilter, setDistanceFilter] = useState('Within 100 m');
   const [isDiscoverable, setIsDiscoverable] = useState(true);
   const [showDiscoverySettings, setShowDiscoverySettings] = useState(false);
-  const [mapLayer, setMapLayer] = useState<'satellite' | 'streets'>('satellite');
+  const [mapLayer, setMapLayer] = useState<'satellite' | 'streets'>('streets');
   const [selectedLocationMeta, setSelectedLocationMeta] = useState<SelectedLocationValue | null>(() =>
     authUser?.userLocation
       ? {
@@ -1356,27 +1356,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 </html>`}
                 />
 
-                {/* Map Layer Switcher Pill (Aerial Satellite vs Midnight Streets) */}
-                <TouchableOpacity
-                  onPress={() => setMapLayer((prev) => (prev === 'satellite' ? 'streets' : 'satellite'))}
-                  style={{
-                    position: 'absolute',
-                    top: 172,
-                    left: 12,
-                    zIndex: 40,
-                    paddingHorizontal: 12,
-                    paddingVertical: 7,
-                    borderRadius: 18,
-                    backgroundColor: 'rgba(15, 11, 26, 0.88)',
-                    borderWidth: 1,
-                    borderColor: 'rgba(224, 40, 125, 0.45)',
-                  }}
-                  activeOpacity={0.85}
-                >
-                  <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
-                    {mapLayer === 'satellite' ? '🛰️ Aerial Satellite' : '🌙 Midnight Streets'}
-                  </Text>
-                </TouchableOpacity>
+                {/* Aerial Satellite toggle removed per UI update */}
               </View>
             ) : (
             <View
