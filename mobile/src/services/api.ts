@@ -199,6 +199,11 @@ export const toggleLikeVideo = async (videoId: string) => {
   return res.data;
 };
 
+export const toggleLikeVideoReply = async (videoId: string, replyId: string) => {
+  const res = await api.post(`/videos/${encodeURIComponent(videoId)}/replies/${encodeURIComponent(replyId)}/like`);
+  return res.data;
+};
+
 export const toggleSaveVideo = async (videoId: string) => {
   const res = await api.post(`/videos/${videoId}/save`);
   return res.data;

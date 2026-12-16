@@ -30,6 +30,7 @@ model User {
   saves           SavedVideo[]
   comments        Comment[]
   videoReplies    VideoReply[]
+  videoReplyLikes VideoReplyLike[]
   views           VideoView[]
   stories         Story[]
   storyViews      StoryView[]
@@ -207,8 +208,21 @@ model VideoReply {
   duration     Float    // Max 10.0 seconds
   createdAt    DateTime @default(now())
 
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  comment      Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment      Comment          @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  likes        VideoReplyLike[]
+}
+
+model VideoReplyLike {
+  id           String     @id @default(uuid())
+  userId       String
+  videoReplyId String
+  createdAt    DateTime   @default(now())
+
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  videoReply   VideoReply @relation(fields: [videoReplyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoReplyId])
 }
 
 model Follow {

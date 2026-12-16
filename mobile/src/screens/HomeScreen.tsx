@@ -65,6 +65,7 @@ import {
   getSyncSocket,
   reportVideo,
   toggleLikeVideo,
+  toggleLikeVideoReply,
   toggleSaveVideo,
   trackVideoView,
   unfollowUser,
@@ -761,7 +762,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const toggleDeckLike = (replyItem: any, index: number) => {
     if (deckSource === 'comments') {
       const parentId = videos[currentIndex]?.id;
-      if (!parentId) return;
+      const targetReplyId = replyItem?.id;
+      if (!parentId || !targetReplyId) return;
       setRepliesByVideoId((prev) => {
         const list = [...(prev[parentId] || [])];
         const cur = list[index] || replyItem;
@@ -774,6 +776,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         };
         return { ...prev, [parentId]: list };
       });
+      toggleLikeVideoReply(parentId, targetReplyId)
+        .then((res) => {
+          if (res?.success) {
+            setRepliesByVideoId((prev) => {
+              const list = [...(prev[parentId] || [])];
+              const idx = list.findIndex((r) => r.id === targetReplyId);
+              if (idx >= 0) {
+                list[idx] = {
+                  ...list[idx],
+                  isLiked: Boolean(res.isLiked),
+                  likeCount: typeof res.likeCount === 'number' ? res.likeCount : list[idx].likeCount,
+                };
+              }
+              return { ...prev, [parentId]: list };
+            });
+          }
+        })
+        .catch(() => {});
       return;
     }
     toggleLike(index);
@@ -3212,7 +3232,7 @@ const styles = StyleSheet.create({
     bottom: 26,
     left: 14,
     right: 14,
-    zIndex: 10,
+    zIndex: 35,
   },
   deckCardCreatorRow: {
     flexDirection: 'row',
@@ -3245,7 +3265,8 @@ const styles = StyleSheet.create({
   },
   deckCardLikeBtn: {
     marginLeft: 8,
-    padding: 6,
+    padding: 8,
+    zIndex: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },

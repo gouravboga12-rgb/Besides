@@ -682,6 +682,20 @@ router.get('/:videoId/replies', optionalAuthenticateToken, async (req: Authentic
       replies.map((r) => r.userId)
     );
 
+    const replyIds = replies.map((r) => r.id);
+    const allReplyLikes = replyIds.length > 0
+      ? await prisma.videoReplyLike.findMany({
+          where: { videoReplyId: { in: replyIds } },
+          select: { videoReplyId: true, userId: true },
+        })
+      : [];
+    const likeCountMap = new Map<string, number>();
+    const likedByViewer = new Set<string>();
+    allReplyLikes.forEach((l) => {
+      likeCountMap.set(l.videoReplyId, (likeCountMap.get(l.videoReplyId) || 0) + 1);
+      if (viewerId && l.userId === viewerId) likedByViewer.add(l.videoReplyId);
+    });
+
     const formatted = replies.map((r) => {
       const rel = relMap.get(r.userId);
       return {
@@ -693,7 +707,8 @@ router.get('/:videoId/replies', optionalAuthenticateToken, async (req: Authentic
         caption: r.comment?.content || 'Video Reply',
         duration: r.duration,
         createdAt: r.createdAt,
-        likeCount: 0,
+        likeCount: likeCountMap.get(r.id) || 0,
+        isLiked: likedByViewer.has(r.id),
         isFollowing: Boolean(rel?.isFollowing),
         relationshipStatus: rel?.status || 'NOT_FOLLOWING',
         user: {
@@ -710,6 +725,40 @@ router.get('/:videoId/replies', optionalAuthenticateToken, async (req: Authentic
     return res.status(500).json({ success: false, message: 'Failed to load video replies' });
   }
 });
+
+// Toggle like on a video reply
+router.post(
+  '/:videoId/replies/:replyId/like',
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const userId = req.userId!;
+      const { replyId } = req.params;
+      const existingReply = await prisma.videoReply.findUnique({ where: { id: replyId } });
+      if (!existingReply) {
+        return res.status(404).json({ success: false, message: 'Video reply not found' });
+      }
+
+      const existingLike = await prisma.videoReplyLike.findUnique({
+        where: { userId_videoReplyId: { userId, videoReplyId: replyId } },
+      });
+
+      let isLiked = false;
+      if (existingLike) {
+        await prisma.videoReplyLike.delete({ where: { id: existingLike.id } });
+        isLiked = false;
+      } else {
+        await prisma.videoReplyLike.create({ data: { userId, videoReplyId: replyId } });
+        isLiked = true;
+      }
+
+      const likeCount = await prisma.videoReplyLike.count({ where: { videoReplyId: replyId } });
+      return res.json({ success: true, isLiked, likeCount });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: 'Failed to toggle video reply like' });
+    }
+  }
+);
 
 // Upload and post a direct video reply to a reel (<= 15 seconds)
 router.post(

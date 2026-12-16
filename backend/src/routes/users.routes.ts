@@ -851,6 +851,20 @@ router.get(
         },
       });
 
+      const replyIds = replies.map((r) => r.id);
+      const allReplyLikes = replyIds.length > 0
+        ? await prisma.videoReplyLike.findMany({
+            where: { videoReplyId: { in: replyIds } },
+            select: { videoReplyId: true, userId: true },
+          })
+        : [];
+      const likeCountMap = new Map<string, number>();
+      const likedByViewer = new Set<string>();
+      allReplyLikes.forEach((l) => {
+        likeCountMap.set(l.videoReplyId, (likeCountMap.get(l.videoReplyId) || 0) + 1);
+        if (viewerId && l.userId === viewerId) likedByViewer.add(l.videoReplyId);
+      });
+
       return res.json({
         success: true,
         replies: replies.map((r) => ({
@@ -862,6 +876,8 @@ router.get(
           caption: r.comment.content,
           duration: r.duration,
           createdAt: r.createdAt,
+          likeCount: likeCountMap.get(r.id) || 0,
+          isLiked: likedByViewer.has(r.id),
           parentThumbnailUrl: r.comment.video?.thumbnailUrl || null,
           parentVideoUrl: r.comment.video?.videoUrl || null,
           parentUsername: r.comment.video?.user?.username || null,
