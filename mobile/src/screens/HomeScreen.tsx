@@ -1392,7 +1392,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           >
             <Image
               source={{ uri: activeReply?.thumbnailUrl || activeReply?.user?.avatarUrl }}
-              style={styles.deckThumbnail}
+              style={[
+                styles.deckThumbnail,
+                isDeckMode && Platform.OS === 'web' ? ({ filter: 'blur(3px)' } as any) : null,
+              ]}
+              blurRadius={isDeckMode ? 6 : 0}
             />
 
             <LinearGradient
@@ -2083,25 +2087,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </View>
           </View>
 
-          {/* Left-edge Up/Down Stepper Controls */}
-          <View style={styles.deckSideControls}>
-            <TouchableOpacity
-              style={styles.deckSideBtn}
-              onPress={prevCard}
-              activeOpacity={0.8}
-            >
-              <ChevronUp size={16} color="#FFFFFF" />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.deckSideBtn}
-              onPress={nextCard}
-              activeOpacity={0.8}
-            >
-              <ChevronDown size={16} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-
-          {/* Bottom Deck Indicator Pill */}
+          {/* Bottom Deck Indicator Pill (Directly below the main Deck Card) */}
           <TouchableOpacity
             style={styles.deckResumeIndicator}
             onPress={
@@ -2878,7 +2864,7 @@ const styles = StyleSheet.create({
   },
   floatingMiniPreviewDeckBehind: {
     zIndex: 120,
-    opacity: 0.72,
+    opacity: 0.38,
     right: 6,
     bottom: 76,
     transform: [{ scale: 0.92 }],
@@ -3135,27 +3121,9 @@ const styles = StyleSheet.create({
     paddingTop: Platform.OS === 'ios' ? 76 : 58,
     paddingBottom: 70,
   },
-  deckSideControls: {
-    position: 'absolute',
-    left: 10,
-    top: '46%',
-    gap: 10,
-    zIndex: 220,
-  },
-  deckSideBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(15, 11, 26, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   deckBackdropDimmer: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.58)',
-    ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)' } as any) : {}),
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
   },
   deckCarouselWrapper: {
     width: '100%',
@@ -3288,14 +3256,13 @@ const styles = StyleSheet.create({
     textShadowRadius: 2,
   },
   deckResumeIndicator: {
-    position: 'absolute',
-    bottom: 84,
-    left: 12,
+    alignSelf: 'center',
+    marginTop: 10,
     backgroundColor: 'rgba(22, 17, 41, 0.95)',
     borderWidth: 1,
     borderColor: 'rgba(224, 40, 125, 0.45)',
     borderRadius: 20,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 7,
     shadowColor: '#E0287D',
     shadowOffset: { width: 0, height: 4 },
@@ -3303,7 +3270,7 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 8,
     zIndex: 250,
-    maxWidth: 248,
+    maxWidth: 265,
   },
   deckIndicatorRow: {
     flexDirection: 'row',
