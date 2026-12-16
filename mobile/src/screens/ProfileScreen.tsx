@@ -1130,27 +1130,90 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </View>
           )}
           {activeTab === 'video_comments' && videoComments.length > 0 && (
-            <View style={styles.videoGrid}>
-              {videoComments.map((item, idx) => (
-                <TouchableOpacity
-                  key={item.id || idx}
-                  style={styles.gridCard}
-                  onPress={() => onSelectVideo && onSelectVideo(item)}
-                  activeOpacity={0.8}
-                >
-                  {item.thumbnailUrl ? (
-                    <Image source={{ uri: item.thumbnailUrl }} style={styles.gridThumb} />
-                  ) : (
-                    <View style={[styles.gridThumb, { backgroundColor: '#1B1433', alignItems: 'center', justifyContent: 'center' }]}>
-                      <Play size={20} color="#FFFFFF" />
+            <View style={styles.replyCommentsGrid}>
+              {videoComments.map((item, idx) => {
+                const dateLabel = item.createdAt
+                  ? new Date(item.createdAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })
+                  : `${Math.round(item.duration || 5)}s`;
+                return (
+                  <TouchableOpacity
+                    key={item.id || idx}
+                    style={styles.replyCommentCard}
+                    onPress={() =>
+                      onSelectVideo &&
+                      onSelectVideo({
+                        ...item,
+                        id: item.videoId || item.id,
+                        replyId: item.id,
+                      })
+                    }
+                    activeOpacity={0.85}
+                  >
+                    {item.thumbnailUrl ? (
+                      <Image source={{ uri: item.thumbnailUrl }} style={styles.gridThumb} resizeMode="cover" />
+                    ) : Platform.OS === 'web' && item.videoUrl ? (
+                      // @ts-ignore web video frame preview
+                      <video
+                        src={`${item.videoUrl}#t=0.5`}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', backgroundColor: '#130E24' }}
+                      />
+                    ) : (
+                      <View style={[styles.gridThumb, { backgroundColor: '#1B1433', alignItems: 'center', justifyContent: 'center' }]}>
+                        <Play size={22} color="#FFFFFF" />
+                      </View>
+                    )}
+
+                    <LinearGradient
+                      colors={['rgba(0,0,0,0.35)', 'transparent', 'rgba(0,0,0,0.85)']}
+                      style={StyleSheet.absoluteFillObject}
+                      pointerEvents="none"
+                    />
+
+                    {/* Top-left Reply Icon */}
+                    <View style={styles.replyTopLeftBadge}>
+                      <CornerDownRight size={13} color="#4ADE80" strokeWidth={2.4} />
                     </View>
-                  )}
-                  <View style={styles.gridOverlay}>
-                    <Play size={10} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 4 }} />
-                    <Text style={styles.gridViews}>{Math.round(item.duration || 5)}s</Text>
-                  </View>
-                </TouchableOpacity>
-              ))}
+
+                    {/* Top-right Parent Video Inset Photo */}
+                    {(item.parentThumbnailUrl || item.parentVideoUrl || item.parentAvatarUrl) ? (
+                      <View style={styles.replyParentInset}>
+                        {item.parentThumbnailUrl || item.parentAvatarUrl ? (
+                          <Image
+                            source={{ uri: item.parentThumbnailUrl || item.parentAvatarUrl }}
+                            style={{ width: '100%', height: '100%' }}
+                            resizeMode="cover"
+                          />
+                        ) : Platform.OS === 'web' && item.parentVideoUrl ? (
+                          // @ts-ignore web video frame preview
+                          <video
+                            src={`${item.parentVideoUrl}#t=0.5`}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
+                          />
+                        ) : null}
+                      </View>
+                    ) : null}
+
+                    {/* Bottom-left Replied-to handle + Likes & Date */}
+                    <View style={styles.replyBottomMeta}>
+                      <Text style={styles.replyParentHandle} numberOfLines={1}>
+                        {`↩ @${item.parentUsername || item.user?.username || 'creator'}`}
+                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+                        <Heart size={11} color="#CBD5E1" style={{ marginRight: 4 }} />
+                        <Text style={styles.replyMetaSubText}>
+                          {`${item.likeCount ?? 0} • ${dateLabel}`}
+                        </Text>
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           )}
 
@@ -1781,7 +1844,7 @@ const styles = StyleSheet.create({
     maxWidth: 240,
   },
 
-  // Video Grid for Moments
+  // Video Grid for Moments (3-column tall vertical rectangles)
   videoGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1789,13 +1852,79 @@ const styles = StyleSheet.create({
   },
   gridCard: {
     width: '33.33%',
-    height: 140,
-    padding: 1,
+    aspectRatio: 0.68,
+    padding: 2,
+    borderRadius: 10,
+    overflow: 'hidden',
     position: 'relative',
   },
   gridThumb: {
     width: '100%',
     height: '100%',
+    borderRadius: 8,
+  },
+  replyCommentsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    width: '100%',
+    paddingHorizontal: 6,
+    gap: 8,
+  },
+  replyCommentCard: {
+    width: '48.5%',
+    aspectRatio: 0.68,
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: '#161129',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    position: 'relative',
+    marginBottom: 8,
+  },
+  replyTopLeftBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(10, 8, 20, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(74, 222, 128, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10,
+  },
+  replyParentInset: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 34,
+    height: 44,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: '#4ADE80',
+    backgroundColor: '#120F1D',
+    zIndex: 10,
+  },
+  replyBottomMeta: {
+    position: 'absolute',
+    bottom: 8,
+    left: 8,
+    right: 8,
+    zIndex: 10,
+  },
+  replyParentHandle: {
+    color: '#4ADE80',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  replyMetaSubText: {
+    color: '#CBD5E1',
+    fontSize: 10.5,
+    fontWeight: '600',
   },
   gridOverlay: {
     position: 'absolute',

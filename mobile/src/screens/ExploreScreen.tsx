@@ -113,8 +113,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [exploreToast, setExploreToast] = useState<string | null>(null);
   const exploreToastTimerRef = useRef<any>(null);
   const mapIframeRef = useRef<any>(null);
-  // Session-stable randomized offsets so exact user locations are never shown on the map
+  // Session-stable randomized offsets & approximate distances so exact user locations are never shown
   const randomOffsetsRef = useRef<Record<string, { angleRad: number; ratio: number }>>({});
+  const randomDistancesRef = useRef<Record<string, number>>({});
 
   const showExploreToast = (msg: string) => {
     setExploreToast(msg);
@@ -265,31 +266,44 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         ...(selectedLocationMeta?.country ? { country: selectedLocationMeta.country } : {}),
       })
       .then((res) => {
-        const list = Array.isArray(res.data?.nearbyUsers) ? res.data.nearbyUsers : [];
+        const rawList = Array.isArray(res.data?.nearbyUsers) ? res.data.nearbyUsers : [];
         const vList = Array.isArray(res.data?.nearbyVideos) ? res.data.nearbyVideos : [];
         setNearbyVideos(vList);
+        const seenIds = new Set<string>();
+        const list = rawList.filter((u: any) => {
+          if (!u?.id || seenIds.has(u.id)) return false;
+          seenIds.add(u.id);
+          return true;
+        });
         setNearbyPeople(
-          list.map((u: any) => ({
-            id: u.id,
-            username: u.username,
-            fullName: u.fullName || u.username,
-            avatarUrl: u.avatarUrl || '',
-            isInitialAvatar: !u.avatarUrl,
-            initial: (u.fullName || u.username || 'U').charAt(0).toUpperCase(),
-            bio: u.bio || '',
-            accountType: u.accountType || 'public',
-            followerCount: u.followerCount ?? 0,
-            followingCount: u.followingCount ?? 0,
-            momentsCount: u.momentsCount ?? 0,
-            city: u.city || null,
-            distanceMeters: u.distanceMeters ?? 0,
-            angleDegrees: u.angleDegrees ?? 0,
-            relationshipStatus: u.relationshipStatus || (u.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
-            requestId: u.requestId || null,
-            isFollowing: Boolean(u.isFollowing),
-            distanceLabel: u.city ? `Nearby • ${u.city}` : 'Nearby',
-            shortDistance: 'Nearby',
-          }))
+          list.map((u: any) => {
+            if (!randomDistancesRef.current[u.id]) {
+              const bucket = [15, 25, 40, 55, 70, 85];
+              randomDistancesRef.current[u.id] = bucket[Math.floor(Math.random() * bucket.length)];
+            }
+            const approxMeters = randomDistancesRef.current[u.id];
+            return {
+              id: u.id,
+              username: u.username,
+              fullName: u.fullName || u.username,
+              avatarUrl: u.avatarUrl || '',
+              isInitialAvatar: !u.avatarUrl,
+              initial: (u.fullName || u.username || 'U').charAt(0).toUpperCase(),
+              bio: u.bio || '',
+              accountType: u.accountType || 'public',
+              followerCount: u.followerCount ?? 0,
+              followingCount: u.followingCount ?? 0,
+              momentsCount: u.momentsCount ?? 0,
+              city: u.city || null,
+              distanceMeters: approxMeters,
+              angleDegrees: u.angleDegrees ?? 0,
+              relationshipStatus: u.relationshipStatus || (u.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
+              requestId: u.requestId || null,
+              isFollowing: Boolean(u.isFollowing),
+              distanceLabel: `~${approxMeters} m away`,
+              shortDistance: `~${approxMeters} m`,
+            };
+          })
         );
       })
       .catch(() => {});
@@ -601,7 +615,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const handleEnableLocation = () => {
     setIsLocationEnabled(true);
     setIsDiscoverable(true);
-    setSegmentTab('map');
     requestLiveLocation();
     api.post('/maps/visibility', { enabled: true }).catch(() => {});
   };
@@ -817,8 +830,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         </View>
       </View>
 
-      {/* 3. SUB-FILTER BADGES (Within 100m • Discoverable) - Shown only once location is enabled */}
-      {isLocationEnabled && (segmentTab === 'map' || segmentTab === 'people') && (
+      {/* 3. SUB-FILTER BADGES (Within 100m • Discoverable) - Shown on Nearby, Map & People once enabled */}
+      {isLocationEnabled && (
         <View style={styles.filtersRow}>
           <TouchableOpacity
             style={styles.filterPill}
@@ -1028,8 +1041,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           </View>
         )}
 
-        {/* If location is enabled and on 'nearby', render grand discovery cards */}
-        {segmentTab === 'nearby' && isLocationEnabled && (
+        {/* Legacy Nearby list replaced by Nearby Map + Transparent Bottom Overlay */}
+        {false && segmentTab === 'nearby' && isLocationEnabled && (
           <View style={styles.nearbyEnabledContainer}>
             <View style={styles.nearbyEnabledHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -1233,9 +1246,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         )}
 
         {/* ============================================================== */}
-        {/* TAB 2: MAP VIEW (Real Interactive Full-Bleed Mapbox Map)       */}
+        {/* TAB 1 & 2: NEARBY (Map + Transparent Strip) & MAP (Map Only)   */}
         {/* ============================================================== */}
-        {isLocationEnabled && segmentTab === 'map' && (
+        {isLocationEnabled && (segmentTab === 'nearby' || segmentTab === 'map') && (
           <View style={styles.mapViewWrapper}>
             {Platform.OS === 'web' ? (
               <View style={styles.mapCanvas}>
@@ -1583,9 +1596,16 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
               />
             )}
 
-            {/* Bottom Sheet Overlay: Profile Preview Card when selectedUser is present, else 5 People Nearby list */}
+            {/* Bottom Sheet Overlay: Shown on Nearby tab (transparent) or when a user pin is tapped */}
+            {(segmentTab === 'nearby' || Boolean(selectedUser)) && (
             <View
-              style={styles.mapBottomSheet}
+              style={[
+                styles.mapBottomSheet,
+                !selectedUser && segmentTab === 'nearby' && {
+                  backgroundColor: 'rgba(10, 7, 24, 0.34)',
+                  borderTopColor: 'rgba(255, 255, 255, 0.12)',
+                },
+              ]}
               onStartShouldSetResponder={() => true}
               onTouchEnd={(e) => e.stopPropagation?.()}
               {...(Platform.OS === 'web'
@@ -1743,7 +1763,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                     <View style={styles.bottomSheetHeader}>
                       <Text style={styles.peopleNearbyTitle} numberOfLines={1}>
                         {isLocationActive
-                          ? `${filteredPeople.length} people • ${nearbyVideos.length} Reels${selectedLocationMeta?.city ? ` in ${selectedLocationMeta.city}` : ' nearby'}`
+                          ? `${filteredPeople.length} people nearby`
                           : '0 people nearby'}
                       </Text>
                       {isLocationActive ? (
@@ -1858,6 +1878,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   </>
                 )}
               </View>
+            )}
             </View>
           )}
 

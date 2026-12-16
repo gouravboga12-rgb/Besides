@@ -814,7 +814,26 @@ router.get(
         orderBy: { createdAt: 'desc' },
         take: 40,
         include: {
-          comment: { select: { id: true, videoId: true, content: true } },
+          comment: {
+            select: {
+              id: true,
+              videoId: true,
+              content: true,
+              video: {
+                select: {
+                  id: true,
+                  thumbnailUrl: true,
+                  videoUrl: true,
+                  user: {
+                    select: {
+                      username: true,
+                      profile: { select: { avatarUrl: true } },
+                    },
+                  },
+                },
+              },
+            },
+          },
           user: {
             select: {
               id: true,
@@ -837,6 +856,10 @@ router.get(
           caption: r.comment.content,
           duration: r.duration,
           createdAt: r.createdAt,
+          parentThumbnailUrl: r.comment.video?.thumbnailUrl || null,
+          parentVideoUrl: r.comment.video?.videoUrl || null,
+          parentUsername: r.comment.video?.user?.username || null,
+          parentAvatarUrl: r.comment.video?.user?.profile?.avatarUrl || null,
           user: {
             id: r.user.id,
             username: r.user.username,
