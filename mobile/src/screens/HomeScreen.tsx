@@ -911,10 +911,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {/* Right Side: Action Column (Hidden in deck mode) */}
+        {/* Right Side: Action Column (Shifted upward above bottom-right Video Replies card) */}
         {!isDeckMode && (
           <View style={styles.rightActionsColumn}>
-            {/* 1. Like Heart */}
+            {/* 1. Three Dots Menu (Moved upward per layout) */}
+            <TouchableOpacity
+              style={styles.actionItem}
+              onPress={() => setMenuReel(item)}
+              activeOpacity={0.8}
+            >
+              <View style={styles.threeDotsBtn}>
+                <MoreVertical size={18} color="#FFFFFF" />
+              </View>
+            </TouchableOpacity>
+
+            {/* 2. Like Heart */}
             <TouchableOpacity
               style={styles.actionItem}
               onPress={() => toggleLike(index)}
@@ -933,7 +944,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </Text>
             </TouchableOpacity>
 
-            {/* 2. Video Comments / Grid Button -> Opens 3-Column Video Comments Sheet */}
+            {/* 3. Video Comments / Grid Button -> Opens 3-Column Video Comments Sheet */}
             <TouchableOpacity
               style={[styles.actionItem, !item.commentsEnabled && { opacity: 0.45 }]}
               onPress={() => {
@@ -957,7 +968,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <Text style={styles.actionText}>{item.commentCount ?? 0}</Text>
             </TouchableOpacity>
 
-            {/* 3. Share Paper Airplane (Share Reel directly to Chat without duplicating) */}
+            {/* 4. Share Paper Airplane (Share Reel directly to Chat without duplicating) */}
             <TouchableOpacity
               style={[styles.actionItem, !item.sharingEnabled && { opacity: 0.45 }]}
               onPress={() => {
@@ -983,20 +994,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </Text>
             </TouchableOpacity>
 
-            {/* 4. Save / Bookmark Button */}
-            <TouchableOpacity
-              style={styles.actionItem}
-              onPress={() => toggleSave(index)}
-              activeOpacity={0.75}
-            >
-              <Bookmark
-                size={23}
-                color={item.isSaved ? '#FBBF24' : '#FFFFFF'}
-                fill={item.isSaved ? '#FBBF24' : 'none'}
-                strokeWidth={2}
-              />
-            </TouchableOpacity>
-
             {/* 5. Video Camera / New Reply Button */}
             <TouchableOpacity
               style={styles.actionItem}
@@ -1005,17 +1002,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             >
               <View style={styles.cameraCircleBtn}>
                 <VideoIcon size={19} color="#FFFFFF" strokeWidth={2} />
-              </View>
-            </TouchableOpacity>
-
-            {/* 6. Instagram-style Three Dots Menu (Edit/Delete for owner, Report/Block/Hide for others) */}
-            <TouchableOpacity
-              style={styles.actionItem}
-              onPress={() => setMenuReel(item)}
-              activeOpacity={0.8}
-            >
-              <View style={styles.threeDotsBtn}>
-                <MoreVertical size={18} color="#FFFFFF" />
               </View>
             </TouchableOpacity>
           </View>
@@ -1314,14 +1300,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </View>
         )}
 
-        {/* Floating Mini Preview Deck (Only shown on the active reel when it has its own video replies) */}
+        {/* Floating Mini Preview Deck (Bottom-right on every active reel) */}
         {!isDeckMode &&
           !selectedVideoForReply &&
           !isVideoCommentsOpen &&
           !selectedVideoForComments &&
           index === currentIndex &&
-          (repliesByVideoId[item.id]?.length ?? 0) > 0 &&
-          renderMiniPreviewDeck(index)}
+          renderMiniPreviewDeck(index, item)}
       </View>
     );
   };
@@ -1332,9 +1317,47 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   // 1) Click/Tap: Side wings shuffle, center card/badge opens 3D Pop-Up Reels Card
   // 2) Swipe/Slide: Dragging horizontally slides through cards one-by-one!
   // =========================================================================
-  const renderMiniPreviewDeck = (reelIndex?: number) => {
-    if (currentVideoReplies.length === 0) return null;
+  const renderMiniPreviewDeck = (reelIndex?: number, reelItem?: any) => {
     const replyList = currentVideoReplies;
+    if (replyList.length === 0) {
+      return (
+        <View style={styles.floatingMiniPreviewDeck}>
+          <View style={styles.miniCardMain}>
+            <TouchableOpacity
+              style={[StyleSheet.absoluteFillObject, { alignItems: 'center', justifyContent: 'center' }]}
+              onPress={() => reelItem && setSelectedVideoForReply(reelItem)}
+              activeOpacity={0.85}
+            >
+              {reelItem?.thumbnailUrl ? (
+                <Image
+                  source={{ uri: reelItem.thumbnailUrl }}
+                  style={[styles.deckThumbnail, { opacity: 0.45 }]}
+                />
+              ) : null}
+              <LinearGradient
+                colors={['rgba(15, 11, 26, 0.35)', 'rgba(15, 11, 26, 0.85)']}
+                style={StyleSheet.absoluteFillObject}
+                pointerEvents="none"
+              />
+              <VideoIcon size={22} color="#22C55E" />
+              <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '700', marginTop: 6 }}>
+                Add Reply
+              </Text>
+            </TouchableOpacity>
+          </View>
+          <View style={styles.deckBadge}>
+            <TouchableOpacity
+              style={{ flexDirection: 'row', alignItems: 'center' }}
+              onPress={() => reelItem && setSelectedVideoForReply(reelItem)}
+              activeOpacity={0.8}
+            >
+              <VideoIcon size={12} color="#22C55E" fill="#22C55E" style={{ marginRight: 3.5 }} />
+              <Text style={styles.deckBadgeText}>0</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      );
+    }
     const safeIdx = miniDeckIndex % replyList.length;
     const activeReply = replyList[safeIdx];
     return (
@@ -1952,53 +1975,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </View>
       )}
 
-      {/* Topic Selector Pills (Randomized Topic Algorithm) */}
-      {!isDeckMode && (
-        <View
-          style={{
-            position: 'absolute',
-            top: Platform.OS === 'ios' ? 96 : 64,
-            left: 0,
-            right: 0,
-            zIndex: 25,
-          }}
-        >
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 14, gap: 8 }}
-          >
-            {TOPIC_CATEGORIES.map((topic) => {
-              const active = selectedTopic === topic;
-              return (
-                <TouchableOpacity
-                  key={topic}
-                  onPress={() => setSelectedTopic(topic)}
-                  activeOpacity={0.85}
-                  style={{
-                    paddingHorizontal: 13,
-                    paddingVertical: 6,
-                    borderRadius: 18,
-                    backgroundColor: active ? '#4ADE80' : 'rgba(15, 11, 26, 0.72)',
-                    borderWidth: 1,
-                    borderColor: active ? '#4ADE80' : 'rgba(255,255,255,0.16)',
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: active ? '#051B0E' : '#E2E8F0',
-                      fontSize: 12,
-                      fontWeight: active ? '800' : '600',
-                    }}
-                  >
-                    {topic}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
-      )}
+      {/* Top category filter pills removed per updated Reels UI */}
 
       {/* 2. FULL-SCREEN VERTICAL REEL FEED (Dedicated strictly to real Video Reels) */}
       {loadingFeed && videos.length === 0 ? (
@@ -2699,7 +2676,7 @@ const styles = StyleSheet.create({
   // MUTE BUTTON
   muteButton: {
     position: 'absolute',
-    top: Platform.OS === 'ios' ? 142 : 108,
+    top: Platform.OS === 'ios' ? 98 : 66,
     right: 14,
     width: 38,
     height: 38,
@@ -2712,14 +2689,14 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.22)',
   },
 
-  // RIGHT ACTIONS COLUMN (Cleanly anchored at bottom-right with generous gap below Mute)
+  // RIGHT ACTIONS COLUMN (Shifted upward cleanly above bottom-right Video Replies card)
   rightActionsColumn: {
     position: 'absolute',
     right: 14,
-    bottom: 98,
+    bottom: 226,
     alignItems: 'center',
     zIndex: 20,
-    gap: 13,
+    gap: 11,
   },
   actionItem: {
     alignItems: 'center',
@@ -2841,11 +2818,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
 
-  // 3D STACKED PREVIEW DECK (Positioned cleanly beside right action column)
+  // 3D STACKED PREVIEW DECK (Anchored at bottom-right above navigation bar)
   floatingMiniPreviewDeck: {
     position: 'absolute',
     bottom: 84,
-    right: 68,
+    right: 14,
     width: 112,
     height: 118,
     zIndex: 300,
