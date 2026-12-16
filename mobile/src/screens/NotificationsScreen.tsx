@@ -36,6 +36,19 @@ interface NotificationsScreenProps {
   onOpenChat?: () => void;
 }
 
+const formatRelativeTime = (iso?: string) => {
+  if (!iso) return 'Just now';
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const mins = Math.max(0, Math.floor(diffMs / 60000));
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+
 export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   onBack,
   onOpenProfile,
@@ -213,20 +226,35 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                   onPress={() => rq.requester?.id && onOpenProfile?.(rq.requester.id)}
                   style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}
                 >
-                  <Image
-                    source={{
-                      uri:
-                        rq.requester?.avatarUrl ||
-                        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
-                    }}
-                    style={{ width: 42, height: 42, borderRadius: 21 }}
-                  />
+                  {rq.requester?.avatarUrl ? (
+                    <Image
+                      source={{ uri: rq.requester.avatarUrl }}
+                      style={{ width: 44, height: 44, borderRadius: 22 }}
+                    />
+                  ) : (
+                    <View
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 22,
+                        backgroundColor: '#1E1836',
+                        borderWidth: 1.5,
+                        borderColor: '#E0287D',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>
+                        {(rq.requester?.fullName || rq.requester?.username || 'U').charAt(0).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
+                    <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' }}>
                       @{rq.requester?.username}
                     </Text>
-                    <Text style={{ color: '#CBD5E1', fontSize: 11.5 }}>
-                      Requested to follow you
+                    <Text style={{ color: '#CBD5E1', fontSize: 12 }}>
+                      requested to join your audience
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -245,42 +273,111 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
               </View>
             ))}
 
-          {filteredNotifications.map((item) => (
-            <TouchableOpacity
-              key={item.id}
-              onPress={() => {
-                if (item.actor?.id && onOpenProfile) onOpenProfile(item.actor.id);
-                else if (item.type === 'message' && onOpenChat) onOpenChat();
-              }}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                paddingVertical: 12,
-                borderBottomWidth: 1,
-                borderBottomColor: 'rgba(255,255,255,0.06)',
-                opacity: item.isRead ? 0.72 : 1,
-              }}
-            >
-              <Image
-                source={{
-                  uri:
-                    item.actor?.profile?.avatarUrl ||
-                    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+          {filteredNotifications.map((item) => {
+            const actorAvatar = item.actor?.profile?.avatarUrl;
+            const actorName = item.actor?.username || 'besides';
+            const actorInitial = (item.actor?.fullName || actorName).charAt(0).toUpperCase();
+            const isLike = item.type === 'like';
+            const isFollow = item.type === 'follow' || item.type === 'follow_request' || item.type === 'follow_accepted';
+            const isMessage = item.type === 'message';
+            const badgeColor = isLike ? '#E0287D' : isFollow ? '#00F2FE' : '#8A2BE2';
+            const rawText = item.body || item.title || 'interacted with you';
+            const displayAction = isMessage ? `sent you a message: ${rawText}` : rawText;
+
+            return (
+              <TouchableOpacity
+                key={item.id}
+                onPress={() => {
+                  if (isMessage && onOpenChat) onOpenChat();
+                  else if (item.actor?.id && onOpenProfile) onOpenProfile(item.actor.id);
+                  else if (onOpenChat) onOpenChat();
                 }}
-                style={{ width: 42, height: 42, borderRadius: 21 }}
-              />
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '600' }}>
-                  <Text style={{ fontWeight: '800' }}>@{item.actor?.username || 'besides'} </Text>
-                  {item.body || item.title}
-                </Text>
-                <Text style={{ color: '#94A3B8', fontSize: 11.5, marginTop: 2 }}>
-                  {item.createdAt ? new Date(item.createdAt).toLocaleString() : 'Just now'}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          ))}
+                activeOpacity={0.8}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 12,
+                  marginBottom: 8,
+                  borderRadius: 16,
+                  backgroundColor: item.isRead ? 'rgba(255,255,255,0.03)' : 'rgba(224, 40, 125, 0.09)',
+                  borderWidth: 1,
+                  borderColor: item.isRead ? 'rgba(255,255,255,0.06)' : 'rgba(224, 40, 125, 0.28)',
+                }}
+              >
+                <View style={{ position: 'relative' }}>
+                  {actorAvatar ? (
+                    <Image
+                      source={{ uri: actorAvatar }}
+                      style={{ width: 46, height: 46, borderRadius: 23 }}
+                    />
+                  ) : (
+                    <View
+                      style={{
+                        width: 46,
+                        height: 46,
+                        borderRadius: 23,
+                        backgroundColor: '#1E1836',
+                        borderWidth: 1.5,
+                        borderColor: badgeColor,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>
+                        {actorInitial}
+                      </Text>
+                    </View>
+                  )}
+                  <View
+                    style={{
+                      position: 'absolute',
+                      right: -2,
+                      bottom: -2,
+                      width: 20,
+                      height: 20,
+                      borderRadius: 10,
+                      backgroundColor: badgeColor,
+                      borderWidth: 2,
+                      borderColor: '#07050E',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {isLike ? (
+                      <Heart size={10} color="#FFFFFF" fill="#FFFFFF" />
+                    ) : isFollow ? (
+                      <UserPlus size={10} color="#07050E" />
+                    ) : (
+                      <MessageSquare size={10} color="#FFFFFF" />
+                    )}
+                  </View>
+                </View>
+
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: '#F8FAFC', fontSize: 13.5, lineHeight: 18 }} numberOfLines={2}>
+                    <Text style={{ fontWeight: '800', color: '#FFFFFF' }}>@{actorName} </Text>
+                    <Text style={{ color: '#CBD5E1', fontWeight: '500' }}>{displayAction}</Text>
+                  </Text>
+                  <Text style={{ color: '#64748B', fontSize: 11, fontWeight: '600', marginTop: 3 }}>
+                    {formatRelativeTime(item.createdAt)}
+                  </Text>
+                </View>
+
+                {!item.isRead && (
+                  <View
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: '#E0287D',
+                    }}
+                  />
+                )}
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
       ) : (
         <View style={styles.emptyContentContainer}>
