@@ -287,11 +287,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             relationshipStatus: u.relationshipStatus || (u.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
             requestId: u.requestId || null,
             isFollowing: Boolean(u.isFollowing),
-            distanceLabel: `~${u.distanceMeters || 0} m away`,
-            shortDistance:
-              u.distanceMeters >= 1000
-                ? `${(u.distanceMeters / 1000).toFixed(1)} km`
-                : `~${u.distanceMeters || 0} m`,
+            distanceLabel: u.city ? `Nearby • ${u.city}` : 'Nearby',
+            shortDistance: 'Nearby',
           }))
         );
       })
@@ -1345,13 +1342,13 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         id: 'proximity-circle-fill',
         type: 'fill',
         source: 'proximity-circle',
-        paint: { 'fill-color': '#4ADE80', 'fill-opacity': 0.14 }
+        paint: { 'fill-color': '#E0287D', 'fill-opacity': 0.14 }
       });
       map.addLayer({
         id: 'proximity-circle-outline',
         type: 'line',
         source: 'proximity-circle',
-        paint: { 'line-color': '#4ADE80', 'line-width': 2, 'line-opacity': 0.85 }
+        paint: { 'line-color': '#E0287D', 'line-width': 2.2, 'line-opacity': 0.9 }
       });
       window.parent.postMessage({ type: 'BESIDES_MAP_READY' }, '*');
     });

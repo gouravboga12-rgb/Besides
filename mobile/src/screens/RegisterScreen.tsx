@@ -286,7 +286,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
           activeOpacity={0.85}
         >
           {isLoading ? (
-            <ActivityIndicator color="#051B0E" />
+            <ActivityIndicator color="#FFFFFF" />
           ) : (
             <Text style={styles.interestsContinueText}>Continue  →</Text>
           )}
@@ -845,8 +845,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   interestCardActive: {
-    backgroundColor: 'rgba(74, 222, 128, 0.16)',
-    borderColor: '#4ADE80',
+    backgroundColor: 'rgba(224, 40, 125, 0.18)',
+    borderColor: '#E0287D',
   },
   interestEmoji: {
     fontSize: 24,
@@ -858,7 +858,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   interestLabelActive: {
-    color: '#4ADE80',
+    color: '#FF5FA2',
   },
   interestsCountText: {
     color: '#94A3B8',
@@ -872,7 +872,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 52,
     borderRadius: 26,
-    backgroundColor: '#3B7A2A',
+    backgroundColor: '#E0287D',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -880,7 +880,7 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   interestsContinueText: {
-    color: '#051B0E',
+    color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '800',
   },
