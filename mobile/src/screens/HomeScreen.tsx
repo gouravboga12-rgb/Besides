@@ -78,7 +78,7 @@ const { height: WINDOW_HEIGHT, width: WINDOW_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = 275;
 const CARD_SPACING = 14;
 const ITEM_WIDTH = CARD_WIDTH + CARD_SPACING;
-const CARD_HEIGHT = 392;
+const CARD_HEIGHT = 364;
 
 interface HomeScreenProps {
   focusedVideoId?: string | null;
@@ -373,6 +373,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return false;
   });
   const userWantsMutedRef = useRef<boolean>(isMuted);
+  const isVisibleRef = useRef<boolean>(isVisible);
+  isVisibleRef.current = isVisible;
+  const isDeckModeRef = useRef<boolean>(false);
   const [appState, setAppState] = useState(AppState.currentState);
   const [bufferingById, setBufferingById] = useState<Record<string, boolean>>({});
   const [errorById, setErrorById] = useState<Record<string, boolean>>({});
@@ -388,11 +391,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const unlockSound = () => {
-      if (!userWantsMutedRef.current) {
+      if (!userWantsMutedRef.current && isVisibleRef.current) {
         setIsMuted(false);
-        Object.values(webVideoRefs.current).forEach((el: any) => {
-          if (el) el.muted = false;
-        });
+        if (isDeckModeRef.current && deckVideoRef.current) {
+          deckVideoRef.current.muted = false;
+        } else if (!isDeckModeRef.current) {
+          const activeId = videos[currentIndexRef.current]?.id;
+          const activeEl = activeId ? webVideoRefs.current[activeId] : null;
+          if (activeEl) activeEl.muted = false;
+        }
       }
       window.removeEventListener('pointerdown', unlockSound);
       window.removeEventListener('touchstart', unlockSound);
@@ -409,17 +416,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   }, []);
 
   const toggleGlobalMute = () => {
-    setIsMuted((prev) => {
-      const next = !prev;
-      userWantsMutedRef.current = next;
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const next = !isMuted;
+    userWantsMutedRef.current = next;
+    if (Platform.OS === 'web') {
+      const activeItem = videos[currentIndex];
+      Object.entries(webVideoRefs.current).forEach(([vidId, el]) => {
+        if (!el) return;
+        if (!isDeckMode && activeItem?.id === vidId) {
+          el.muted = next;
+          if (!next && el.paused && !isPaused) {
+            el.play?.().catch(() => {});
+          }
+        } else {
+          el.muted = true;
+        }
+      });
+      if (deckVideoRef.current) {
+        deckVideoRef.current.muted = next;
+        if (!next && deckVideoRef.current.paused && isDeckMode && !isDeckPaused) {
+          deckVideoRef.current.play?.().catch(() => {});
+        }
+      }
+      if (typeof window !== 'undefined') {
         try {
           window.localStorage.setItem('besides_reels_muted', next ? '1' : '0');
         } catch {}
       }
-      showToastNotice(next ? 'Muted' : 'Sound On');
-      return next;
-    });
+    }
+    setIsMuted(next);
+    showToastNotice(next ? 'Muted' : 'Sound On');
   };
 
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 85 }).current;
@@ -491,6 +516,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     Boolean(confirmDeleteReel);
 
   const webVideoRefs = useRef<Record<string, any>>({});
+  const deckVideoRef = useRef<any>(null);
 
   const safePlayWebVideo = (el: any) => {
     if (!el || typeof el.play !== 'function') return;
@@ -510,21 +536,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   useEffect(() => {
+    isDeckModeRef.current = isDeckMode;
     if (Platform.OS !== 'web') return;
     const activeItem = videos[currentIndex];
     const shouldPlayActive = Boolean(
       activeItem && !isDeckMode && isVisible && appState === 'active' && !isPaused && !hasOverlayModalOpen
     );
+    const shouldPlayDeck = Boolean(
+      isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen
+    );
     Object.entries(webVideoRefs.current).forEach(([vidId, el]) => {
       if (!el) return;
-      el.muted = isMuted;
       if (shouldPlayActive && activeItem?.id === vidId) {
+        el.muted = isMuted;
         if (el.paused) safePlayWebVideo(el);
-      } else if (!el.paused) {
-        el.pause?.();
+      } else {
+        el.muted = true;
+        if (!el.paused) el.pause?.();
       }
     });
-  }, [currentIndex, isPaused, isDeckMode, isVisible, appState, isMuted, hasOverlayModalOpen, videos]);
+    if (deckVideoRef.current) {
+      if (shouldPlayDeck) {
+        deckVideoRef.current.muted = isMuted;
+        if (deckVideoRef.current.paused) safePlayWebVideo(deckVideoRef.current);
+      } else {
+        deckVideoRef.current.muted = true;
+        if (!deckVideoRef.current.paused) deckVideoRef.current.pause?.();
+      }
+    }
+  }, [currentIndex, isPaused, isDeckMode, isDeckPaused, isVisible, appState, isMuted, hasOverlayModalOpen, videos]);
 
   useEffect(() => {
     setPlaybackProgress(0);
@@ -818,13 +858,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             poster={item.thumbnailUrl || undefined}
             autoPlay={isFocused && !isPaused}
             loop
-            muted={isMuted}
+            muted={isMuted || isDeckMode || !isVisible || hasOverlayModalOpen}
             playsInline
             preload={webPreload}
             ref={(el: any) => {
               if (el) {
                 webVideoRefs.current[item.id] = el;
-                el.muted = isMuted;
+                el.muted = isMuted || isDeckMode || !isVisible || hasOverlayModalOpen;
               } else {
                 delete webVideoRefs.current[item.id];
               }
@@ -879,7 +919,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             resizeMode={ResizeMode.CONTAIN}
             shouldPlay={isFocused && !isPaused}
             isLooping
-            isMuted={isMuted}
+            isMuted={isMuted || isDeckMode || !isVisible || hasOverlayModalOpen}
             useNativeControls={false}
             onLoadStart={() => {
               setBufferingById((prev) => ({ ...prev, [item.id]: true }));
@@ -1289,7 +1329,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         >
           <TouchableOpacity
             style={StyleSheet.absoluteFillObject}
-            onPress={() => handleOpenDeckFromComments(safeIdx)}
+            onPress={() => {
+              if (isDeckMode) {
+                setDeckActiveIndex(safeIdx);
+                setDeckElapsedSec(0);
+                if (replyList.length > 1) {
+                  setMiniDeckIndex((safeIdx + 1) % replyList.length);
+                }
+              } else {
+                handleOpenDeckFromComments(safeIdx);
+              }
+            }}
             activeOpacity={0.88}
           >
             <Image
@@ -1323,7 +1373,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         >
           <TouchableOpacity
             style={{ flexDirection: 'row', alignItems: 'center' }}
-            onPress={() => handleOpenDeckFromComments(safeIdx)}
+            onPress={() => {
+              if (isDeckMode) {
+                setDeckActiveIndex(safeIdx);
+                setDeckElapsedSec(0);
+                if (replyList.length > 1) {
+                  setMiniDeckIndex((safeIdx + 1) % replyList.length);
+                }
+              } else {
+                handleOpenDeckFromComments(safeIdx);
+              }
+            }}
             activeOpacity={0.8}
           >
             <VideoIcon size={12} color="#22C55E" fill="#22C55E" style={{ marginRight: 3.5 }} />
@@ -1513,13 +1573,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 key={`deck-${item.id}`}
                 src={item.videoUrl}
                 poster={item.thumbnailUrl || undefined}
-                autoPlay={isDeckMode && !isDeckPaused}
+                autoPlay={isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen}
                 loop
-                muted={isMuted}
+                muted={isMuted || !isDeckMode || !isVisible || hasOverlayModalOpen}
                 playsInline
                 onLoadedData={(e: any) => {
                   const el = e?.currentTarget;
-                  if (isDeckMode && !isDeckPaused && el?.paused) safePlayWebVideo(el);
+                  if (isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen && el?.paused) {
+                    safePlayWebVideo(el);
+                  }
                 }}
                 onTimeUpdate={(e: any) => {
                   const el = e?.currentTarget;
@@ -1528,9 +1590,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   }
                 }}
                 ref={(el: any) => {
+                  deckVideoRef.current = el;
                   if (!el) return;
-                  el.muted = isMuted;
-                  if (isDeckMode && !isDeckPaused) {
+                  const canPlayDeck = isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen;
+                  el.muted = isMuted || !canPlayDeck;
+                  if (canPlayDeck) {
                     if (el.paused) safePlayWebVideo(el);
                   } else if (!el.paused) {
                     el.pause?.();
@@ -1551,9 +1615,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
                 videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
                 resizeMode={ResizeMode.CONTAIN}
-                shouldPlay={isDeckMode && !isDeckPaused}
+                shouldPlay={isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen}
                 isLooping
-                isMuted={isMuted}
+                isMuted={isMuted || !isDeckMode || !isVisible || hasOverlayModalOpen}
                 useNativeControls={false}
                 onPlaybackStatusUpdate={(st: any) => {
                   if (st?.isLoaded && typeof st.positionMillis === 'number') {
@@ -2753,8 +2817,9 @@ const styles = StyleSheet.create({
   floatingMiniPreviewDeckBehind: {
     zIndex: 220,
     opacity: 0.78,
-    right: 16,
-    bottom: 80,
+    right: 12,
+    bottom: 76,
+    transform: [{ scale: 0.9 }],
   },
   miniCardMain: {
     width: 94,
@@ -3005,7 +3070,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     zIndex: 150,
     justifyContent: 'flex-start',
-    paddingTop: Platform.OS === 'ios' ? 76 : 56,
+    paddingTop: Platform.OS === 'ios' ? 72 : 52,
     paddingBottom: 70,
   },
   deckSideControls: {
