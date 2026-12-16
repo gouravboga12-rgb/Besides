@@ -465,6 +465,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const webVideoRefs = useRef<Record<string, any>>({});
 
+  const safePlayWebVideo = (el: any) => {
+    if (!el || typeof el.play !== 'function') return;
+    el.muted = isMuted;
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        // Browser autoplay policy blocks unmuted playback before user gesture:
+        // fall back to muted autoplay so the video never stays frozen.
+        if (!el.muted) {
+          el.muted = true;
+          setIsMuted(true);
+          el.play?.().catch(() => {});
+        }
+      });
+    }
+  };
+
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const activeItem = videos[currentIndex];
@@ -475,7 +492,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       if (!el) return;
       el.muted = isMuted;
       if (shouldPlayActive && activeItem?.id === vidId) {
-        if (el.paused) el.play?.().catch(() => {});
+        if (el.paused) safePlayWebVideo(el);
       } else if (!el.paused) {
         el.pause?.();
       }
@@ -778,22 +795,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             playsInline
             preload={webPreload}
             ref={(el: any) => {
-              if (el) webVideoRefs.current[item.id] = el;
-              else delete webVideoRefs.current[item.id];
-              if (!el) return;
-              el.muted = isMuted;
-              if (isFocused && !isPaused) {
-                if (el.paused) el.play?.().catch(() => {});
-              } else if (!el.paused) {
-                el.pause?.();
+              if (el) {
+                webVideoRefs.current[item.id] = el;
+                el.muted = isMuted;
+              } else {
+                delete webVideoRefs.current[item.id];
               }
             }}
             onLoadStart={() => {
               setBufferingById((prev) => ({ ...prev, [item.id]: true }));
               setErrorById((prev) => ({ ...prev, [item.id]: false }));
             }}
-            onCanPlay={() => {
+            onLoadedData={(e: any) => {
               setBufferingById((prev) => ({ ...prev, [item.id]: false }));
+              const el = e?.currentTarget;
+              if (isFocused && !isPaused && el?.paused) {
+                safePlayWebVideo(el);
+              }
+            }}
+            onCanPlay={(e: any) => {
+              setBufferingById((prev) => ({ ...prev, [item.id]: false }));
+              const el = e?.currentTarget;
+              if (isFocused && !isPaused && el?.paused) {
+                safePlayWebVideo(el);
+              }
             }}
             onPlaying={() => {
               setBufferingById((prev) => ({ ...prev, [item.id]: false }));
@@ -1324,24 +1349,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <View style={styles.floatingMiniPreviewDeck}>
           <View style={styles.miniCardMain}>
             <TouchableOpacity
-              style={[StyleSheet.absoluteFillObject, { alignItems: 'center', justifyContent: 'center' }]}
+              style={[StyleSheet.absoluteFillObject, { alignItems: 'center', justifyContent: 'center', paddingTop: 6 }]}
               onPress={() => reelItem && setSelectedVideoForReply(reelItem)}
               activeOpacity={0.85}
             >
-              {reelItem?.thumbnailUrl ? (
-                <Image
-                  source={{ uri: reelItem.thumbnailUrl }}
-                  style={[styles.deckThumbnail, { opacity: 0.45 }]}
-                />
-              ) : null}
               <LinearGradient
-                colors={['rgba(15, 11, 26, 0.35)', 'rgba(15, 11, 26, 0.85)']}
+                colors={['#161129', '#22183E']}
                 style={StyleSheet.absoluteFillObject}
                 pointerEvents="none"
               />
               <VideoIcon size={22} color="#22C55E" />
-              <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '700', marginTop: 6 }}>
-                Add Reply
+              <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '700', marginTop: 5 }}>
+                Reply
               </Text>
             </TouchableOpacity>
           </View>
@@ -2824,7 +2843,7 @@ const styles = StyleSheet.create({
     bottom: 84,
     right: 14,
     width: 112,
-    height: 118,
+    height: 128,
     zIndex: 300,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2832,7 +2851,8 @@ const styles = StyleSheet.create({
   },
   miniCardMain: {
     width: 94,
-    height: 122,
+    height: 112,
+    marginTop: 12,
     borderRadius: 18,
     overflow: 'hidden',
     borderWidth: 1.6,
