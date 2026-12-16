@@ -1101,97 +1101,39 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               )}
             </View>
 
-            {expandedCaptionId === item.id ? (
-              <View
-                style={{
-                  backgroundColor: 'rgba(15, 11, 26, 0.92)',
-                  borderRadius: 14,
-                  borderWidth: 1,
-                  borderColor: 'rgba(255, 255, 255, 0.16)',
-                  padding: 10,
-                  marginBottom: 6,
-                  maxHeight: 190,
-                }}
-              >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800', flex: 1 }} numberOfLines={1}>
-                    {item.title || `@${item.user?.username || 'besides'}`}
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() => setExpandedCaptionId(null)}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 3,
-                      paddingHorizontal: 8,
-                      paddingVertical: 3,
-                      borderRadius: 10,
-                      backgroundColor: 'rgba(255,255,255,0.1)',
-                    }}
-                  >
-                    <Text style={{ color: '#E2E8F0', fontSize: 11, fontWeight: '700' }}>Close</Text>
-                    <X size={12} color="#E2E8F0" />
-                  </TouchableOpacity>
-                </View>
-                <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false}>
-                  <Text style={{ color: '#F1F5F9', fontSize: 12.5, lineHeight: 18 }}>
-                    {item.caption}
-                  </Text>
-                  {Array.isArray(item.hashtags) && item.hashtags.length > 0 && (
-                    <Text style={{ color: '#00F2FE', fontSize: 11.5, fontWeight: '700', marginTop: 6 }}>
-                      {item.hashtags.map((h: string) => `#${h.replace(/^#/, '')}`).join(' ')}
-                    </Text>
-                  )}
-                  {(item.locationName || (item.taggedUsers && item.taggedUsers.length > 0)) && (
-                    <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '600', marginTop: 6 }}>
-                      {item.locationName ? `📍 ${item.locationName}` : ''}
-                      {item.locationName && item.taggedUsers?.length ? ' • ' : ''}
-                      {item.taggedUsers?.length
-                        ? `with ${item.taggedUsers.map((t: any) => `@${t.username}`).join(', ')}`
-                        : ''}
-                    </Text>
-                  )}
-                </ScrollView>
-              </View>
-            ) : (
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => setExpandedCaptionId(item.id)}
-              >
-                {item.title ? (
-                  <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800', marginBottom: 2 }} numberOfLines={1}>
-                    {item.title}
-                  </Text>
-                ) : null}
-
-                {/* Caption (2 lines collapsed + ... more trigger) */}
-                <Text style={styles.captionText} numberOfLines={2}>
-                  {item.caption}
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setExpandedCaptionId((prev) => (prev === item.id ? null : item.id))}
+            >
+              {expandedCaptionId === item.id && item.title ? (
+                <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800', marginBottom: 2 }}>
+                  {item.title}
                 </Text>
+              ) : null}
 
-                {((item.caption || '').length > 52 || Boolean(item.title) || (item.hashtags?.length || 0) > 0) && (
-                  <Text style={{ color: '#CBD5E1', fontSize: 11.5, fontWeight: '800', marginTop: 2 }}>
-                    ... more
-                  </Text>
-                )}
+              <Text
+                style={styles.captionText}
+                numberOfLines={expandedCaptionId === item.id ? undefined : 1}
+              >
+                {item.caption}
+              </Text>
 
-                {Array.isArray(item.hashtags) && item.hashtags.length > 0 && (
-                  <Text style={{ color: '#00F2FE', fontSize: 11.5, fontWeight: '700', marginTop: 2 }} numberOfLines={1}>
-                    {item.hashtags.slice(0, 5).map((h: string) => `#${h.replace(/^#/, '')}`).join(' ')}
-                  </Text>
-                )}
+              {expandedCaptionId === item.id && Array.isArray(item.hashtags) && item.hashtags.length > 0 && (
+                <Text style={{ color: '#00F2FE', fontSize: 11.5, fontWeight: '700', marginTop: 3 }}>
+                  {item.hashtags.map((h: string) => `#${h.replace(/^#/, '')}`).join(' ')}
+                </Text>
+              )}
 
-                {(item.locationName || (item.taggedUsers && item.taggedUsers.length > 0)) && (
-                  <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '600', marginTop: 3 }} numberOfLines={1}>
-                    {item.locationName ? `📍 ${item.locationName}` : ''}
-                    {item.locationName && item.taggedUsers?.length ? ' • ' : ''}
-                    {item.taggedUsers?.length
-                      ? `with ${item.taggedUsers.map((t: any) => `@${t.username}`).join(', ')}`
-                      : ''}
-                  </Text>
-                )}
-              </TouchableOpacity>
-            )}
+              {expandedCaptionId === item.id && (item.locationName || (item.taggedUsers && item.taggedUsers.length > 0)) && (
+                <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '600', marginTop: 3 }}>
+                  {item.locationName ? `📍 ${item.locationName}` : ''}
+                  {item.locationName && item.taggedUsers?.length ? ' • ' : ''}
+                  {item.taggedUsers?.length
+                    ? `with ${item.taggedUsers.map((t: any) => `@${t.username}`).join(', ')}`
+                    : ''}
+                </Text>
+              )}
+            </TouchableOpacity>
 
             {/* Music & Views Row */}
             <View style={[styles.musicRow, { justifyContent: 'space-between', paddingRight: 4 }]}>
@@ -1212,121 +1154,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </View>
           </View>
 
-        {/* Interactive Touch-Scrub & Pause Playback Progress Bar above Bottom Nav */}
-        {isFocused && (
-          <View
-            onLayout={(e) => {
-              const { width } = e.nativeEvent.layout;
-              if (width > 0) progressBarRectRef.current.width = width;
-            }}
-            {...(Platform.OS === 'web'
-              ? {
-                  onMouseDown: (e: any) => {
-                    e?.stopPropagation?.();
-                    const rect = e.currentTarget?.getBoundingClientRect?.();
-                    if (rect && rect.width > 0) {
-                      progressBarRectRef.current = { left: rect.left, width: rect.width };
-                      const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-                      setIsScrubbing(true);
-                      setIsPaused(true);
-                      setPlaybackProgress(ratio);
-                      const vidEl = webVideoRefs.current[item.id];
-                      if (vidEl && vidEl.duration > 0) vidEl.currentTime = ratio * vidEl.duration;
-                    }
-                  },
-                  onMouseMove: (e: any) => {
-                    if (!isScrubbing) return;
-                    const { left, width } = progressBarRectRef.current;
-                    if (width > 0) {
-                      const ratio = Math.min(1, Math.max(0, (e.clientX - left) / width));
-                      setPlaybackProgress(ratio);
-                      const vidEl = webVideoRefs.current[item.id];
-                      if (vidEl && vidEl.duration > 0) vidEl.currentTime = ratio * vidEl.duration;
-                    }
-                  },
-                  onMouseUp: () => {
-                    if (isScrubbing) {
-                      setIsScrubbing(false);
-                      setIsPaused(false);
-                    }
-                  },
-                  onTouchStart: (e: any) => {
-                    e?.stopPropagation?.();
-                    const touch = e.nativeEvent?.touches?.[0] || e.touches?.[0];
-                    const rect = e.currentTarget?.getBoundingClientRect?.();
-                    if (touch && rect && rect.width > 0) {
-                      progressBarRectRef.current = { left: rect.left, width: rect.width };
-                      const ratio = Math.min(1, Math.max(0, ((touch.clientX ?? touch.pageX) - rect.left) / rect.width));
-                      setIsScrubbing(true);
-                      setIsPaused(true);
-                      setPlaybackProgress(ratio);
-                      const vidEl = webVideoRefs.current[item.id];
-                      if (vidEl && vidEl.duration > 0) vidEl.currentTime = ratio * vidEl.duration;
-                    }
-                  },
-                  onTouchMove: (e: any) => {
-                    e?.stopPropagation?.();
-                    const touch = e.nativeEvent?.touches?.[0] || e.touches?.[0];
-                    const { left, width } = progressBarRectRef.current;
-                    if (touch && width > 0) {
-                      const ratio = Math.min(1, Math.max(0, ((touch.clientX ?? touch.pageX) - left) / width));
-                      setPlaybackProgress(ratio);
-                      const vidEl = webVideoRefs.current[item.id];
-                      if (vidEl && vidEl.duration > 0) vidEl.currentTime = ratio * vidEl.duration;
-                    }
-                  },
-                  onTouchEnd: (e: any) => {
-                    e?.stopPropagation?.();
-                    setIsScrubbing(false);
-                    setIsPaused(false);
-                  },
-                }
-              : {})}
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 68,
-              height: 26,
-              justifyContent: 'center',
-              zIndex: 45,
-              ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
-            }}
-          >
-            <View
-              style={{
-                height: isScrubbing ? 4 : 2.5,
-                width: '100%',
-                backgroundColor: 'rgba(255,255,255,0.18)',
-                position: 'relative',
-              }}
-            >
-              <View
-                style={{
-                  height: '100%',
-                  width: `${Math.round(playbackProgress * 100)}%`,
-                  backgroundColor: colors.primary,
-                }}
-              />
-              {isScrubbing && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: -4,
-                    left: `${Math.round(playbackProgress * 100)}%`,
-                    width: 12,
-                    height: 12,
-                    borderRadius: 6,
-                    marginLeft: -6,
-                    backgroundColor: '#FFFFFF',
-                    borderWidth: 2,
-                    borderColor: colors.primary,
-                  }}
-                />
-              )}
-            </View>
-          </View>
-        )}
+        {/* Playback progress bar removed per UI update */}
 
         {/* Floating Mini Preview Deck (Bottom-right on every active reel) */}
         {!isDeckMode &&
