@@ -2391,30 +2391,65 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </TouchableOpacity>
               ))}
             </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }} contentContainerStyle={{ gap: 6 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
               {TOPIC_CATEGORIES.filter((c) => c !== 'All').map((cat) => (
                 <TouchableOpacity
                   key={cat}
                   onPress={() => setEditCategory(cat)}
+                  activeOpacity={0.8}
                   style={{
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
+                    paddingHorizontal: 11,
+                    paddingVertical: 6,
                     borderRadius: 12,
                     backgroundColor: editCategory === cat ? colors.primary : 'rgba(255,255,255,0.08)',
+                    borderWidth: 1,
+                    borderColor: editCategory === cat ? colors.primary : 'rgba(255,255,255,0.1)',
                   }}
                 >
-                  <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>{cat}</Text>
+                  <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>{cat}</Text>
                 </TouchableOpacity>
               ))}
-            </ScrollView>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => setEditCommentsEnabled((v) => !v)}
+              style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, paddingVertical: 4 }}
+            >
               <Text style={{ color: '#CBD5E1', fontSize: 12.5, fontWeight: '600' }}>Allow Comments</Text>
-              <Switch value={editCommentsEnabled} onValueChange={setEditCommentsEnabled} trackColor={{ false: '#334155', true: colors.primary }} thumbColor="#FFF" />
-            </View>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+              <View
+                style={{
+                  width: 44,
+                  height: 24,
+                  borderRadius: 12,
+                  backgroundColor: editCommentsEnabled ? colors.primary : '#334155',
+                  padding: 2,
+                  justifyContent: 'center',
+                  alignItems: editCommentsEnabled ? 'flex-end' : 'flex-start',
+                }}
+              >
+                <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: '#FFFFFF' }} />
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => setEditSharingEnabled((v) => !v)}
+              style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, paddingVertical: 4 }}
+            >
               <Text style={{ color: '#CBD5E1', fontSize: 12.5, fontWeight: '600' }}>Allow Sharing</Text>
-              <Switch value={editSharingEnabled} onValueChange={setEditSharingEnabled} trackColor={{ false: '#334155', true: colors.primary }} thumbColor="#FFF" />
-            </View>
+              <View
+                style={{
+                  width: 44,
+                  height: 24,
+                  borderRadius: 12,
+                  backgroundColor: editSharingEnabled ? colors.primary : '#334155',
+                  padding: 2,
+                  justifyContent: 'center',
+                  alignItems: editSharingEnabled ? 'flex-end' : 'flex-start',
+                }}
+              >
+                <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: '#FFFFFF' }} />
+              </View>
+            </TouchableOpacity>
             <TouchableOpacity
               disabled={savingEdit}
               onPress={async () => {
@@ -2446,9 +2481,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     );
                     setEditingReel(null);
                     showToastNotice('Reel updated');
+                  } else {
+                    showToastNotice(res?.message || 'Failed to update Reel', true);
                   }
-                } catch {
-                  showToastNotice('Failed to update Reel', true);
+                } catch (err: any) {
+                  showToastNotice(err?.response?.data?.message || 'Failed to update Reel', true);
                 } finally {
                   setSavingEdit(false);
                 }
