@@ -4,7 +4,8 @@ import prisma from '../prisma';
 
 const router = Router();
 
-const AUDIUS_APP_NAME = 'BesidesApp';
+const AUDIUS_DISCOVERY_API = (process.env.AUDIUS_DISCOVERY_API || 'https://api.audius.co').replace(/\/$/, '');
+const AUDIUS_APP_NAME = process.env.AUDIUS_APP_NAME || 'BesidesApp';
 const FALLBACK_HOSTS = [
   'https://discoveryprovider.audius.co',
   'https://discoveryprovider2.audius.co',
@@ -21,7 +22,7 @@ async function getAudiusHost(): Promise<string> {
   try {
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), 3500);
-    const resp = await fetch('https://api.audius.co', { signal: controller.signal });
+    const resp = await fetch(AUDIUS_DISCOVERY_API, { signal: controller.signal });
     clearTimeout(t);
     if (resp.ok) {
       const json: any = await resp.json();
