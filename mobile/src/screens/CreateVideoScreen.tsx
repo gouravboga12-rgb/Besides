@@ -38,8 +38,9 @@ import {
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import api, { fetchChallenges, fetchMusicTracks, presignReelUpload, publishReel } from '../services/api';
+import api, { ensureMusicTrack, fetchChallenges, fetchMusicTracks, presignReelUpload, publishReel } from '../services/api';
 import { LocationAutocompleteField, SelectedLocationValue } from '../components/LocationAutocompleteField';
+import { MusicPickerModal, MusicTrackItem } from '../components/MusicPickerModal';
 
 interface CreateVideoScreenProps {
   onClose: () => void;
@@ -193,6 +194,12 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(null);
   const [musicTracks, setMusicTracks] = useState<any[]>([]);
   const [selectedMusicId, setSelectedMusicId] = useState<string | null>(null);
+  const [selectedMusicTrack, setSelectedMusicTrack] = useState<MusicTrackItem | null>(null);
+  const [musicModalVisible, setMusicModalVisible] = useState(false);
+  const [musicStartOffset, setMusicStartOffset] = useState(0);
+  const [musicVolume, setMusicVolume] = useState(85);
+  const recordAudioRef = useRef<HTMLAudioElement | null>(null);
+  const editAudioRef = useRef<HTMLAudioElement | null>(null);
   const [locationVal, setLocationVal] = useState<SelectedLocationValue | null>(null);
 
   // People Tagging
@@ -227,6 +234,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       .catch(() => {});
     return () => {
       stopWebcam();
+      stopMusicPreviewAudio();
     };
   }, []);
 
@@ -259,7 +267,12 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     let cancelled = false;
     navigator.mediaDevices
       .getUserMedia({
-        video: { facingMode: cameraFacing },
+        video: {
+          facingMode: cameraFacing,
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 },
+        },
         audio: false,
       })
       .then((stream) => {
@@ -293,8 +306,26 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     };
   }, [videoUri, isRecording, cameraFacing]);
 
+  const stopMusicPreviewAudio = () => {
+    try {
+      if (recordAudioRef.current) {
+        recordAudioRef.current.pause();
+        recordAudioRef.current.src = '';
+        recordAudioRef.current = null;
+      }
+    } catch {}
+    try {
+      if (editAudioRef.current) {
+        editAudioRef.current.pause();
+        editAudioRef.current.src = '';
+        editAudioRef.current = null;
+      }
+    } catch {}
+  };
+
   const stopWebcam = () => {
     if (timerRef.current) clearInterval(timerRef.current);
+    stopMusicPreviewAudio();
     try {
       if (recorderRef.current && recorderRef.current.state !== 'inactive') {
         recorderRef.current.stop();
@@ -344,8 +375,17 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     try {
       stopPreviewStream();
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: cameraFacing },
-        audio: true,
+        video: {
+          facingMode: cameraFacing,
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 },
+        },
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
       });
       streamRef.current = stream;
       chunksRef.current = [];
@@ -368,8 +408,25 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           return false;
         }
       });
-      const rec = chosen ? new MediaRecorder(stream, { mimeType: chosen }) : new MediaRecorder(stream);
+      const rec = chosen
+        ? new MediaRecorder(stream, { mimeType: chosen, videoBitsPerSecond: 4500000 })
+        : new MediaRecorder(stream, { videoBitsPerSecond: 4500000 });
       recorderRef.current = rec;
+
+      // Sync-play selected background music during recording
+      if (selectedMusicTrack?.audioUrl && typeof window !== 'undefined' && typeof window.Audio !== 'undefined') {
+        try {
+          const recAudio = new window.Audio(selectedMusicTrack.audioUrl);
+          recAudio.crossOrigin = 'anonymous';
+          recAudio.currentTime = Math.max(0, musicStartOffset);
+          recAudio.volume = Math.max(0, Math.min(1, musicVolume / 100));
+          recAudio.loop = true;
+          recordAudioRef.current = recAudio;
+          recAudio.play().catch(() => {});
+        } catch {}
+      }
+
+      const maxDurationSec = studioDuration === '10m' ? 600 : studioDuration === '60s' ? 60 : 15;
       rec.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
       };
@@ -394,10 +451,10 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         setRecordSeconds((prev) => {
           const next = prev + 1;
           secondsRef.current = next;
-          if (next >= 60) {
+          if (next >= maxDurationSec) {
             stopWebcam();
             setIsRecording(false);
-            return 60;
+            return maxDurationSec;
           }
           return next;
         });
@@ -530,6 +587,18 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         if (locationVal?.longitude !== undefined) formData.append('longitude', String(locationVal.longitude));
         if (selectedChallengeId) formData.append('challengeId', selectedChallengeId);
         if (selectedMusicId) formData.append('musicTrackId', selectedMusicId);
+        if (selectedMusicTrack) {
+          formData.append('musicAudioUrl', selectedMusicTrack.audioUrl);
+          formData.append('musicTitle', selectedMusicTrack.title);
+          formData.append('musicArtist', selectedMusicTrack.artist);
+          if (selectedMusicTrack.coverUrl) formData.append('musicCoverUrl', selectedMusicTrack.coverUrl);
+          formData.append('musicDuration', String(selectedMusicTrack.duration || 30));
+          formData.append('musicStartOffset', String(musicStartOffset));
+          formData.append('musicVolume', String(musicVolume));
+        }
+        formData.append('originalVolume', String(originalVolume));
+        formData.append('trimStart', String(trimStart));
+        formData.append('trimEnd', String(trimEnd));
         formData.append('audience', audience);
         formData.append('commentsEnabled', String(commentsEnabled));
         formData.append('sharingEnabled', String(sharingEnabled));
@@ -576,6 +645,20 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         longitude: locationVal?.longitude ?? null,
         challengeId: selectedChallengeId,
         musicTrackId: selectedMusicId,
+        ...(selectedMusicTrack
+          ? {
+              musicAudioUrl: selectedMusicTrack.audioUrl,
+              musicTitle: selectedMusicTrack.title,
+              musicArtist: selectedMusicTrack.artist,
+              musicCoverUrl: selectedMusicTrack.coverUrl || null,
+              musicDuration: selectedMusicTrack.duration || 30,
+              musicStartOffset,
+              musicVolume,
+            }
+          : {}),
+        originalVolume,
+        trimStart,
+        trimEnd,
         audience,
         commentsEnabled,
         sharingEnabled,
@@ -609,10 +692,64 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !videoUri || musicModalVisible || publishing || !selectedMusicTrack?.audioUrl || musicVolume <= 0) {
+      try {
+        if (editAudioRef.current) {
+          editAudioRef.current.pause();
+          editAudioRef.current.src = '';
+          editAudioRef.current = null;
+        }
+      } catch {}
+      return;
+    }
+    if (typeof window !== 'undefined' && typeof window.Audio !== 'undefined') {
+      try {
+        const audio = new window.Audio(selectedMusicTrack.audioUrl);
+        audio.crossOrigin = 'anonymous';
+        audio.currentTime = Math.max(0, musicStartOffset);
+        audio.volume = Math.max(0, Math.min(1, musicVolume / 100));
+        audio.loop = true;
+        editAudioRef.current = audio;
+        audio.play().catch(() => {});
+      } catch {}
+    }
+    return () => {
+      try {
+        if (editAudioRef.current) {
+          editAudioRef.current.pause();
+          editAudioRef.current.src = '';
+          editAudioRef.current = null;
+        }
+      } catch {}
+    };
+  }, [videoUri, musicModalVisible, publishing, selectedMusicTrack?.id, musicStartOffset, musicVolume]);
+
+  const musicModalNode = (
+    <MusicPickerModal
+      visible={musicModalVisible}
+      onClose={() => setMusicModalVisible(false)}
+      selectedTrack={selectedMusicTrack}
+      onSelectTrack={(tr) => {
+        setSelectedMusicTrack(tr);
+        setSelectedMusicId(tr ? tr.id : null);
+        if (tr) {
+          void ensureMusicTrack(tr).catch(() => {});
+        }
+      }}
+      musicStartOffset={musicStartOffset}
+      onChangeStartOffset={setMusicStartOffset}
+      originalVolume={originalVolume}
+      onChangeOriginalVolume={setOriginalVolume}
+      musicVolume={musicVolume}
+      onChangeMusicVolume={setMusicVolume}
+    />
+  );
+
   // ==================== VIEW 1: TIKTOK-STYLE CAMERA & UPLOAD STUDIO ====================
   if (!videoUri) {
     const activeFilterColor = selectedFilter?.color || 'transparent';
-    const selectedTrackObj = musicTracks.find((m) => m.id === selectedMusicId);
+    const selectedTrackObj = selectedMusicTrack || musicTracks.find((m) => m.id === selectedMusicId);
     const cycleFilter = () => {
       const idx = FILTERS.findIndex((f) => f.id === selectedFilter?.id);
       const nextIdx = (idx + 1) % FILTERS.length;
@@ -720,13 +857,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               <X size={20} color="#FFFFFF" />
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={() => {
-                if (musicTracks.length > 0 && !selectedMusicId) {
-                  setSelectedMusicId(musicTracks[0].id);
-                } else {
-                  setSelectedMusicId(null);
-                }
-              }}
+              onPress={() => setMusicModalVisible(true)}
               style={styles.studioAddSoundPill}
               activeOpacity={0.85}
             >
@@ -931,6 +1062,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             </View>
           </View>
         </View>
+        {musicModalNode}
       </View>
     );
   }
@@ -1051,31 +1183,31 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           />
         </View>
 
-        {musicTracks.length > 0 && (
-          <>
-            <Text style={styles.sectionLabel}>Background Music / Sound</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-              <TouchableOpacity
-                onPress={() => setSelectedMusicId(null)}
-                style={[styles.chip, !selectedMusicId && styles.chipActive]}
-              >
-                <Text style={styles.chipText}>Original Sound</Text>
-              </TouchableOpacity>
-              {musicTracks.map((tr) => {
-                const active = selectedMusicId === tr.id;
-                return (
-                  <TouchableOpacity
-                    key={tr.id}
-                    onPress={() => setSelectedMusicId(active ? null : tr.id)}
-                    style={[styles.chip, active && styles.chipActive]}
-                  >
-                    <Text style={styles.chipText}>{tr.title} • {tr.artist}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </>
-        )}
+        <Text style={styles.sectionLabel}>Background Music / Sound</Text>
+        <TouchableOpacity
+          onPress={() => setMusicModalVisible(true)}
+          style={[styles.switchRow, { marginBottom: 12 }]}
+          activeOpacity={0.85}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+            <Music size={16} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.switchLabel} numberOfLines={1}>
+                {selectedMusicTrack
+                  ? `${selectedMusicTrack.title} • ${selectedMusicTrack.artist}`
+                  : 'Add or Change Music'}
+              </Text>
+              <Text style={{ color: '#94A3B8', fontSize: 11, marginTop: 2 }}>
+                {selectedMusicTrack
+                  ? `Start ${musicStartOffset}s • Music ${musicVolume}% • Mic ${originalVolume}%`
+                  : 'Browse trending songs, trim start & mix volume'}
+              </Text>
+            </View>
+          </View>
+          <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '800' }}>
+            {selectedMusicTrack ? 'Edit' : 'Browse'}
+          </Text>
+        </TouchableOpacity>
 
         {/* Title & Caption */}
         <Text style={styles.sectionLabel}>
@@ -1365,6 +1497,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           </TouchableOpacity>
         </View>
       </ScrollView>
+      {musicModalNode}
     </View>
   );
 };

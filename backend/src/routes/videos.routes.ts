@@ -8,6 +8,7 @@ import {
 import { upload } from '../utils/upload';
 import { uploadFileToStorage, createPresignedUploadUrl, deleteFromS3ByUrl } from '../utils/s3';
 import { getBatchRelationshipMap, getBlockedUserIds } from '../services/follow.service';
+import { mixVideoWithMusic } from '../utils/mediaMixer';
 
 const router = Router();
 
@@ -281,6 +282,16 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
       longitude,
       challengeId,
       musicTrackId,
+      musicAudioUrl,
+      musicTitle,
+      musicArtist,
+      musicCoverUrl,
+      musicDuration,
+      musicStartOffset,
+      musicVolume,
+      originalVolume,
+      trimStart,
+      trimEnd,
       audience = 'public',
       commentsEnabled = true,
       sharingEnabled = true,
@@ -296,6 +307,66 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
     }
 
     const finalStatus = status === 'draft' ? 'draft' : 'published';
+    let resolvedVideoUrl = String(videoUrl);
+    let resolvedOriginalS3Key = originalS3Key ? String(originalS3Key) : null;
+    const cleanMusicTrackId = musicTrackId ? String(musicTrackId).trim() : null;
+
+    let resolvedMusicStreamUrl: string | undefined = musicAudioUrl ? String(musicAudioUrl) : undefined;
+    if (cleanMusicTrackId) {
+      if (musicTitle) {
+        await prisma.musicTrack
+          .upsert({
+            where: { id: cleanMusicTrackId },
+            update: {
+              title: String(musicTitle).slice(0, 200),
+              artist: String(musicArtist || 'Unknown Artist').slice(0, 200),
+              ...(resolvedMusicStreamUrl ? { audioUrl: resolvedMusicStreamUrl } : {}),
+              ...(musicDuration ? { duration: Number(musicDuration) } : {}),
+              ...(musicCoverUrl ? { coverUrl: String(musicCoverUrl) } : {}),
+            },
+            create: {
+              id: cleanMusicTrackId,
+              title: String(musicTitle).slice(0, 200),
+              artist: String(musicArtist || 'Unknown Artist').slice(0, 200),
+              audioUrl:
+                resolvedMusicStreamUrl ||
+                `http://127.0.0.1:${process.env.PORT || 5000}/api/music/stream/${encodeURIComponent(cleanMusicTrackId)}`,
+              duration: Number(musicDuration) > 0 ? Number(musicDuration) : 30,
+              coverUrl: musicCoverUrl ? String(musicCoverUrl) : null,
+            },
+          })
+          .catch(() => {});
+      }
+      if (!resolvedMusicStreamUrl) {
+        const dbTrack = await prisma.musicTrack.findUnique({ where: { id: cleanMusicTrackId } }).catch(() => null);
+        resolvedMusicStreamUrl =
+          dbTrack?.audioUrl ||
+          `http://127.0.0.1:${process.env.PORT || 5000}/api/music/stream/${encodeURIComponent(cleanMusicTrackId)}`;
+      }
+    }
+
+    const needsMix =
+      Boolean(resolvedMusicStreamUrl && Number(musicVolume ?? 80) > 0) ||
+      Number(trimStart || 0) > 0 ||
+      (Number(trimEnd || 0) > 0 && Number(duration || 0) > 0 && Number(trimEnd) < Number(duration)) ||
+      (originalVolume !== undefined && Number(originalVolume) < 100);
+
+    if (needsMix) {
+      const mixed = await mixVideoWithMusic({
+        videoUrl: resolvedVideoUrl,
+        musicUrl: resolvedMusicStreamUrl,
+        musicStartOffset: Number(musicStartOffset || 0),
+        originalVolume: originalVolume !== undefined ? Number(originalVolume) : 100,
+        musicVolume: musicVolume !== undefined ? Number(musicVolume) : 80,
+        trimStart: Number(trimStart || 0),
+        trimEnd: Number(trimEnd || 0),
+      });
+      if (mixed?.videoUrl) {
+        resolvedVideoUrl = mixed.videoUrl;
+        if (mixed.s3Key) resolvedOriginalS3Key = mixed.s3Key;
+      }
+    }
+
     const captionStr = String(caption || '').trim();
     const extractedFromCaption = (captionStr.match(/#([a-zA-Z0-9_]+)/g) || []).map((t) =>
       t.slice(1).toLowerCase()
@@ -308,9 +379,9 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
     const video = await prisma.video.create({
       data: {
         userId,
-        videoUrl: String(videoUrl),
+        videoUrl: resolvedVideoUrl,
         thumbnailUrl: thumbnailUrl ? String(thumbnailUrl) : null,
-        originalS3Key: originalS3Key ? String(originalS3Key) : null,
+        originalS3Key: resolvedOriginalS3Key,
         thumbnailS3Key: thumbnailS3Key ? String(thumbnailS3Key) : null,
         title: title ? String(title).trim().slice(0, 120) : null,
         caption: captionStr || 'Shared on Besides',
@@ -438,6 +509,17 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
       latitude,
       longitude,
       challengeId,
+      musicTrackId,
+      musicAudioUrl,
+      musicTitle,
+      musicArtist,
+      musicCoverUrl,
+      musicDuration,
+      musicStartOffset,
+      musicVolume,
+      originalVolume,
+      trimStart,
+      trimEnd,
       audience = 'public',
       commentsEnabled = 'true',
       sharingEnabled = 'true',
@@ -464,6 +546,55 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
       return res.status(400).json({ success: false, message: 'Video file or videoUrl is required' });
     }
 
+    const cleanMusicTrackId = musicTrackId ? String(musicTrackId).trim() : null;
+    let resolvedMusicStreamUrl: string | undefined = musicAudioUrl ? String(musicAudioUrl) : undefined;
+    if (cleanMusicTrackId) {
+      if (musicTitle) {
+        await prisma.musicTrack
+          .upsert({
+            where: { id: cleanMusicTrackId },
+            update: {
+              title: String(musicTitle).slice(0, 200),
+              artist: String(musicArtist || 'Unknown Artist').slice(0, 200),
+              ...(resolvedMusicStreamUrl ? { audioUrl: resolvedMusicStreamUrl } : {}),
+            },
+            create: {
+              id: cleanMusicTrackId,
+              title: String(musicTitle).slice(0, 200),
+              artist: String(musicArtist || 'Unknown Artist').slice(0, 200),
+              audioUrl:
+                resolvedMusicStreamUrl ||
+                `http://127.0.0.1:${process.env.PORT || 5000}/api/music/stream/${encodeURIComponent(cleanMusicTrackId)}`,
+              duration: Number(musicDuration) > 0 ? Number(musicDuration) : 30,
+              coverUrl: musicCoverUrl ? String(musicCoverUrl) : null,
+            },
+          })
+          .catch(() => {});
+      }
+      if (!resolvedMusicStreamUrl) {
+        resolvedMusicStreamUrl = `http://127.0.0.1:${process.env.PORT || 5000}/api/music/stream/${encodeURIComponent(cleanMusicTrackId)}`;
+      }
+    }
+
+    const needsMix =
+      Boolean(resolvedMusicStreamUrl && Number(musicVolume ?? 80) > 0) ||
+      Number(trimStart || 0) > 0 ||
+      (originalVolume !== undefined && Number(originalVolume) < 100);
+    if (needsMix) {
+      const mixed = await mixVideoWithMusic({
+        videoUrl,
+        musicUrl: resolvedMusicStreamUrl,
+        musicStartOffset: Number(musicStartOffset || 0),
+        originalVolume: originalVolume !== undefined ? Number(originalVolume) : 100,
+        musicVolume: musicVolume !== undefined ? Number(musicVolume) : 80,
+        trimStart: Number(trimStart || 0),
+        trimEnd: Number(trimEnd || 0),
+      });
+      if (mixed?.videoUrl) {
+        videoUrl = mixed.videoUrl;
+      }
+    }
+
     const finalStatus = status === 'draft' ? 'draft' : 'published';
     const captionStr = String(caption || '').trim();
     const parseBool = (val: any, fallback = true) =>
@@ -487,6 +618,7 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
         latitude: latitude !== undefined && latitude !== '' ? Number(latitude) : null,
         longitude: longitude !== undefined && longitude !== '' ? Number(longitude) : null,
         challengeId: challengeId ? String(challengeId) : null,
+        musicTrackId: cleanMusicTrackId,
         audience: audience === 'followers' ? 'followers' : 'public',
         commentsEnabled: parseBool(commentsEnabled, true),
         sharingEnabled: parseBool(sharingEnabled, true),

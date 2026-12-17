@@ -219,9 +219,26 @@ export const fetchMyDrafts = async () => {
   return res.data?.drafts || [];
 };
 
-export const fetchMusicTracks = async () => {
-  const res = await api.get('/music');
+export const fetchMusicTracks = async (q?: string, genre?: string) => {
+  const res = await api.get('/music', {
+    params: {
+      ...(q ? { q } : {}),
+      ...(genre && genre !== 'Trending' && genre !== 'All' ? { genre } : {}),
+    },
+  });
   return res.data?.tracks || [];
+};
+
+export const ensureMusicTrack = async (track: {
+  id: string;
+  title: string;
+  artist?: string;
+  audioUrl?: string;
+  duration?: number;
+  coverUrl?: string | null;
+}) => {
+  const res = await api.post('/music/ensure', track);
+  return res.data?.track || track;
 };
 
 export const trackVideoView = async (videoId: string, watchDuration?: number, userId?: string) => {
