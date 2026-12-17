@@ -21,6 +21,7 @@ import {
   Globe,
   Hash,
   LayoutGrid,
+  Link2,
   Lock,
   Maximize2,
   Music,
@@ -35,6 +36,8 @@ import {
   Upload,
   UserPlus,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
@@ -196,6 +199,9 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [selectedMusicId, setSelectedMusicId] = useState<string | null>(null);
   const [selectedMusicTrack, setSelectedMusicTrack] = useState<MusicTrackItem | null>(null);
   const [musicModalVisible, setMusicModalVisible] = useState(false);
+  const [uploadChoiceVisible, setUploadChoiceVisible] = useState(false);
+  const [externalUrlInput, setExternalUrlInput] = useState('');
+  const [externalUrlError, setExternalUrlError] = useState<string | null>(null);
   const [musicStartOffset, setMusicStartOffset] = useState(0);
   const [musicVolume, setMusicVolume] = useState(85);
   const recordAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -518,6 +524,26 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     }
   };
 
+  const handleLoadExternalVideoUrl = async () => {
+    const cleaned = externalUrlInput.trim();
+    if (!/^https?:\/\/.+/i.test(cleaned)) {
+      setExternalUrlError('Enter a valid http:// or https:// video URL.');
+      return;
+    }
+    setExternalUrlError(null);
+    setUploadChoiceVisible(false);
+    setCameraError(null);
+    const meta = await captureVideoMetaAndThumb(cleaned);
+    setVideoFile(null);
+    setThumbBlob(meta.blob);
+    setVideoUri(cleaned);
+    const dur = Math.max(1, Math.round(meta.duration || 15));
+    setDurationSec(dur);
+    setTrimEnd(dur);
+    setFileSizeMb(0);
+    setDimensions({ width: meta.width || 720, height: meta.height || 1280 });
+  };
+
   const handlePublish = async (asDraft = false) => {
     if (!videoUri) return;
     setPublishError(null);
@@ -527,48 +553,53 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     setUploadProgress(15);
 
     try {
-      const blobToUpload =
-        videoFile || (await (await fetch(videoUri)).blob());
-      const rawContentType = blobToUpload.type || 'video/mp4';
-      const contentType = rawContentType.split(';')[0].trim().toLowerCase() || 'video/mp4';
-
-      // 1. Try direct S3 pre-signed PUT upload first
-      let finalVideoUrl = '';
+      const isExternalUrl = !videoFile && /^https?:\/\//i.test(videoUri);
+      let finalVideoUrl = isExternalUrl ? videoUri : '';
       let finalThumbUrl: string | null = null;
       let originalS3Key: string | null = null;
       let thumbnailS3Key: string | null = null;
       let s3UploadError: string | null = null;
 
-      try {
-        const presign = await presignReelUpload(contentType, 'image/jpeg');
-        if (presign?.video?.uploadUrl && presign?.video?.publicUrl) {
-          setUploadProgress(40);
-          const putContentType = presign.video.signedContentType || contentType;
-          const putVid = await fetch(presign.video.uploadUrl, {
-            method: 'PUT',
-            headers: { 'Content-Type': putContentType },
-            body: blobToUpload,
-          });
-          if (putVid.ok) {
-            finalVideoUrl = presign.video.publicUrl;
-            originalS3Key = presign.video.key;
-          } else {
-            s3UploadError = `S3 video upload failed (HTTP ${putVid.status})`;
-          }
-          if (thumbBlob && presign?.thumbnail?.uploadUrl && presign?.thumbnail?.publicUrl) {
-            const putThumb = await fetch(presign.thumbnail.uploadUrl, {
+      let blobToUpload: Blob | File | null = null;
+      let contentType = 'video/mp4';
+
+      if (!isExternalUrl) {
+        blobToUpload = videoFile || (await (await fetch(videoUri)).blob());
+        const rawContentType = blobToUpload.type || 'video/mp4';
+        contentType = rawContentType.split(';')[0].trim().toLowerCase() || 'video/mp4';
+
+        // 1. Try direct S3 pre-signed PUT upload first
+        try {
+          const presign = await presignReelUpload(contentType, 'image/jpeg');
+          if (presign?.video?.uploadUrl && presign?.video?.publicUrl) {
+            setUploadProgress(40);
+            const putContentType = presign.video.signedContentType || contentType;
+            const putVid = await fetch(presign.video.uploadUrl, {
               method: 'PUT',
-              headers: { 'Content-Type': presign.thumbnail.signedContentType || 'image/jpeg' },
-              body: thumbBlob,
+              headers: { 'Content-Type': putContentType },
+              body: blobToUpload,
             });
-            if (putThumb.ok) {
-              finalThumbUrl = presign.thumbnail.publicUrl;
-              thumbnailS3Key = presign.thumbnail.key;
+            if (putVid.ok) {
+              finalVideoUrl = presign.video.publicUrl;
+              originalS3Key = presign.video.key;
+            } else {
+              s3UploadError = `S3 video upload failed (HTTP ${putVid.status})`;
+            }
+            if (thumbBlob && presign?.thumbnail?.uploadUrl && presign?.thumbnail?.publicUrl) {
+              const putThumb = await fetch(presign.thumbnail.uploadUrl, {
+                method: 'PUT',
+                headers: { 'Content-Type': presign.thumbnail.signedContentType || 'image/jpeg' },
+                body: thumbBlob,
+              });
+              if (putThumb.ok) {
+                finalThumbUrl = presign.thumbnail.publicUrl;
+                thumbnailS3Key = presign.thumbnail.key;
+              }
             }
           }
+        } catch (e: any) {
+          s3UploadError = e?.message || 'Direct S3 upload error';
         }
-      } catch (e: any) {
-        s3UploadError = e?.message || 'Direct S3 upload error';
       }
 
       setUploadProgress(75);
@@ -1028,7 +1059,10 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             <View style={styles.studioShutterRow}>
               <TouchableOpacity
                 style={styles.studioGalleryBtn}
-                onPress={handlePickVideo}
+                onPress={() => {
+                  setExternalUrlError(null);
+                  setUploadChoiceVisible(true);
+                }}
                 activeOpacity={0.85}
               >
                 <Upload size={18} color="#FFFFFF" />
@@ -1084,6 +1118,86 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             </View>
           </View>
         </View>
+        {uploadChoiceVisible && (
+          <View
+            style={{
+              ...StyleSheet.absoluteFillObject,
+              backgroundColor: 'rgba(0,0,0,0.7)',
+              zIndex: 180,
+              justifyContent: 'flex-end',
+            }}
+          >
+            <View
+              style={{
+                backgroundColor: '#0D0B16',
+                borderTopLeftRadius: 22,
+                borderTopRightRadius: 22,
+                borderTopWidth: 1,
+                borderColor: 'rgba(236,72,153,0.3)',
+                padding: 18,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>Upload or Add External Video</Text>
+                <TouchableOpacity onPress={() => setUploadChoiceVisible(false)}>
+                  <X size={18} color="#94A3B8" />
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => {
+                  setUploadChoiceVisible(false);
+                  void handlePickVideo();
+                }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  backgroundColor: 'rgba(236,72,153,0.16)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(236,72,153,0.4)',
+                  borderRadius: 12,
+                  padding: 13,
+                  marginBottom: 12,
+                }}
+              >
+                <Upload size={18} color="#EC4899" />
+                <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700' }}>Upload Video from Device</Text>
+              </TouchableOpacity>
+
+              <Text style={{ color: '#CBD5E1', fontSize: 12, fontWeight: '700', marginBottom: 6 }}>
+                Or paste an external video URL (.mp4 / .webm)
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                <View style={[styles.inputRow, { flex: 1, marginBottom: 0 }]}>
+                  <Link2 size={15} color="#94A3B8" style={{ marginRight: 8 }} />
+                  <TextInput
+                    value={externalUrlInput}
+                    onChangeText={setExternalUrlInput}
+                    placeholder="https://example.com/video.mp4"
+                    placeholderTextColor="#64748B"
+                    autoCapitalize="none"
+                    style={styles.input}
+                  />
+                </View>
+                <TouchableOpacity
+                  onPress={() => void handleLoadExternalVideoUrl()}
+                  style={{
+                    backgroundColor: colors.primary,
+                    paddingHorizontal: 14,
+                    paddingVertical: 11,
+                    borderRadius: 12,
+                  }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>Load</Text>
+                </TouchableOpacity>
+              </View>
+              {externalUrlError && (
+                <Text style={{ color: '#FCA5A5', fontSize: 12, marginTop: 6 }}>{externalUrlError}</Text>
+              )}
+            </View>
+          </View>
+        )}
         {musicModalNode}
       </View>
     );
@@ -1138,6 +1252,33 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               {durationSec}s {fileSizeMb > 0 ? `• ${fileSizeMb} MB` : ''} • {dimensions.width}×{dimensions.height}
             </Text>
           </View>
+          <TouchableOpacity
+            onPress={() => setOriginalVolume((v) => (v === 0 ? 100 : 0))}
+            activeOpacity={0.85}
+            style={{
+              position: 'absolute',
+              top: 10,
+              right: 10,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              backgroundColor: originalVolume === 0 ? 'rgba(239,68,68,0.82)' : 'rgba(15,23,42,0.82)',
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: 'rgba(255,255,255,0.2)',
+            }}
+          >
+            {originalVolume === 0 ? (
+              <VolumeX size={14} color="#FFFFFF" />
+            ) : (
+              <Volume2 size={14} color="#00F2FE" />
+            )}
+            <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+              {originalVolume === 0 ? 'Muted' : 'Unmuted'}
+            </Text>
+          </TouchableOpacity>
         </View>
 
         {/* Filters */}
