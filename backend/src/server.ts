@@ -2,6 +2,7 @@ import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
+import compression from 'compression';
 import dotenv from 'dotenv';
 import path from 'path';
 
@@ -36,6 +37,14 @@ const io = new Server(server, {
 });
 
 app.use(cors());
+app.use(
+  compression({
+    filter: (req, res) => {
+      if (req.path.startsWith('/api/music/stream')) return false;
+      return compression.filter(req, res);
+    },
+  })
+);
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
