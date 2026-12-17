@@ -219,6 +219,18 @@ export const fetchMyDrafts = async () => {
   return res.data?.drafts || [];
 };
 
+export const resolveMusicStreamUrl = (track?: { id?: string; audioUrl?: string; streamPath?: string } | null): string => {
+  if (!track) return '';
+  const streamPath = track.streamPath || (track.id ? `/api/music/stream/${encodeURIComponent(track.id)}` : '');
+  const base = String(api.defaults.baseURL || '/api').replace(/\/+$/, '');
+  if (base.startsWith('http://') || base.startsWith('https://')) {
+    const origin = base.replace(/\/api$/, '');
+    return streamPath ? `${origin}${streamPath}` : track.audioUrl || '';
+  }
+  // Relative '/api' on Vercel HTTPS: keep same-origin relative path to avoid Mixed Content blocks
+  return streamPath || track.audioUrl || '';
+};
+
 export const fetchMusicTracks = async (q?: string, genre?: string) => {
   const res = await api.get('/music', {
     params: {

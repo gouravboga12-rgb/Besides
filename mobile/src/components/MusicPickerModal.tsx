@@ -14,13 +14,14 @@ import {
 import { Audio } from 'expo-av';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check, Music, Pause, Play, Search, Sliders, Volume2, X } from 'lucide-react-native';
-import { fetchMusicTracks } from '../services/api';
+import { fetchMusicTracks, resolveMusicStreamUrl } from '../services/api';
 
 export interface MusicTrackItem {
   id: string;
   title: string;
   artist: string;
   audioUrl: string;
+  streamPath?: string;
   duration: number;
   coverUrl?: string | null;
   genre?: string;
@@ -71,7 +72,7 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
   const webAudioRef = useRef<HTMLAudioElement | null>(null);
   const nativeSoundRef = useRef<Audio.Sound | null>(null);
 
-  const stopPreview = async () => {
+  const stopPreviewSync = () => {
     setPlayingId(null);
     if (Platform.OS === 'web') {
       try {
@@ -81,15 +82,20 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
           webAudioRef.current = null;
         }
       } catch {}
-      return;
     }
-    try {
-      if (nativeSoundRef.current) {
-        await nativeSoundRef.current.stopAsync();
-        await nativeSoundRef.current.unloadAsync();
-        nativeSoundRef.current = null;
-      }
-    } catch {}
+  };
+
+  const stopPreview = async () => {
+    stopPreviewSync();
+    if (Platform.OS !== 'web') {
+      try {
+        if (nativeSoundRef.current) {
+          await nativeSoundRef.current.stopAsync();
+          await nativeSoundRef.current.unloadAsync();
+          nativeSoundRef.current = null;
+        }
+      } catch {}
+    }
   };
 
   useEffect(() => {
@@ -133,28 +139,46 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
       await stopPreview();
       return;
     }
-    await stopPreview();
-    setPlayingId(track.id);
 
-    if (Platform.OS === 'web' && typeof Audio !== 'undefined') {
+    const playUrl = resolveMusicStreamUrl(track);
+    if (!playUrl) return;
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.Audio !== 'undefined') {
+      stopPreviewSync();
+      setPlayingId(track.id);
       try {
-        const audio = new window.Audio(track.audioUrl);
-        audio.crossOrigin = 'anonymous';
-        audio.currentTime = Math.max(0, startSec);
+        const audio = new window.Audio(playUrl);
+        audio.preload = 'auto';
         audio.volume = Math.max(0.1, Math.min(1, musicVolume / 100));
+        if (startSec > 0) {
+          audio.addEventListener(
+            'loadedmetadata',
+            () => {
+              try {
+                audio.currentTime = startSec;
+              } catch {}
+            },
+            { once: true }
+          );
+        }
         audio.onended = () => setPlayingId(null);
         audio.onerror = () => setPlayingId(null);
         webAudioRef.current = audio;
-        await audio.play();
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => setPlayingId(null));
+        }
       } catch {
         setPlayingId(null);
       }
       return;
     }
 
+    await stopPreview();
+    setPlayingId(track.id);
     try {
       const { sound } = await Audio.Sound.createAsync(
-        { uri: track.audioUrl },
+        { uri: playUrl },
         { shouldPlay: true, positionMillis: Math.max(0, startSec * 1000), volume: musicVolume / 100 }
       );
       nativeSoundRef.current = sound;
@@ -166,10 +190,11 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
     }
   };
 
-  return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+  if (!visible) return null;
+
+  const sheetContent = (
+    <View style={styles.backdrop}>
+      <View style={styles.sheet}>
           {/* Header */}
           <View style={styles.header}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -416,11 +441,28 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
           )}
         </View>
       </View>
+  );
+
+  if (Platform.OS === 'web') {
+    return <View style={styles.webFrameOverlay}>{sheetContent}</View>;
+  }
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      {sheetContent}
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
+  webFrameOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 200,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.62)',

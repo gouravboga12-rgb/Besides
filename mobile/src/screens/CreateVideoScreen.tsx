@@ -38,7 +38,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import api, { ensureMusicTrack, fetchChallenges, fetchMusicTracks, presignReelUpload, publishReel } from '../services/api';
+import api, { ensureMusicTrack, fetchChallenges, fetchMusicTracks, presignReelUpload, publishReel, resolveMusicStreamUrl } from '../services/api';
 import { LocationAutocompleteField, SelectedLocationValue } from '../components/LocationAutocompleteField';
 import { MusicPickerModal, MusicTrackItem } from '../components/MusicPickerModal';
 
@@ -414,11 +414,22 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       recorderRef.current = rec;
 
       // Sync-play selected background music during recording
-      if (selectedMusicTrack?.audioUrl && typeof window !== 'undefined' && typeof window.Audio !== 'undefined') {
+      const recMusicUrl = resolveMusicStreamUrl(selectedMusicTrack);
+      if (recMusicUrl && typeof window !== 'undefined' && typeof window.Audio !== 'undefined') {
         try {
-          const recAudio = new window.Audio(selectedMusicTrack.audioUrl);
-          recAudio.crossOrigin = 'anonymous';
-          recAudio.currentTime = Math.max(0, musicStartOffset);
+          const recAudio = new window.Audio(recMusicUrl);
+          recAudio.preload = 'auto';
+          if (musicStartOffset > 0) {
+            recAudio.addEventListener(
+              'loadedmetadata',
+              () => {
+                try {
+                  recAudio.currentTime = musicStartOffset;
+                } catch {}
+              },
+              { once: true }
+            );
+          }
           recAudio.volume = Math.max(0, Math.min(1, musicVolume / 100));
           recAudio.loop = true;
           recordAudioRef.current = recAudio;
@@ -703,11 +714,22 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       } catch {}
       return;
     }
-    if (typeof window !== 'undefined' && typeof window.Audio !== 'undefined') {
+    const editMusicUrl = resolveMusicStreamUrl(selectedMusicTrack);
+    if (editMusicUrl && typeof window !== 'undefined' && typeof window.Audio !== 'undefined') {
       try {
-        const audio = new window.Audio(selectedMusicTrack.audioUrl);
-        audio.crossOrigin = 'anonymous';
-        audio.currentTime = Math.max(0, musicStartOffset);
+        const audio = new window.Audio(editMusicUrl);
+        audio.preload = 'auto';
+        if (musicStartOffset > 0) {
+          audio.addEventListener(
+            'loadedmetadata',
+            () => {
+              try {
+                audio.currentTime = musicStartOffset;
+              } catch {}
+            },
+            { once: true }
+          );
+        }
         audio.volume = Math.max(0, Math.min(1, musicVolume / 100));
         audio.loop = true;
         editAudioRef.current = audio;
