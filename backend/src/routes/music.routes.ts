@@ -70,6 +70,7 @@ function mapAudiusTrack(t: any, req: Request) {
     playCount: Number(t?.play_count || 0),
     audioUrl: `${baseUrl}/api/music/stream/${encodeURIComponent(id)}`,
     streamPath: `/api/music/stream/${encodeURIComponent(id)}`,
+    directStreamUrl: `${FALLBACK_HOSTS[0]}/v1/tracks/${encodeURIComponent(rawId)}/stream?app_name=${AUDIUS_APP_NAME}`,
     source: 'audius',
   };
 }
@@ -79,7 +80,7 @@ router.get('/', async (req: Request, res: Response) => {
   try {
     const q = String(req.query.q || '').trim();
     const genre = String(req.query.genre || '').trim();
-    const limit = Math.min(Math.max(parseInt(String(req.query.limit || '30'), 10) || 30, 1), 50);
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit || '20'), 10) || 20, 1), 50);
 
     // 1. Always load local Prisma tracks so existing DB tracks stay available
     const allLocalTracks = await prisma.musicTrack.findMany({ take: 50 });

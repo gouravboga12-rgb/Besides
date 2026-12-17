@@ -22,6 +22,7 @@ export interface MusicTrackItem {
   artist: string;
   audioUrl: string;
   streamPath?: string;
+  directStreamUrl?: string;
   duration: number;
   coverUrl?: string | null;
   genre?: string;
@@ -67,18 +68,28 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
   const [tracks, setTracks] = useState<MusicTrackItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [bufferingId, setBufferingId] = useState<string | null>(null);
   const [tab, setTab] = useState<'browse' | 'mix'>('browse');
 
   const webAudioRef = useRef<HTMLAudioElement | null>(null);
   const nativeSoundRef = useRef<Audio.Sound | null>(null);
+  const playReqIdRef = useRef(0);
 
   const stopPreviewSync = () => {
+    playReqIdRef.current += 1;
     setPlayingId(null);
+    setBufferingId(null);
     if (Platform.OS === 'web') {
       try {
-        if (webAudioRef.current) {
-          webAudioRef.current.pause();
-          webAudioRef.current.src = '';
+        const old = webAudioRef.current;
+        if (old) {
+          old.onended = null;
+          old.onerror = null;
+          old.onplaying = null;
+          old.onwaiting = null;
+          old.oncanplay = null;
+          old.pause();
+          old.src = '';
           webAudioRef.current = null;
         }
       } catch {}
@@ -135,7 +146,7 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
   }, []);
 
   const togglePlayPreview = async (track: MusicTrackItem, startSec = 0) => {
-    if (playingId === track.id) {
+    if (playingId === track.id || bufferingId === track.id) {
       await stopPreview();
       return;
     }
@@ -145,7 +156,9 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
 
     if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.Audio !== 'undefined') {
       stopPreviewSync();
+      const reqId = playReqIdRef.current;
       setPlayingId(track.id);
+      setBufferingId(track.id);
       try {
         const audio = new window.Audio(playUrl);
         audio.preload = 'auto';
@@ -154,6 +167,7 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
           audio.addEventListener(
             'loadedmetadata',
             () => {
+              if (playReqIdRef.current !== reqId) return;
               try {
                 audio.currentTime = startSec;
               } catch {}
@@ -161,32 +175,71 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
             { once: true }
           );
         }
-        audio.onended = () => setPlayingId(null);
-        audio.onerror = () => setPlayingId(null);
+        audio.onplaying = () => {
+          if (playReqIdRef.current !== reqId) return;
+          setBufferingId(null);
+          setPlayingId(track.id);
+        };
+        audio.onwaiting = () => {
+          if (playReqIdRef.current !== reqId) return;
+          setBufferingId(track.id);
+        };
+        audio.onended = () => {
+          if (playReqIdRef.current !== reqId) return;
+          setBufferingId(null);
+          setPlayingId(null);
+        };
+        audio.onerror = () => {
+          if (playReqIdRef.current !== reqId) return;
+          setBufferingId(null);
+          setPlayingId(null);
+        };
         webAudioRef.current = audio;
         const p = audio.play();
         if (p && typeof p.catch === 'function') {
-          p.catch(() => setPlayingId(null));
+          p.catch(() => {
+            if (playReqIdRef.current !== reqId) return;
+            setBufferingId(null);
+            setPlayingId(null);
+          });
         }
       } catch {
-        setPlayingId(null);
+        if (playReqIdRef.current === reqId) {
+          setBufferingId(null);
+          setPlayingId(null);
+        }
       }
       return;
     }
 
     await stopPreview();
+    const reqId = playReqIdRef.current;
     setPlayingId(track.id);
+    setBufferingId(track.id);
     try {
       const { sound } = await Audio.Sound.createAsync(
         { uri: playUrl },
         { shouldPlay: true, positionMillis: Math.max(0, startSec * 1000), volume: musicVolume / 100 }
       );
+      if (playReqIdRef.current !== reqId) {
+        sound.stopAsync().catch(() => {});
+        sound.unloadAsync().catch(() => {});
+        return;
+      }
       nativeSoundRef.current = sound;
+      setBufferingId(null);
       sound.setOnPlaybackStatusUpdate((st: any) => {
-        if (st?.didJustFinish) setPlayingId(null);
+        if (playReqIdRef.current !== reqId) return;
+        if (st?.didJustFinish) {
+          setBufferingId(null);
+          setPlayingId(null);
+        }
       });
     } catch {
-      setPlayingId(null);
+      if (playReqIdRef.current === reqId) {
+        setBufferingId(null);
+        setPlayingId(null);
+      }
     }
   };
 
@@ -399,7 +452,13 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
                             </View>
                           )}
                           <View style={styles.playOverlay}>
-                            {isPlaying ? <Pause size={14} color="#FFFFFF" /> : <Play size={14} color="#FFFFFF" />}
+                            {bufferingId === tr.id ? (
+                              <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : isPlaying ? (
+                              <Pause size={14} color="#FFFFFF" />
+                            ) : (
+                              <Play size={14} color="#FFFFFF" />
+                            )}
                           </View>
                         </TouchableOpacity>
 

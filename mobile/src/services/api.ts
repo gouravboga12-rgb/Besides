@@ -219,8 +219,11 @@ export const fetchMyDrafts = async () => {
   return res.data?.drafts || [];
 };
 
-export const resolveMusicStreamUrl = (track?: { id?: string; audioUrl?: string; streamPath?: string } | null): string => {
+export const resolveMusicStreamUrl = (track?: { id?: string; audioUrl?: string; streamPath?: string; directStreamUrl?: string } | null): string => {
   if (!track) return '';
+  if (track.directStreamUrl && track.directStreamUrl.startsWith('https://')) {
+    return track.directStreamUrl;
+  }
   const streamPath = track.streamPath || (track.id ? `/api/music/stream/${encodeURIComponent(track.id)}` : '');
   const base = String(api.defaults.baseURL || '/api').replace(/\/+$/, '');
   if (base.startsWith('http://') || base.startsWith('https://')) {
