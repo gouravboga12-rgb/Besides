@@ -325,34 +325,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const miniPanResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: (_, gestureState) =>
+        Math.abs(gestureState.dx) > 5 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
       onMoveShouldSetPanResponder: (_, gestureState) =>
-        Math.abs(gestureState.dx) > 6 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
+        Math.abs(gestureState.dx) > 5 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
+      onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
         lastScrubX.current = 0;
       },
       onPanResponderMove: (_, gestureState) => {
-        miniCardPanX.setValue(gestureState.dx * 0.65);
+        miniCardPanX.setValue(Math.max(-36, Math.min(36, gestureState.dx * 0.6)));
         const diff = gestureState.dx - lastScrubX.current;
-        // Step card-by-card if user continues dragging
-        if (Math.abs(diff) >= 28) {
+        if (Math.abs(diff) >= 24) {
           const step = diff > 0 ? -1 : 1;
           setMiniDeckIndex((prev) => getNextDifferentMiniIndex(prev, step as 1 | -1));
           lastScrubX.current = gestureState.dx;
         }
       },
       onPanResponderRelease: (_, gestureState) => {
-        // If a single swipe occurred without triggering continuous step
         if (lastScrubX.current === 0) {
-          if (gestureState.dx < -18) {
+          if (gestureState.dx < -14) {
             setMiniDeckIndex((prev) => getNextDifferentMiniIndex(prev, 1));
-          } else if (gestureState.dx > 18) {
+          } else if (gestureState.dx > 14) {
             setMiniDeckIndex((prev) => getNextDifferentMiniIndex(prev, -1));
           }
         }
         Animated.spring(miniCardPanX, {
           toValue: 0,
           friction: 7,
-          tension: 60,
+          tension: 65,
           useNativeDriver: false,
         }).start();
       },
@@ -360,7 +361,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         Animated.spring(miniCardPanX, {
           toValue: 0,
           friction: 7,
-          tension: 60,
+          tension: 65,
           useNativeDriver: false,
         }).start();
       },
@@ -690,8 +691,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const maxLen = activeDeckLenRef.current;
     if (deckActiveIndexRef.current < maxLen - 1) {
       Animated.timing(deckPanX, {
-        toValue: -CARD_WIDTH - 60,
-        duration: 180,
+        toValue: -170,
+        duration: 140,
         useNativeDriver: false,
       }).start(() => {
         deckPanX.setValue(0);
@@ -708,8 +709,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const prevCard = () => {
     if (deckActiveIndexRef.current > 0) {
       Animated.timing(deckPanX, {
-        toValue: CARD_WIDTH + 60,
-        duration: 180,
+        toValue: 170,
+        duration: 140,
         useNativeDriver: false,
       }).start(() => {
         deckPanX.setValue(0);
@@ -1432,10 +1433,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         ]}
         {...miniPanResponder.panHandlers}
       >
-        {/* Stacked Cards behind to the LEFT */}
+        {/* Stacked Cards behind to the LEFT (sequential layers) */}
+        {safeIdx > 1 && (
+          <View style={styles.miniStackLeft2} pointerEvents="none">
+            {renderMiniReplyVisual(replyList[safeIdx - 2], styles.miniStackImg, 4)}
+            <View style={styles.miniStackTintDark} />
+          </View>
+        )}
         {safeIdx > 0 && (
           <View style={styles.miniStackLeft1} pointerEvents="none">
-            {renderMiniReplyVisual(replyList[safeIdx - 1], styles.miniStackImg, 0)}
+            {renderMiniReplyVisual(replyList[safeIdx - 1], styles.miniStackImg, 2)}
             <View style={styles.miniStackTint} />
           </View>
         )}
@@ -1562,7 +1569,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {
           rotate: deckPanX.interpolate({
             inputRange: [-300, 0, 300],
-            outputRange: ['-8deg', '0deg', '8deg'],
+            outputRange: ['-5deg', '0deg', '5deg'],
             extrapolate: 'clamp',
           }),
         },
@@ -1576,7 +1583,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       ];
       cardOpacity = deckPanX.interpolate({
         inputRange: [-320, -180, 0, 180, 320],
-        outputRange: [0.25, 0.95, 1, 0.95, 0.25],
+        outputRange: [0.45, 0.96, 1, 0.96, 0.45],
         extrapolate: 'clamp',
       });
     } else if (diff === 1) {
@@ -1585,21 +1592,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {
           translateX: deckPanX.interpolate({
             inputRange: [-250, 0],
-            outputRange: [0, 20],
+            outputRange: [0, 26],
             extrapolate: 'clamp',
           }),
         },
         {
           scale: deckPanX.interpolate({
             inputRange: [-250, 0],
-            outputRange: [1, 0.95],
+            outputRange: [1, 0.94],
             extrapolate: 'clamp',
           }),
         },
       ];
       cardOpacity = deckPanX.interpolate({
         inputRange: [-250, 0],
-        outputRange: [1, 0.92],
+        outputRange: [1, 0.88],
         extrapolate: 'clamp',
       });
     } else if (diff === 2) {
@@ -1608,21 +1615,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {
           translateX: deckPanX.interpolate({
             inputRange: [-250, 0],
-            outputRange: [20, 38],
+            outputRange: [26, 46],
             extrapolate: 'clamp',
           }),
         },
         {
           scale: deckPanX.interpolate({
             inputRange: [-250, 0],
-            outputRange: [0.95, 0.90],
+            outputRange: [0.94, 0.88],
             extrapolate: 'clamp',
           }),
         },
       ];
       cardOpacity = deckPanX.interpolate({
         inputRange: [-250, 0],
-        outputRange: [0.92, 0.75],
+        outputRange: [0.88, 0.68],
         extrapolate: 'clamp',
       });
     } else if (diff === 3) {
@@ -1631,44 +1638,90 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {
           translateX: deckPanX.interpolate({
             inputRange: [-250, 0],
-            outputRange: [38, 54],
+            outputRange: [46, 62],
             extrapolate: 'clamp',
           }),
         },
         {
           scale: deckPanX.interpolate({
             inputRange: [-250, 0],
-            outputRange: [0.90, 0.85],
+            outputRange: [0.88, 0.82],
             extrapolate: 'clamp',
           }),
         },
       ];
       cardOpacity = deckPanX.interpolate({
         inputRange: [-250, 0],
-        outputRange: [0.75, 0.52],
+        outputRange: [0.68, 0.45],
         extrapolate: 'clamp',
       });
     } else if (diff === -1) {
-      cardZIndex = 25;
+      cardZIndex = 30;
       cardTransform = [
         {
           translateX: deckPanX.interpolate({
             inputRange: [0, 250],
-            outputRange: [-22, 0],
+            outputRange: [-26, 0],
             extrapolate: 'clamp',
           }),
         },
         {
           scale: deckPanX.interpolate({
             inputRange: [0, 250],
-            outputRange: [0.95, 1],
+            outputRange: [0.94, 1],
             extrapolate: 'clamp',
           }),
         },
       ];
       cardOpacity = deckPanX.interpolate({
         inputRange: [0, 250],
-        outputRange: [0.65, 1],
+        outputRange: [0.88, 1],
+        extrapolate: 'clamp',
+      });
+    } else if (diff === -2) {
+      cardZIndex = 20;
+      cardTransform = [
+        {
+          translateX: deckPanX.interpolate({
+            inputRange: [0, 250],
+            outputRange: [-46, -26],
+            extrapolate: 'clamp',
+          }),
+        },
+        {
+          scale: deckPanX.interpolate({
+            inputRange: [0, 250],
+            outputRange: [0.88, 0.94],
+            extrapolate: 'clamp',
+          }),
+        },
+      ];
+      cardOpacity = deckPanX.interpolate({
+        inputRange: [0, 250],
+        outputRange: [0.68, 0.88],
+        extrapolate: 'clamp',
+      });
+    } else if (diff === -3) {
+      cardZIndex = 10;
+      cardTransform = [
+        {
+          translateX: deckPanX.interpolate({
+            inputRange: [0, 250],
+            outputRange: [-62, -46],
+            extrapolate: 'clamp',
+          }),
+        },
+        {
+          scale: deckPanX.interpolate({
+            inputRange: [0, 250],
+            outputRange: [0.82, 0.88],
+            extrapolate: 'clamp',
+          }),
+        },
+      ];
+      cardOpacity = deckPanX.interpolate({
+        inputRange: [0, 250],
+        outputRange: [0.45, 0.68],
         extrapolate: 'clamp',
       });
     }
@@ -1690,9 +1743,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             styles.floatingDeckCard,
             {
               borderColor: isActive
-                ? 'rgba(224, 40, 125, 0.75)'
-                : 'rgba(255, 255, 255, 0.16)',
-              shadowColor: colors.primary,
+                ? 'rgba(255, 255, 255, 0.22)'
+                : 'rgba(255, 255, 255, 0.12)',
+              shadowColor: '#000000',
             },
           ]}
           onPress={() => {
@@ -1946,7 +1999,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     if (deckActiveIndex + 1 < deckList.length) {
       list.push({ item: deckList[deckActiveIndex + 1], index: deckActiveIndex + 1, diff: 1 });
     }
-    // Left peeking card (diff = -1)
+    // Left peeking cards (diff < 0): render from furthest (diff = -3) to closest (diff = -1)
+    if (deckActiveIndex - 3 >= 0) {
+      list.push({ item: deckList[deckActiveIndex - 3], index: deckActiveIndex - 3, diff: -3 });
+    }
+    if (deckActiveIndex - 2 >= 0) {
+      list.push({ item: deckList[deckActiveIndex - 2], index: deckActiveIndex - 2, diff: -2 });
+    }
     if (deckActiveIndex - 1 >= 0) {
       list.push({ item: deckList[deckActiveIndex - 1], index: deckActiveIndex - 1, diff: -1 });
     }
@@ -2994,29 +3053,29 @@ const styles = StyleSheet.create({
   floatingMiniPreviewDeck: {
     position: 'absolute',
     bottom: 84,
-    right: 4,
-    width: 112,
-    height: 128,
+    right: 8,
+    width: 120,
+    height: 124,
     zIndex: 300,
     alignItems: 'center',
     justifyContent: 'center',
-    ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none' } : {}),
+    ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none', touchAction: 'none' } : {}),
   },
   floatingMiniPreviewDeckBehind: {
     zIndex: 120,
     opacity: 0.38,
-    right: 6,
+    right: 8,
     bottom: 76,
     transform: [{ scale: 0.92 }],
   },
   miniCardMain: {
-    width: 82,
-    height: 118,
-    marginTop: 10,
+    width: 74,
+    height: 98,
+    marginTop: 18,
     borderRadius: 16,
     overflow: 'hidden',
-    borderWidth: 1.6,
-    borderColor: 'rgba(255, 255, 255, 0.75)',
+    borderWidth: 1.4,
+    borderColor: 'rgba(255, 255, 255, 0.55)',
     backgroundColor: '#1E1836',
     position: 'relative',
     zIndex: 15,
@@ -3064,35 +3123,35 @@ const styles = StyleSheet.create({
   },
   miniStackLeft1: {
     position: 'absolute',
-    left: 7,
-    top: 6,
-    width: 94,
-    height: 112,
-    borderRadius: 17,
+    left: 11,
+    top: 24,
+    width: 68,
+    height: 88,
+    borderRadius: 14,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     zIndex: 10,
   },
   miniStackLeft2: {
     position: 'absolute',
-    left: 1,
-    top: 10,
-    width: 94,
-    height: 104,
-    borderRadius: 16,
+    left: 3,
+    top: 28,
+    width: 64,
+    height: 80,
+    borderRadius: 13,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     zIndex: 8,
   },
   miniStackLeft3: {
     position: 'absolute',
-    left: -5,
-    top: 14,
-    width: 94,
-    height: 96,
-    borderRadius: 15,
+    left: -3,
+    top: 32,
+    width: 60,
+    height: 72,
+    borderRadius: 12,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
@@ -3102,11 +3161,11 @@ const styles = StyleSheet.create({
   // Right stack layers
   miniStackRight1: {
     position: 'absolute',
-    right: 6,
-    top: 14,
-    width: 82,
-    height: 110,
-    borderRadius: 15,
+    right: 11,
+    top: 24,
+    width: 68,
+    height: 88,
+    borderRadius: 14,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.22)',
@@ -3114,11 +3173,11 @@ const styles = StyleSheet.create({
   },
   miniStackRight2: {
     position: 'absolute',
-    right: 0,
-    top: 18,
-    width: 82,
-    height: 102,
-    borderRadius: 14,
+    right: 3,
+    top: 28,
+    width: 64,
+    height: 80,
+    borderRadius: 13,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.14)',
@@ -3271,11 +3330,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 200,
+    ...(Platform.OS === 'web' ? { touchAction: 'none', userSelect: 'none' } : {}),
   },
   stackedDeckContainer: {
-    width: CARD_WIDTH + 72,
+    width: '100%',
     height: CARD_HEIGHT,
-    marginLeft: -22,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -3401,13 +3460,13 @@ const styles = StyleSheet.create({
     marginTop: 10,
     backgroundColor: 'rgba(22, 17, 41, 0.95)',
     borderWidth: 1,
-    borderColor: 'rgba(224, 40, 125, 0.45)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
     borderRadius: 20,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    shadowColor: '#E0287D',
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.5,
+    shadowOpacity: 0.45,
     shadowRadius: 10,
     elevation: 8,
     zIndex: 320,
