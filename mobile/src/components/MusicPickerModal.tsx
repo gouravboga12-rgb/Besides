@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,7 +14,7 @@ import {
 } from 'react-native';
 import { Audio } from 'expo-av';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Check, Music, Pause, Play, Search, Sliders, Volume2, X } from 'lucide-react-native';
+import { Check, Mic, Music, Pause, Play, Search, Sliders, VolumeX, X } from 'lucide-react-native';
 import { fetchMusicTracks, resolveMusicStreamUrl } from '../services/api';
 
 export interface MusicTrackItem {
@@ -39,16 +40,76 @@ interface MusicPickerModalProps {
   onChangeOriginalVolume: (vol: number) => void;
   musicVolume: number;
   onChangeMusicVolume: (vol: number) => void;
+  clipDuration?: number;
 }
 
 const GENRES = ['Trending', 'Pop', 'Hip-Hop/Rap', 'Electronic', 'R&B/Soul', 'Chill', 'World'];
-const VOL_STEPS = [0, 25, 50, 75, 100];
+const WAVE_BAR_COUNT = 44;
 
 const fmtSec = (sec: number) => {
   const s = Math.max(0, Math.floor(sec || 0));
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${m}:${r < 10 ? '0' : ''}${r}`;
+};
+
+const buildWaveformBars = (seedStr: string) => {
+  let hash = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    hash ^= seedStr.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const bars: number[] = [];
+  for (let i = 0; i < WAVE_BAR_COUNT; i++) {
+    hash ^= i + 1;
+    hash = Math.imul(hash, 16777619);
+    const norm = ((hash >>> 0) % 72) + 24; // 24%..96% height
+    bars.push(norm);
+  }
+  return bars;
+};
+
+interface InteractiveSliderProps {
+  value: number;
+  onChange: (val: number) => void;
+  color: string;
+}
+
+const InteractiveSlider: React.FC<InteractiveSliderProps> = ({ value, onChange, color }) => {
+  const [trackWidth, setTrackWidth] = useState(240);
+
+  const updateFromX = (x: number) => {
+    if (trackWidth <= 0) return;
+    const pct = Math.round(Math.min(100, Math.max(0, (x / trackWidth) * 100)));
+    onChange(pct);
+  };
+
+  return (
+    <Pressable
+      onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width || 240)}
+      onPress={(e) => updateFromX(e.nativeEvent.locationX)}
+      onTouchMove={(e) => {
+        const touch = e.nativeEvent?.touches?.[0];
+        if (touch && typeof touch.locationX === 'number') {
+          updateFromX(touch.locationX);
+        }
+      }}
+      style={styles.sliderHitArea}
+    >
+      <View style={styles.sliderTrackBg}>
+        <View style={[styles.sliderTrackFill, { width: `${value}%`, backgroundColor: color }]} />
+        <View
+          style={[
+            styles.sliderThumb,
+            {
+              left: `${Math.min(96, Math.max(0, value))}%`,
+              borderColor: color,
+            },
+          ]}
+        />
+      </View>
+    </Pressable>
+  );
 };
 
 export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
@@ -62,6 +123,7 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
   onChangeOriginalVolume,
   musicVolume,
   onChangeMusicVolume,
+  clipDuration = 15,
 }) => {
   const [query, setQuery] = useState('');
   const [genre, setGenre] = useState('Trending');
@@ -70,10 +132,16 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [bufferingId, setBufferingId] = useState<string | null>(null);
   const [tab, setTab] = useState<'browse' | 'mix'>('browse');
+  const [waveWidth, setWaveWidth] = useState(280);
 
   const webAudioRef = useRef<HTMLAudioElement | null>(null);
   const nativeSoundRef = useRef<Audio.Sound | null>(null);
   const playReqIdRef = useRef(0);
+
+  const waveBars = useMemo(
+    () => buildWaveformBars(selectedTrack?.id || 'default'),
+    [selectedTrack?.id]
+  );
 
   const stopPreviewSync = () => {
     playReqIdRef.current += 1;
@@ -114,8 +182,20 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
       void stopPreview();
       return;
     }
-    setTab(selectedTrack ? 'browse' : 'browse');
+    setTab(selectedTrack ? 'mix' : 'browse');
   }, [visible]);
+
+  // Live volume updates while previewing
+  useEffect(() => {
+    const vol = Math.max(0, Math.min(1, musicVolume / 100));
+    if (Platform.OS === 'web' && webAudioRef.current) {
+      try {
+        webAudioRef.current.volume = vol;
+      } catch {}
+    } else if (nativeSoundRef.current) {
+      nativeSoundRef.current.setVolumeAsync(vol).catch(() => {});
+    }
+  }, [musicVolume]);
 
   useEffect(() => {
     if (!visible) return;
@@ -145,6 +225,26 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
     };
   }, []);
 
+  const seekActivePreview = (sec: number) => {
+    if (Platform.OS === 'web' && webAudioRef.current) {
+      try {
+        webAudioRef.current.currentTime = Math.max(0, sec);
+      } catch {}
+    } else if (nativeSoundRef.current) {
+      nativeSoundRef.current.setPositionAsync(Math.max(0, sec * 1000)).catch(() => {});
+    }
+  };
+
+  const applyStartOffset = (nextSec: number) => {
+    const dur = Math.max(15, Number(selectedTrack?.duration || 30));
+    const maxOff = Math.max(0, Math.floor(dur - 5));
+    const clamped = Math.min(maxOff, Math.max(0, Math.round(nextSec)));
+    onChangeStartOffset(clamped);
+    if (selectedTrack && playingId === selectedTrack.id) {
+      seekActivePreview(clamped);
+    }
+  };
+
   const togglePlayPreview = async (track: MusicTrackItem, startSec = 0) => {
     if (playingId === track.id || bufferingId === track.id) {
       await stopPreview();
@@ -162,7 +262,7 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
       try {
         const audio = new window.Audio(playUrl);
         audio.preload = 'auto';
-        audio.volume = Math.max(0.1, Math.min(1, musicVolume / 100));
+        audio.volume = Math.max(0.05, Math.min(1, musicVolume / 100));
         if (startSec > 0) {
           audio.addEventListener(
             'loadedmetadata',
@@ -245,261 +345,330 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
 
   if (!visible) return null;
 
+  const trackDur = Math.max(15, Number(selectedTrack?.duration || 30));
+  const clipSec = Math.min(trackDur, Math.max(5, Math.round(clipDuration || 15)));
+  const startRatio = Math.min(0.9, musicStartOffset / trackDur);
+  const windowRatio = Math.max(0.12, Math.min(1 - startRatio, clipSec / trackDur));
+
   const sheetContent = (
     <View style={styles.backdrop}>
       <View style={styles.sheet}>
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Music size={18} color="#EC4899" />
-              <Text style={styles.title}>Add Sound</Text>
+        {/* Header */}
+        <View style={styles.header}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Music size={18} color="#EC4899" />
+            <Text style={styles.title}>Add Sound</Text>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {selectedTrack && (
+              <TouchableOpacity
+                onPress={() => setTab(tab === 'browse' ? 'mix' : 'browse')}
+                style={[styles.modeBtn, tab === 'mix' && styles.modeBtnActive]}
+              >
+                <Sliders size={13} color="#FFFFFF" />
+                <Text style={styles.modeBtnText}>{tab === 'mix' ? 'Tracks' : 'Trim & Mix'}</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+              <X size={18} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Selected Track Banner */}
+        {selectedTrack && (
+          <View style={styles.selectedBanner}>
+            {selectedTrack.coverUrl ? (
+              <Image source={{ uri: selectedTrack.coverUrl }} style={styles.bannerThumb} />
+            ) : null}
+            <View style={{ flex: 1 }}>
+              <Text style={styles.selectedTitle} numberOfLines={1}>
+                {selectedTrack.title}
+              </Text>
+              <Text style={styles.selectedSub} numberOfLines={1}>
+                {selectedTrack.artist} • {fmtSec(musicStartOffset)} – {fmtSec(Math.min(trackDur, musicStartOffset + clipSec))}
+              </Text>
             </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {selectedTrack && (
+            <TouchableOpacity
+              onPress={() => {
+                void stopPreview();
+                onSelectTrack(null);
+                setTab('browse');
+              }}
+              style={styles.removeBtn}
+            >
+              <Text style={styles.removeBtnText}>Remove</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {tab === 'mix' && selectedTrack ? (
+          <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
+            {/* Instagram-Style Waveform Song Trimmer */}
+            <View style={styles.mixCard}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <Text style={styles.mixLabel}>Select Song Clip</Text>
+                <View style={styles.clipTimeBadge}>
+                  <Text style={styles.clipTimeBadgeText}>
+                    {fmtSec(musicStartOffset)} – {fmtSec(Math.min(trackDur, musicStartOffset + clipSec))} • {clipSec}s
+                  </Text>
+                </View>
+              </View>
+
+              <Pressable
+                onLayout={(e) => setWaveWidth(e.nativeEvent.layout.width || 280)}
+                onPress={(e) => {
+                  const ratio = Math.min(1, Math.max(0, e.nativeEvent.locationX / Math.max(1, waveWidth)));
+                  applyStartOffset(ratio * trackDur);
+                }}
+                onTouchMove={(e) => {
+                  const touch = e.nativeEvent?.touches?.[0];
+                  if (touch && typeof touch.locationX === 'number') {
+                    const ratio = Math.min(1, Math.max(0, touch.locationX / Math.max(1, waveWidth)));
+                    applyStartOffset(ratio * trackDur);
+                  }
+                }}
+                style={styles.waveformContainer}
+              >
+                {/* Highlighted active clip window */}
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.waveActiveWindow,
+                    {
+                      left: `${startRatio * 100}%`,
+                      width: `${windowRatio * 100}%`,
+                    },
+                  ]}
+                />
+                {/* Vertical waveform bars */}
+                <View style={styles.waveBarsRow} pointerEvents="none">
+                  {waveBars.map((h, i) => {
+                    const barRatio = i / WAVE_BAR_COUNT;
+                    const inWindow = barRatio >= startRatio && barRatio <= startRatio + windowRatio;
+                    return (
+                      <View
+                        key={i}
+                        style={[
+                          styles.waveBar,
+                          {
+                            height: `${h}%`,
+                            backgroundColor: inWindow ? '#EC4899' : 'rgba(148,163,184,0.38)',
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+                </View>
+              </Pressable>
+
+              <Text style={styles.waveHintText}>Tap or drag on the waveform to pick where the song starts</Text>
+
+              <View style={styles.offsetRow}>
+                {[-10, -5, 5, 10].map((delta) => (
+                  <TouchableOpacity
+                    key={delta}
+                    onPress={() => applyStartOffset(musicStartOffset + delta)}
+                    style={styles.stepPill}
+                  >
+                    <Text style={styles.stepPillText}>{delta > 0 ? `+${delta}s` : `${delta}s`}</Text>
+                  </TouchableOpacity>
+                ))}
                 <TouchableOpacity
-                  onPress={() => setTab(tab === 'browse' ? 'mix' : 'browse')}
-                  style={[styles.modeBtn, tab === 'mix' && styles.modeBtnActive]}
+                  onPress={() => void togglePlayPreview(selectedTrack, musicStartOffset)}
+                  style={styles.previewSectionBtn}
                 >
-                  <Sliders size={13} color="#FFFFFF" />
-                  <Text style={styles.modeBtnText}>{tab === 'mix' ? 'Tracks' : 'Trim & Mix'}</Text>
+                  {bufferingId === selectedTrack.id ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : playingId === selectedTrack.id ? (
+                    <Pause size={14} color="#FFFFFF" />
+                  ) : (
+                    <Play size={14} color="#FFFFFF" />
+                  )}
+                  <Text style={styles.previewSectionText}>
+                    {playingId === selectedTrack.id ? 'Pause' : 'Preview'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Dual Audio Balance Sliders */}
+            <View style={styles.mixCard}>
+              <Text style={[styles.mixLabel, { marginBottom: 12 }]}>Audio Balance</Text>
+
+              <View style={styles.sliderHeaderRow}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Mic size={15} color="#00F2FE" />
+                  <Text style={styles.sliderTitle}>Camera / Voice Audio</Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={[styles.sliderPct, { color: '#00F2FE' }]}>{originalVolume}%</Text>
+                  <TouchableOpacity
+                    onPress={() => onChangeOriginalVolume(originalVolume === 0 ? 100 : 0)}
+                    style={[styles.muteMiniBtn, originalVolume === 0 && styles.muteMiniBtnActive]}
+                  >
+                    <VolumeX size={12} color="#FFFFFF" />
+                    <Text style={styles.muteMiniText}>{originalVolume === 0 ? 'Muted' : 'Mute'}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+              <InteractiveSlider
+                value={originalVolume}
+                onChange={onChangeOriginalVolume}
+                color="#00F2FE"
+              />
+
+              <View style={[styles.sliderHeaderRow, { marginTop: 14 }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Music size={15} color="#EC4899" />
+                  <Text style={styles.sliderTitle}>Background Music</Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={[styles.sliderPct, { color: '#EC4899' }]}>{musicVolume}%</Text>
+                  <TouchableOpacity
+                    onPress={() => onChangeMusicVolume(musicVolume === 0 ? 75 : 0)}
+                    style={[styles.muteMiniBtn, musicVolume === 0 && styles.muteMiniBtnActive]}
+                  >
+                    <VolumeX size={12} color="#FFFFFF" />
+                    <Text style={styles.muteMiniText}>{musicVolume === 0 ? 'Muted' : 'Mute'}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+              <InteractiveSlider
+                value={musicVolume}
+                onChange={onChangeMusicVolume}
+                color="#EC4899"
+              />
+            </View>
+
+            <TouchableOpacity
+              onPress={() => {
+                void stopPreview();
+                onClose();
+              }}
+              activeOpacity={0.9}
+              style={{ marginTop: 4 }}
+            >
+              <LinearGradient colors={['#EC4899', '#A855F7']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.doneBtn}>
+                <Check size={16} color="#FFFFFF" />
+                <Text style={styles.doneBtnText}>Apply Sound & Mix</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          </ScrollView>
+        ) : (
+          <>
+            {/* Search Bar */}
+            <View style={styles.searchBox}>
+              <Search size={16} color="#94A3B8" />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search songs, artists..."
+                placeholderTextColor="#64748B"
+                style={styles.searchInput}
+              />
+              {query.length > 0 && (
+                <TouchableOpacity onPress={() => setQuery('')}>
+                  <X size={15} color="#94A3B8" />
                 </TouchableOpacity>
               )}
-              <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-                <X size={18} color="#FFFFFF" />
-              </TouchableOpacity>
             </View>
-          </View>
 
-          {/* Selected Track Banner */}
-          {selectedTrack && (
-            <View style={styles.selectedBanner}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.selectedTitle} numberOfLines={1}>
-                  Selected: {selectedTrack.title}
-                </Text>
-                <Text style={styles.selectedSub} numberOfLines={1}>
-                  {selectedTrack.artist} • Start {fmtSec(musicStartOffset)} • Music {musicVolume}% / Mic {originalVolume}%
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => {
-                  void stopPreview();
-                  onSelectTrack(null);
-                  setTab('browse');
-                }}
-                style={styles.removeBtn}
-              >
-                <Text style={styles.removeBtnText}>Remove</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {tab === 'mix' && selectedTrack ? (
-            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 20 }}>
-              {/* Song Start Section Selector */}
-              <View style={styles.mixCard}>
-                <Text style={styles.mixLabel}>Song Start Position ({fmtSec(musicStartOffset)} / {fmtSec(selectedTrack.duration)})</Text>
-                <View style={styles.waveBarTrack}>
-                  <View
-                    style={[
-                      styles.waveBarFill,
-                      {
-                        left: `${Math.min(85, (musicStartOffset / Math.max(1, selectedTrack.duration)) * 100)}%`,
-                      },
-                    ]}
-                  />
-                </View>
-                <View style={styles.offsetRow}>
-                  {[-10, -5, -1, 1, 5, 10].map((delta) => (
-                    <TouchableOpacity
-                      key={delta}
-                      onPress={() => {
-                        const maxOff = Math.max(0, Math.floor((selectedTrack.duration || 30) - 5));
-                        const next = Math.min(maxOff, Math.max(0, musicStartOffset + delta));
-                        onChangeStartOffset(next);
-                      }}
-                      style={styles.stepPill}
-                    >
-                      <Text style={styles.stepPillText}>{delta > 0 ? `+${delta}s` : `${delta}s`}</Text>
-                    </TouchableOpacity>
-                  ))}
+            {/* Genre Tabs */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.genreScroll} contentContainerStyle={{ gap: 8 }}>
+              {GENRES.map((g) => {
+                const active = genre === g;
+                return (
                   <TouchableOpacity
-                    onPress={() => void togglePlayPreview(selectedTrack, musicStartOffset)}
-                    style={styles.previewSectionBtn}
+                    key={g}
+                    onPress={() => setGenre(g)}
+                    style={[styles.genreChip, active && styles.genreChipActive]}
                   >
-                    {playingId === selectedTrack.id ? (
-                      <Pause size={14} color="#FFFFFF" />
-                    ) : (
-                      <Play size={14} color="#FFFFFF" />
-                    )}
-                    <Text style={styles.previewSectionText}>Preview</Text>
+                    <Text style={[styles.genreText, active && styles.genreTextActive]}>{g}</Text>
                   </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* Volume Controls */}
-              <View style={styles.mixCard}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                  <Volume2 size={15} color="#00F2FE" />
-                  <Text style={styles.mixLabel}>Original Audio (Mic): {originalVolume}%</Text>
-                </View>
-                <View style={styles.volRow}>
-                  {VOL_STEPS.map((v) => (
-                    <TouchableOpacity
-                      key={`orig-${v}`}
-                      onPress={() => onChangeOriginalVolume(v)}
-                      style={[styles.volPill, originalVolume === v && styles.volPillActive]}
-                    >
-                      <Text style={[styles.volPillText, originalVolume === v && styles.volPillTextActive]}>{v}%</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 14, marginBottom: 8 }}>
-                  <Music size={15} color="#EC4899" />
-                  <Text style={styles.mixLabel}>Background Music: {musicVolume}%</Text>
-                </View>
-                <View style={styles.volRow}>
-                  {VOL_STEPS.map((v) => (
-                    <TouchableOpacity
-                      key={`mus-${v}`}
-                      onPress={() => onChangeMusicVolume(v)}
-                      style={[styles.volPill, musicVolume === v && styles.volPillActive]}
-                    >
-                      <Text style={[styles.volPillText, musicVolume === v && styles.volPillTextActive]}>{v}%</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-
-              <TouchableOpacity
-                onPress={() => {
-                  void stopPreview();
-                  onClose();
-                }}
-                activeOpacity={0.9}
-                style={{ marginTop: 8 }}
-              >
-                <LinearGradient colors={['#EC4899', '#A855F7']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.doneBtn}>
-                  <Check size={16} color="#FFFFFF" />
-                  <Text style={styles.doneBtnText}>Apply Sound & Mix</Text>
-                </LinearGradient>
-              </TouchableOpacity>
+                );
+              })}
             </ScrollView>
-          ) : (
-            <>
-              {/* Search Bar */}
-              <View style={styles.searchBox}>
-                <Search size={16} color="#94A3B8" />
-                <TextInput
-                  value={query}
-                  onChangeText={setQuery}
-                  placeholder="Search songs, artists..."
-                  placeholderTextColor="#64748B"
-                  style={styles.searchInput}
-                />
-                {query.length > 0 && (
-                  <TouchableOpacity onPress={() => setQuery('')}>
-                    <X size={15} color="#94A3B8" />
-                  </TouchableOpacity>
-                )}
-              </View>
 
-              {/* Genre Tabs */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.genreScroll} contentContainerStyle={{ gap: 8 }}>
-                {GENRES.map((g) => {
-                  const active = genre === g;
+            {/* Track List */}
+            {loading ? (
+              <View style={styles.centerState}>
+                <ActivityIndicator size="small" color="#EC4899" />
+                <Text style={styles.stateText}>Loading music catalog...</Text>
+              </View>
+            ) : tracks.length === 0 ? (
+              <View style={styles.centerState}>
+                <Music size={26} color="#64748B" />
+                <Text style={styles.stateText}>No tracks found. Try another search.</Text>
+              </View>
+            ) : (
+              <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 16 }}>
+                {tracks.map((tr) => {
+                  const isPlaying = playingId === tr.id;
+                  const isSelected = selectedTrack?.id === tr.id;
                   return (
-                    <TouchableOpacity
-                      key={g}
-                      onPress={() => setGenre(g)}
-                      style={[styles.genreChip, active && styles.genreChipActive]}
-                    >
-                      <Text style={[styles.genreText, active && styles.genreTextActive]}>{g}</Text>
-                    </TouchableOpacity>
+                    <View key={tr.id} style={[styles.trackRow, isSelected && styles.trackRowSelected]}>
+                      <TouchableOpacity
+                        onPress={() => void togglePlayPreview(tr, 0)}
+                        style={styles.coverWrap}
+                        activeOpacity={0.85}
+                      >
+                        {tr.coverUrl ? (
+                          <Image source={{ uri: tr.coverUrl }} style={styles.coverImg} />
+                        ) : (
+                          <View style={styles.coverFallback}>
+                            <Music size={18} color="#EC4899" />
+                          </View>
+                        )}
+                        <View style={styles.playOverlay}>
+                          {bufferingId === tr.id ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : isPlaying ? (
+                            <Pause size={14} color="#FFFFFF" />
+                          ) : (
+                            <Play size={14} color="#FFFFFF" />
+                          )}
+                        </View>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={{ flex: 1, marginHorizontal: 10 }}
+                        onPress={() => void togglePlayPreview(tr, 0)}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={styles.trackTitle} numberOfLines={1}>
+                          {tr.title}
+                        </Text>
+                        <Text style={styles.trackMeta} numberOfLines={1}>
+                          {tr.artist} • {fmtSec(tr.duration)}
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={() => {
+                          void stopPreview();
+                          onSelectTrack(tr);
+                          onChangeStartOffset(0);
+                          setTab('mix');
+                        }}
+                        activeOpacity={0.85}
+                      >
+                        <LinearGradient
+                          colors={isSelected ? ['#22C55E', '#16A34A'] : ['#EC4899', '#A855F7']}
+                          style={styles.useBtn}
+                        >
+                          <Text style={styles.useBtnText}>{isSelected ? 'Selected' : 'Use'}</Text>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                    </View>
                   );
                 })}
               </ScrollView>
-
-              {/* Track List */}
-              {loading ? (
-                <View style={styles.centerState}>
-                  <ActivityIndicator size="small" color="#EC4899" />
-                  <Text style={styles.stateText}>Loading music catalog...</Text>
-                </View>
-              ) : tracks.length === 0 ? (
-                <View style={styles.centerState}>
-                  <Music size={26} color="#64748B" />
-                  <Text style={styles.stateText}>No tracks found. Try another search.</Text>
-                </View>
-              ) : (
-                <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 16 }}>
-                  {tracks.map((tr) => {
-                    const isPlaying = playingId === tr.id;
-                    const isSelected = selectedTrack?.id === tr.id;
-                    return (
-                      <View key={tr.id} style={[styles.trackRow, isSelected && styles.trackRowSelected]}>
-                        <TouchableOpacity
-                          onPress={() => void togglePlayPreview(tr, 0)}
-                          style={styles.coverWrap}
-                          activeOpacity={0.85}
-                        >
-                          {tr.coverUrl ? (
-                            <Image source={{ uri: tr.coverUrl }} style={styles.coverImg} />
-                          ) : (
-                            <View style={styles.coverFallback}>
-                              <Music size={18} color="#EC4899" />
-                            </View>
-                          )}
-                          <View style={styles.playOverlay}>
-                            {bufferingId === tr.id ? (
-                              <ActivityIndicator size="small" color="#FFFFFF" />
-                            ) : isPlaying ? (
-                              <Pause size={14} color="#FFFFFF" />
-                            ) : (
-                              <Play size={14} color="#FFFFFF" />
-                            )}
-                          </View>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={{ flex: 1, marginHorizontal: 10 }}
-                          onPress={() => void togglePlayPreview(tr, 0)}
-                          activeOpacity={0.85}
-                        >
-                          <Text style={styles.trackTitle} numberOfLines={1}>
-                            {tr.title}
-                          </Text>
-                          <Text style={styles.trackMeta} numberOfLines={1}>
-                            {tr.artist} • {fmtSec(tr.duration)}
-                          </Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          onPress={() => {
-                            void stopPreview();
-                            onSelectTrack(tr);
-                            onChangeStartOffset(0);
-                            setTab('mix');
-                          }}
-                          activeOpacity={0.85}
-                        >
-                          <LinearGradient
-                            colors={isSelected ? ['#22C55E', '#16A34A'] : ['#EC4899', '#A855F7']}
-                            style={styles.useBtn}
-                          >
-                            <Text style={styles.useBtnText}>{isSelected ? 'Selected' : 'Use'}</Text>
-                          </LinearGradient>
-                        </TouchableOpacity>
-                      </View>
-                    );
-                  })}
-                </ScrollView>
-              )}
-            </>
-          )}
-        </View>
+            )}
+          </>
+        )}
       </View>
+    </View>
   );
 
   if (Platform.OS === 'web') {
@@ -528,7 +697,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    height: '72%',
+    height: '76%',
     backgroundColor: '#0D0B16',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
@@ -580,9 +749,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(236,72,153,0.4)',
     borderRadius: 12,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 8,
     marginBottom: 10,
+    gap: 10,
+  },
+  bannerThumb: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
   },
   selectedTitle: {
     color: '#FFFFFF',
@@ -723,24 +898,55 @@ const styles = StyleSheet.create({
   },
   mixLabel: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  clipTimeBadge: {
+    backgroundColor: 'rgba(236,72,153,0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(236,72,153,0.45)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  clipTimeBadgeText: {
+    color: '#F9A8D4',
+    fontSize: 11,
     fontWeight: '700',
   },
-  waveBarTrack: {
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    marginVertical: 12,
+  waveformContainer: {
+    height: 54,
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    borderRadius: 10,
     overflow: 'hidden',
     position: 'relative',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
   },
-  waveBarFill: {
+  waveActiveWindow: {
     position: 'absolute',
     top: 0,
     bottom: 0,
-    width: '22%',
-    borderRadius: 5,
-    backgroundColor: '#EC4899',
+    backgroundColor: 'rgba(236,72,153,0.18)',
+    borderLeftWidth: 2,
+    borderRightWidth: 2,
+    borderColor: '#EC4899',
+  },
+  waveBarsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 40,
+  },
+  waveBar: {
+    width: 3,
+    borderRadius: 2,
+  },
+  waveHintText: {
+    color: '#94A3B8',
+    fontSize: 11,
+    marginTop: 6,
+    marginBottom: 10,
   },
   offsetRow: {
     flexDirection: 'row',
@@ -763,8 +969,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
     borderRadius: 999,
     backgroundColor: '#A855F7',
     marginLeft: 'auto',
@@ -774,27 +980,63 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  volRow: {
+  sliderHeaderRow: {
     flexDirection: 'row',
-    gap: 8,
-  },
-  volPill: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    justifyContent: 'space-between',
     alignItems: 'center',
+    marginBottom: 6,
   },
-  volPillActive: {
-    backgroundColor: '#EC4899',
-  },
-  volPillText: {
-    color: '#CBD5E1',
-    fontSize: 12,
+  sliderTitle: {
+    color: '#E2E8F0',
+    fontSize: 12.5,
     fontWeight: '700',
   },
-  volPillTextActive: {
+  sliderPct: {
+    fontSize: 12,
+    fontWeight: '800',
+    minWidth: 36,
+    textAlign: 'right',
+  },
+  muteMiniBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  muteMiniBtnActive: {
+    backgroundColor: 'rgba(239,68,68,0.45)',
+  },
+  muteMiniText: {
     color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  sliderHitArea: {
+    height: 28,
+    justifyContent: 'center',
+  },
+  sliderTrackBg: {
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  sliderTrackFill: {
+    height: 7,
+    borderRadius: 4,
+  },
+  sliderThumb: {
+    position: 'absolute',
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2.5,
+    marginLeft: -9,
   },
   doneBtn: {
     flexDirection: 'row',

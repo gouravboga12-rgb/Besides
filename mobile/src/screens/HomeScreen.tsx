@@ -1331,6 +1331,45 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
     const safeIdx = miniDeckIndex % replyList.length;
     const activeReply = replyList[safeIdx];
+    const renderMiniReplyVisual = (replyItem: any, imgStyle: any, blurPx = 0) => {
+      if (replyItem?.thumbnailUrl) {
+        return (
+          <Image
+            source={{ uri: replyItem.thumbnailUrl }}
+            style={[
+              imgStyle,
+              blurPx > 0 && Platform.OS === 'web' ? ({ filter: `blur(${blurPx}px)` } as any) : null,
+            ]}
+            blurRadius={blurPx}
+          />
+        );
+      }
+      if (Platform.OS === 'web' && replyItem?.videoUrl) {
+        return (
+          // @ts-ignore web video frame preview
+          <video
+            src={`${replyItem.videoUrl}#t=0.5`}
+            muted
+            playsInline
+            preload="metadata"
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              pointerEvents: 'none',
+              backgroundColor: '#130E24',
+              ...(blurPx > 0 ? { filter: `blur(${blurPx}px)` } : {}),
+            }}
+          />
+        );
+      }
+      return (
+        <View style={[imgStyle, { backgroundColor: '#161129', alignItems: 'center', justifyContent: 'center' }]}>
+          <Play size={16} color="rgba(255,255,255,0.75)" />
+        </View>
+      );
+    };
+
     return (
       <View
         style={[
@@ -1342,10 +1381,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Stacked Cards behind to the LEFT */}
         {safeIdx > 0 && (
           <View style={styles.miniStackLeft1} pointerEvents="none">
-            <Image
-              source={{ uri: replyList[safeIdx - 1]?.thumbnailUrl || replyList[safeIdx - 1]?.user?.avatarUrl }}
-              style={styles.miniStackImg}
-            />
+            {renderMiniReplyVisual(replyList[safeIdx - 1], styles.miniStackImg, 0)}
             <View style={styles.miniStackTint} />
           </View>
         )}
@@ -1360,21 +1396,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Stacked Cards behind to the RIGHT (sequential layers) */}
         {safeIdx + 2 < replyList.length && (
           <View style={styles.miniStackRight2} pointerEvents="none">
-            <Image
-              source={{ uri: replyList[safeIdx + 2]?.thumbnailUrl || replyList[safeIdx + 2]?.user?.avatarUrl }}
-              style={styles.miniStackImg}
-              blurRadius={4}
-            />
+            {renderMiniReplyVisual(replyList[safeIdx + 2], styles.miniStackImg, 4)}
             <View style={styles.miniStackTintDark} />
           </View>
         )}
         {safeIdx < replyList.length - 1 && (
           <View style={styles.miniStackRight1} pointerEvents="none">
-            <Image
-              source={{ uri: replyList[safeIdx + 1]?.thumbnailUrl || replyList[safeIdx + 1]?.user?.avatarUrl }}
-              style={styles.miniStackImg}
-              blurRadius={3}
-            />
+            {renderMiniReplyVisual(replyList[safeIdx + 1], styles.miniStackImg, 3)}
             <View style={styles.miniStackTint} />
           </View>
         )}
@@ -1410,14 +1438,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             }}
             activeOpacity={0.88}
           >
-            <Image
-              source={{ uri: activeReply?.thumbnailUrl || activeReply?.user?.avatarUrl }}
-              style={[
-                styles.deckThumbnail,
-                isDeckMode && Platform.OS === 'web' ? ({ filter: 'blur(3px)' } as any) : null,
-              ]}
-              blurRadius={isDeckMode ? 6 : 0}
-            />
+            {renderMiniReplyVisual(activeReply, styles.deckThumbnail, isDeckMode ? 3 : 0)}
 
             <LinearGradient
               colors={['transparent', 'rgba(0,0,0,0.55)']}

@@ -219,7 +219,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [externalUrlInput, setExternalUrlInput] = useState('');
   const [externalUrlError, setExternalUrlError] = useState<string | null>(null);
   const [musicStartOffset, setMusicStartOffset] = useState(0);
-  const [musicVolume, setMusicVolume] = useState(85);
+  const [musicVolume, setMusicVolume] = useState(75);
   const recordAudioRef = useRef<HTMLAudioElement | null>(null);
   const editAudioRef = useRef<HTMLAudioElement | null>(null);
   const [locationVal, setLocationVal] = useState<SelectedLocationValue | null>(null);
@@ -957,6 +957,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       onChangeOriginalVolume={setOriginalVolume}
       musicVolume={musicVolume}
       onChangeMusicVolume={setMusicVolume}
+      clipDuration={Math.max(5, (trimEnd - trimStart) || durationSec || 15)}
     />
   );
 
@@ -1502,6 +1503,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               resizeMode={ResizeMode.CONTAIN}
               shouldPlay
               isLooping
+              volume={Math.max(0, Math.min(1, originalVolume / 100))}
               isMuted={originalVolume === 0}
               useNativeControls={false}
             />

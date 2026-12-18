@@ -162,11 +162,10 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
     }
 
     if (hasMusic) {
-      args.push('-stream_loop', '-1');
+      args.push('-stream_loop', '-1', '-i', inputMusicPath);
       if (musicOffset > 0) {
         args.push('-ss', String(musicOffset));
       }
-      args.push('-i', inputMusicPath);
     }
 
     // Build audio filter graph
