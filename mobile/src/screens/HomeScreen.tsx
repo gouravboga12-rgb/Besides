@@ -325,18 +325,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const stepMiniDeck = (dir: 1 | -1) => {
     const len = miniReplyLenRef.current;
-    if (len <= 1) return;
+    if (len <= 1) {
+      miniCardPanX.setValue(0);
+      return;
+    }
+    miniCardPanX.stopAnimation();
     Animated.timing(miniCardPanX, {
-      toValue: dir * -42,
-      duration: 105,
+      toValue: dir * -36,
+      duration: 95,
       useNativeDriver: false,
-    }).start(() => {
+    }).start(({ finished }) => {
+      if (!finished) {
+        miniCardPanX.setValue(0);
+        return;
+      }
       setMiniDeckIndex((prev) => (prev + dir + len) % len);
-      miniCardPanX.setValue(dir * 34);
+      miniCardPanX.setValue(dir * 28);
       Animated.spring(miniCardPanX, {
         toValue: 0,
         friction: 7,
-        tension: 75,
+        tension: 80,
         useNativeDriver: false,
       }).start();
     });
@@ -606,6 +614,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       });
     }
   };
+
+  useEffect(() => {
+    setMiniDeckIndex(0);
+    miniCardPanX.setValue(0);
+  }, [currentIndex]);
 
   useEffect(() => {
     if (isDeckMode && deckSource === 'comments') {
@@ -1429,7 +1442,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           styles.floatingMiniPreviewDeck,
           isDeckMode && styles.floatingMiniPreviewDeckBehind,
         ]}
-        {...miniPanResponder.panHandlers}
+        {...(Platform.OS !== 'web' ? miniPanResponder.panHandlers : {})}
         {...(Platform.OS === 'web'
           ? ({
               onPointerDown: (e: any) => {
