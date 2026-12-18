@@ -2888,7 +2888,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               borderTopWidth: 1,
               borderColor: 'rgba(255,255,255,0.14)',
               padding: 18,
-              paddingBottom: 28,
+              paddingBottom: 96,
             }}
           >
             <View style={styles.reelSheetHandle} />
