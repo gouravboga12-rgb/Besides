@@ -35,6 +35,19 @@ async function hasAudioStream(filePath: string): Promise<boolean> {
   }
 }
 
+async function getVideoCodec(filePath: string): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync(
+      'ffprobe',
+      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', filePath],
+      { timeout: 8000 }
+    );
+    return stdout.trim().toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
 async function downloadToFile(url: string, destPath: string): Promise<void> {
   const resp = await fetch(url, { redirect: 'follow' });
   if (!resp.ok) {
@@ -53,6 +66,7 @@ export interface MixVideoOptions {
   musicVolume?: number; // 0..100
   trimStart?: number;
   trimEnd?: number;
+  sourceDuration?: number;
   filterId?: string;
   beautyEnabled?: boolean;
 }
@@ -126,7 +140,10 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
   const musicOffset = Math.max(0, Number(opts.musicStartOffset || 0));
   const trimStart = Math.max(0, Number(opts.trimStart || 0));
   const trimEnd = Number(opts.trimEnd || 0);
-  const hasTrim = trimStart > 0 || (trimEnd > 0 && trimEnd > trimStart);
+  const srcDur = Number(opts.sourceDuration || 0);
+  const hasTrim =
+    trimStart > 0 ||
+    (trimEnd > 0 && trimEnd > trimStart && (srcDur <= 0 || trimEnd < srcDur - 0.5));
 
   if (!hasMusic && !hasTrim && !vfExpr && origVol === 1) {
     return null;
@@ -150,7 +167,10 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
       await downloadToFile(resolvedMusicUrl, inputMusicPath);
     }
 
-    const videoHasAudio = await hasAudioStream(inputVideoPath);
+    const [videoHasAudio, videoCodec] = await Promise.all([
+      hasAudioStream(inputVideoPath),
+      getVideoCodec(inputVideoPath),
+    ]);
     const args: string[] = ['-y'];
 
     if (trimStart > 0) {
@@ -200,12 +220,12 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
       );
     }
 
-    const isMp4Source = (opts.videoUrl || opts.localVideoPath || '').toLowerCase().includes('.mp4');
+    const canStreamCopyVideo = (videoCodec === 'h264' || (opts.videoUrl || opts.localVideoPath || '').toLowerCase().includes('.mp4')) && !hasTrim && !vfExpr;
     if (vfExpr) {
       args.push('-vf', vfExpr);
     }
-    if (isMp4Source && !hasTrim && !vfExpr) {
-      args.push('-c:v', 'copy');
+    if (canStreamCopyVideo) {
+      args.push('-c:v', 'copy', '-movflags', '+faststart');
     } else {
       args.push(
         '-c:v',
@@ -229,7 +249,7 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
 
     args.push(outputPath);
 
-    await execFileAsync('ffmpeg', args, { timeout: 120000, maxBuffer: 10 * 1024 * 1024 });
+    await execFileAsync('ffmpeg', args, { timeout: 300000, maxBuffer: 10 * 1024 * 1024 });
 
     const outBuffer = await fs.promises.readFile(outputPath);
     const key = `videos/${uuidv4()}.mp4`;

@@ -443,6 +443,7 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
           musicVolume: musicVolume !== undefined ? Number(musicVolume) : 80,
           trimStart: Number(trimStart || 0),
           trimEnd: Number(trimEnd || 0),
+          sourceDuration: Number(duration || 0),
           filterId: filterId ? String(filterId) : undefined,
           beautyEnabled: Boolean(beautyEnabled),
         })
@@ -699,6 +700,7 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
           musicVolume: musicVolume !== undefined ? Number(musicVolume) : 80,
           trimStart: Number(trimStart || 0),
           trimEnd: Number(trimEnd || 0),
+          sourceDuration: Number(duration || 0),
           filterId: filterId ? String(filterId) : undefined,
           beautyEnabled: String(beautyEnabled) === 'true' || beautyEnabled === true,
         })
