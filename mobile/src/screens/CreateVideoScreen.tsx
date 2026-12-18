@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Platform,
   ScrollView,
   StyleSheet,
@@ -64,10 +65,21 @@ const CATEGORIES = [
 ];
 
 const FILTERS = [
-  { id: 'normal', label: 'Normal', color: 'transparent' },
-  { id: 'warm', label: 'Warm', color: 'rgba(245, 158, 11, 0.14)' },
-  { id: 'cool', label: 'Cool', color: 'rgba(56, 189, 248, 0.14)' },
-  { id: 'vivid', label: 'Vivid', color: 'rgba(224, 40, 125, 0.12)' },
+  { id: 'normal', label: 'Normal', color: 'transparent', css: 'none' },
+  { id: 'warm', label: 'Warm', color: 'rgba(245, 158, 11, 0.14)', css: 'saturate(1.18) brightness(1.04) sepia(0.18)' },
+  { id: 'cool', label: 'Cool', color: 'rgba(56, 189, 248, 0.14)', css: 'saturate(1.08) contrast(1.04) hue-rotate(12deg)' },
+  { id: 'vivid', label: 'Vivid', color: 'rgba(224, 40, 125, 0.10)', css: 'saturate(1.38) contrast(1.12)' },
+  { id: 'vintage', label: 'Vintage', color: 'rgba(180, 130, 70, 0.16)', css: 'sepia(0.38) contrast(1.08) saturate(0.82)' },
+  { id: 'bw', label: 'B&W', color: 'rgba(0, 0, 0, 0.12)', css: 'grayscale(1) contrast(1.12)' },
+  { id: 'cinema', label: 'Cinema', color: 'rgba(20, 184, 166, 0.10)', css: 'contrast(1.15) saturate(1.12) brightness(0.96)' },
+];
+
+const TEXT_GRADIENTS: [string, string][] = [
+  ['#EC4899', '#A855F7'],
+  ['#0EA5E9', '#6366F1'],
+  ['#F59E0B', '#EF4444'],
+  ['#10B981', '#059669'],
+  ['#1E1B4B', '#312E81'],
 ];
 
 const captureVideoMetaAndThumb = (
@@ -165,7 +177,10 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
   const [cameraPreviewReady, setCameraPreviewReady] = useState(false);
   const previewStreamRef = useRef<MediaStream | null>(null);
-  const [studioDuration, setStudioDuration] = useState<'10m' | '60s' | '15s' | 'PHOTO' | 'TEXT'>('15s');
+  const [studioDuration, setStudioDuration] = useState<'60s' | '15s' | 'PHOTO' | 'TEXT'>('15s');
+  const [capturedMediaType, setCapturedMediaType] = useState<'video' | 'image'>('video');
+  const [textModeContent, setTextModeContent] = useState('');
+  const [textModeBgIdx, setTextModeBgIdx] = useState(0);
   const [studioTab, setStudioTab] = useState<'LIVE' | 'CAMERA' | 'CREATE'>('CAMERA');
   const [showGridOverlay, setShowGridOverlay] = useState(false);
   const [beautyEnabled, setBeautyEnabled] = useState(false);
@@ -443,7 +458,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         } catch {}
       }
 
-      const maxDurationSec = studioDuration === '10m' ? 600 : studioDuration === '60s' ? 60 : 15;
+      const maxDurationSec = studioDuration === '60s' ? 60 : 15;
       rec.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
       };
@@ -498,6 +513,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         }
         const url = URL.createObjectURL(file);
         const meta = await captureVideoMetaAndThumb(url);
+        setCapturedMediaType('video');
         setVideoFile(file);
         setThumbBlob(meta.blob);
         setVideoUri(url);
@@ -524,6 +540,144 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     }
   };
 
+  const activeCssFilter = (() => {
+    const base = selectedFilter?.css && selectedFilter.css !== 'none' ? selectedFilter.css : '';
+    const beauty = beautyEnabled ? 'brightness(1.06) contrast(0.96) saturate(1.06)' : '';
+    return [base, beauty].filter(Boolean).join(' ') || 'none';
+  })();
+
+  const handleCapturePhoto = async () => {
+    setCameraError(null);
+    if (Platform.OS !== 'web') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        setCameraError('Camera permission is required to take a photo.');
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 0.9,
+      });
+      if (!res.canceled && res.assets?.[0]) {
+        const asset = res.assets[0];
+        setCapturedMediaType('image');
+        setVideoFile(null);
+        setVideoUri(asset.uri);
+        setDurationSec(5);
+        setTrimEnd(5);
+        setDimensions({ width: asset.width || 720, height: asset.height || 1280 });
+      }
+      return;
+    }
+
+    const vid = liveVideoRef.current;
+    if (!vid || !vid.videoWidth || typeof document === 'undefined') {
+      setCameraError('Camera is not ready yet. Allow camera access or use Upload.');
+      return;
+    }
+    const w = vid.videoWidth || 720;
+    const h = vid.videoHeight || 1280;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    if (activeCssFilter !== 'none') {
+      ctx.filter = activeCssFilter;
+    }
+    if (cameraFacing === 'user') {
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(vid, 0, 0, w, h);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        stopPreviewStream();
+        setCapturedMediaType('image');
+        setVideoFile(blob);
+        setThumbBlob(blob);
+        setVideoUri(url);
+        setDurationSec(5);
+        setTrimEnd(5);
+        setFileSizeMb(Number((blob.size / (1024 * 1024)).toFixed(2)));
+        setDimensions({ width: w, height: h });
+      },
+      'image/jpeg',
+      0.92
+    );
+  };
+
+  const handleCaptureTextCard = () => {
+    setCameraError(null);
+    const trimmed = textModeContent.trim();
+    if (!trimmed) {
+      setCameraError('Type some text first to create a Text post.');
+      return;
+    }
+    if (typeof document === 'undefined') return;
+    const w = 720;
+    const h = 1280;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const [c1, c2] = TEXT_GRADIENTS[textModeBgIdx] || TEXT_GRADIENTS[0];
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, c1);
+    grad.addColorStop(1, c2);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 44px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const maxWidth = w - 110;
+    const words = trimmed.split(/\s+/);
+    const lines: string[] = [];
+    let current = '';
+    for (const word of words) {
+      const test = current ? `${current} ${word}` : word;
+      if (ctx.measureText(test).width > maxWidth && current) {
+        lines.push(current);
+        current = word;
+      } else {
+        current = test;
+      }
+    }
+    if (current) lines.push(current);
+
+    const lineHeight = 58;
+    const startY = h / 2 - ((lines.length - 1) * lineHeight) / 2;
+    lines.forEach((ln, idx) => {
+      ctx.fillText(ln, w / 2, startY + idx * lineHeight);
+    });
+
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        stopPreviewStream();
+        setCapturedMediaType('image');
+        setVideoFile(blob);
+        setThumbBlob(blob);
+        setVideoUri(url);
+        setCaption(trimmed);
+        setDurationSec(5);
+        setTrimEnd(5);
+        setFileSizeMb(Number((blob.size / (1024 * 1024)).toFixed(2)));
+        setDimensions({ width: w, height: h });
+      },
+      'image/jpeg',
+      0.92
+    );
+  };
+
   const handleLoadExternalVideoUrl = async () => {
     const cleaned = externalUrlInput.trim();
     if (!/^https?:\/\/.+/i.test(cleaned)) {
@@ -534,6 +688,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     setUploadChoiceVisible(false);
     setCameraError(null);
     const meta = await captureVideoMetaAndThumb(cleaned);
+    setCapturedMediaType('video');
     setVideoFile(null);
     setThumbBlob(meta.blob);
     setVideoUri(cleaned);
@@ -618,7 +773,9 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         if (title.trim()) formData.append('title', title.trim());
         formData.append('caption', caption.trim() || 'Shared on Besides');
         formData.append('category', selectedCategory);
-        formData.append('mediaType', 'video');
+        formData.append('mediaType', capturedMediaType);
+        formData.append('filterId', selectedFilter.id);
+        formData.append('beautyEnabled', String(beautyEnabled));
         formData.append('duration', String(Math.max(1, trimEnd - trimStart)));
         formData.append('width', String(dimensions.width));
         formData.append('height', String(dimensions.height));
@@ -679,6 +836,9 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         title: title.trim() || null,
         caption: caption.trim() || 'Shared on Besides',
         category: selectedCategory,
+        mediaType: capturedMediaType,
+        filterId: selectedFilter.id,
+        beautyEnabled,
         duration: Math.max(1, trimEnd - trimStart),
         width: dimensions.width,
         height: dimensions.height,
@@ -809,10 +969,34 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       setSelectedFilter(FILTERS[nextIdx]);
     };
     const triggerShutter = () => {
+      if (studioDuration === 'TEXT') {
+        handleCaptureTextCard();
+        return;
+      }
+      if (studioDuration === 'PHOTO') {
+        if (timerMode > 0 && countdownSec === null) {
+          let left = timerMode;
+          setCountdownSec(left);
+          const iv = setInterval(() => {
+            left -= 1;
+            if (left <= 0) {
+              clearInterval(iv);
+              setCountdownSec(null);
+              void handleCapturePhoto();
+            } else {
+              setCountdownSec(left);
+            }
+          }, 1000);
+          return;
+        }
+        void handleCapturePhoto();
+        return;
+      }
       if (isRecording) {
         void handleStartRecord();
         return;
       }
+      setCapturedMediaType('video');
       if (timerMode > 0 && countdownSec === null) {
         let left = timerMode;
         setCountdownSec(left);
@@ -835,7 +1019,47 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       <View style={[styles.container, { backgroundColor: '#050508' }]}>
         {/* Full-bleed Camera Stage */}
         <View style={styles.studioFullStage}>
-          {(isRecording || cameraPreviewReady) && Platform.OS === 'web' ? (
+          {studioDuration === 'TEXT' ? (
+            <LinearGradient
+              colors={TEXT_GRADIENTS[textModeBgIdx] || TEXT_GRADIENTS[0]}
+              style={[StyleSheet.absoluteFillObject, { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 28 }]}
+            >
+              <TextInput
+                value={textModeContent}
+                onChangeText={setTextModeContent}
+                placeholder="Type your thought, quote, or update..."
+                placeholderTextColor="rgba(255,255,255,0.65)"
+                multiline
+                maxLength={220}
+                style={{
+                  color: '#FFFFFF',
+                  fontSize: 22,
+                  fontWeight: '800',
+                  textAlign: 'center',
+                  width: '100%',
+                  minHeight: 120,
+                }}
+              />
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
+                {TEXT_GRADIENTS.map((pair, idx) => (
+                  <TouchableOpacity
+                    key={idx}
+                    onPress={() => setTextModeBgIdx(idx)}
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 13,
+                      borderWidth: 2,
+                      borderColor: textModeBgIdx === idx ? '#FFFFFF' : 'rgba(255,255,255,0.35)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <LinearGradient colors={pair} style={{ flex: 1 }} />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </LinearGradient>
+          ) : (isRecording || cameraPreviewReady) && Platform.OS === 'web' ? (
             // @ts-ignore web video element
             <video
               ref={(el: any) => {
@@ -854,6 +1078,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 height: '100%',
                 objectFit: 'contain',
                 backgroundColor: '#050508',
+                filter: activeCssFilter,
                 transform: `${cameraFacing === 'user' ? 'scaleX(-1) ' : ''}scale(${zoomLevel})`,
               }}
             />
@@ -890,7 +1115,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           )}
 
           {/* Center Focus Brackets (only shown if camera preview isn't active yet or countdown running) */}
-          {(!cameraPreviewReady || countdownSec !== null) && !isRecording && (
+          {studioDuration !== 'TEXT' && (!cameraPreviewReady || countdownSec !== null) && !isRecording && (
             <View pointerEvents="none" style={styles.studioFocusBox}>
               <View style={[styles.focusCorner, { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2 }]} />
               <View style={[styles.focusCorner, { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2 }]} />
@@ -1023,7 +1248,9 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           {isRecording && (
             <View style={[styles.recBadge, { top: 68, left: 16 }]}>
               <View style={styles.recDot} />
-              <Text style={styles.recText}>0:{recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds} / 1:00</Text>
+              <Text style={styles.recText}>
+                0:{recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds} / {studioDuration === '60s' ? '1:00' : '0:15'}
+              </Text>
             </View>
           )}
 
@@ -1038,7 +1265,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           <View style={styles.studioBottomOverlay}>
             {/* Duration / Mode Selector Row */}
             <View style={styles.studioDurationRow}>
-              {(['10m', '60s', '15s', 'PHOTO', 'TEXT'] as const).map((mode) => {
+              {(['60s', '15s', 'PHOTO', 'TEXT'] as const).map((mode) => {
                 const active = studioDuration === mode;
                 return (
                   <TouchableOpacity
@@ -1229,18 +1456,31 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Video Preview */}
+        {/* Video / Image Preview */}
         <View style={styles.previewBox}>
-          <VideoPlayer
-            source={{ uri: videoUri }}
-            style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
-            videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
-            resizeMode={ResizeMode.CONTAIN}
-            shouldPlay
-            isLooping
-            isMuted={originalVolume === 0}
-            useNativeControls={false}
-          />
+          {capturedMediaType === 'image' ? (
+            <Image
+              source={{ uri: videoUri }}
+              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+              resizeMode="contain"
+            />
+          ) : (
+            <VideoPlayer
+              source={{ uri: videoUri }}
+              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
+              videoStyle={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'contain',
+                ...(Platform.OS === 'web' ? { filter: activeCssFilter } : {}),
+              } as any}
+              resizeMode={ResizeMode.CONTAIN}
+              shouldPlay
+              isLooping
+              isMuted={originalVolume === 0}
+              useNativeControls={false}
+            />
+          )}
           <View style={[StyleSheet.absoluteFillObject, { backgroundColor: selectedFilter.color }]} pointerEvents="none" />
           {textOverlay.trim() ? (
             <View style={styles.overlayTextPill} pointerEvents="none">

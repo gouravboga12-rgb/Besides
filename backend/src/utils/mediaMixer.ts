@@ -53,6 +53,51 @@ export interface MixVideoOptions {
   musicVolume?: number; // 0..100
   trimStart?: number;
   trimEnd?: number;
+  filterId?: string;
+  beautyEnabled?: boolean;
+}
+
+function buildVideoFilterExpr(filterId?: string, beautyEnabled?: boolean): string | null {
+  const parts: string[] = [];
+  switch ((filterId || 'normal').toLowerCase()) {
+    case 'warm':
+      parts.push('eq=saturation=1.18:brightness=0.03', 'colorbalance=rs=0.08:gs=0.02:bs=-0.06');
+      break;
+    case 'cool':
+      parts.push('eq=saturation=1.08:contrast=1.04', 'colorbalance=rs=-0.06:gs=0.01:bs=0.09');
+      break;
+    case 'vivid':
+      parts.push('eq=saturation=1.35:contrast=1.12');
+      break;
+    case 'vintage':
+      parts.push('eq=saturation=0.72:contrast=1.08', 'colorbalance=rs=0.10:gs=0.04:bs=-0.08');
+      break;
+    case 'bw':
+      parts.push('hue=s=0', 'eq=contrast=1.12');
+      break;
+    case 'cinema':
+      parts.push('eq=contrast=1.14:saturation=1.15', 'colorbalance=rs=0.04:bs=0.06');
+      break;
+    default:
+      break;
+  }
+  if (beautyEnabled) {
+    parts.push('eq=brightness=0.04:contrast=0.96:saturation=1.06');
+  }
+  return parts.length > 0 ? parts.join(',') : null;
+}
+
+function normalizeInternalMusicUrl(url?: string): string | undefined {
+  if (!url) return undefined;
+  const port = process.env.PORT || '5000';
+  if (url.startsWith('/api/music/stream/')) {
+    return `http://127.0.0.1:${port}${url}`;
+  }
+  const match = url.match(/\/api\/music\/stream\/[^?#]+/);
+  if (match && (url.includes('16.170.255.17') || url.includes('localhost'))) {
+    return `http://127.0.0.1:${port}${match[0]}`;
+  }
+  return url;
 }
 
 export interface MixVideoResult {
@@ -73,7 +118,9 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
     return null;
   }
 
-  const hasMusic = Boolean(opts.musicUrl && (opts.musicVolume ?? 80) > 0);
+  const vfExpr = buildVideoFilterExpr(opts.filterId, opts.beautyEnabled);
+  const resolvedMusicUrl = normalizeInternalMusicUrl(opts.musicUrl);
+  const hasMusic = Boolean(resolvedMusicUrl && (opts.musicVolume ?? 80) > 0);
   const origVol = Math.min(Math.max((opts.originalVolume ?? 100) / 100, 0), 1);
   const musVol = Math.min(Math.max((opts.musicVolume ?? 80) / 100, 0), 1);
   const musicOffset = Math.max(0, Number(opts.musicStartOffset || 0));
@@ -81,7 +128,7 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
   const trimEnd = Number(opts.trimEnd || 0);
   const hasTrim = trimStart > 0 || (trimEnd > 0 && trimEnd > trimStart);
 
-  if (!hasMusic && !hasTrim && origVol === 1) {
+  if (!hasMusic && !hasTrim && !vfExpr && origVol === 1) {
     return null;
   }
 
@@ -99,8 +146,8 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
       return null;
     }
 
-    if (hasMusic && opts.musicUrl) {
-      await downloadToFile(opts.musicUrl, inputMusicPath);
+    if (hasMusic && resolvedMusicUrl) {
+      await downloadToFile(resolvedMusicUrl, inputMusicPath);
     }
 
     const videoHasAudio = await hasAudioStream(inputVideoPath);
@@ -155,12 +202,17 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
     }
 
     const isMp4Source = (opts.videoUrl || opts.localVideoPath || '').toLowerCase().includes('.mp4');
-    if (isMp4Source && !hasTrim) {
+    if (vfExpr) {
+      args.push('-vf', vfExpr);
+    }
+    if (isMp4Source && !hasTrim && !vfExpr) {
       args.push('-c:v', 'copy');
     } else {
       args.push(
         '-c:v',
         'libx264',
+        '-threads',
+        '1',
         '-preset',
         'veryfast',
         '-crf',

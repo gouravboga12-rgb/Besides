@@ -292,6 +292,9 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
       originalVolume,
       trimStart,
       trimEnd,
+      filterId,
+      beautyEnabled,
+      mediaType = 'video',
       audience = 'public',
       commentsEnabled = true,
       sharingEnabled = true,
@@ -345,11 +348,15 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
       }
     }
 
+    const isImageMedia = String(mediaType) === 'image';
+    const hasFilter = Boolean(filterId && String(filterId) !== 'normal') || Boolean(beautyEnabled);
     const needsMix =
-      Boolean(resolvedMusicStreamUrl && Number(musicVolume ?? 80) > 0) ||
-      Number(trimStart || 0) > 0 ||
-      (Number(trimEnd || 0) > 0 && Number(duration || 0) > 0 && Number(trimEnd) < Number(duration)) ||
-      (originalVolume !== undefined && Number(originalVolume) < 100);
+      !isImageMedia &&
+      (Boolean(resolvedMusicStreamUrl && Number(musicVolume ?? 80) > 0) ||
+        Number(trimStart || 0) > 0 ||
+        (Number(trimEnd || 0) > 0 && Number(duration || 0) > 0 && Number(trimEnd) < Number(duration)) ||
+        (originalVolume !== undefined && Number(originalVolume) < 100) ||
+        hasFilter);
 
     if (needsMix) {
       const mixed = await mixVideoWithMusic({
@@ -360,6 +367,8 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
         musicVolume: musicVolume !== undefined ? Number(musicVolume) : 80,
         trimStart: Number(trimStart || 0),
         trimEnd: Number(trimEnd || 0),
+        filterId: filterId ? String(filterId) : undefined,
+        beautyEnabled: Boolean(beautyEnabled),
       });
       if (mixed?.videoUrl) {
         resolvedVideoUrl = mixed.videoUrl;
@@ -386,7 +395,7 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
         title: title ? String(title).trim().slice(0, 120) : null,
         caption: captionStr || 'Shared on Besides',
         category: category ? String(category) : 'General',
-        mediaType: 'video',
+        mediaType: isImageMedia ? 'image' : 'video',
         status: finalStatus,
         publishedAt: finalStatus === 'published' ? new Date() : null,
         duration: duration ? Number(duration) : null,
@@ -520,6 +529,9 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
       originalVolume,
       trimStart,
       trimEnd,
+      filterId,
+      beautyEnabled,
+      mediaType = 'video',
       audience = 'public',
       commentsEnabled = 'true',
       sharingEnabled = 'true',
@@ -576,10 +588,14 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
       }
     }
 
+    const isImageMedia = String(req.body?.mediaType || 'video') === 'image';
+    const hasFilter = Boolean(filterId && String(filterId) !== 'normal') || String(beautyEnabled) === 'true';
     const needsMix =
-      Boolean(resolvedMusicStreamUrl && Number(musicVolume ?? 80) > 0) ||
-      Number(trimStart || 0) > 0 ||
-      (originalVolume !== undefined && Number(originalVolume) < 100);
+      !isImageMedia &&
+      (Boolean(resolvedMusicStreamUrl && Number(musicVolume ?? 80) > 0) ||
+        Number(trimStart || 0) > 0 ||
+        (originalVolume !== undefined && Number(originalVolume) < 100) ||
+        hasFilter);
     if (needsMix) {
       const mixed = await mixVideoWithMusic({
         videoUrl,
@@ -589,6 +605,8 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
         musicVolume: musicVolume !== undefined ? Number(musicVolume) : 80,
         trimStart: Number(trimStart || 0),
         trimEnd: Number(trimEnd || 0),
+        filterId: filterId ? String(filterId) : undefined,
+        beautyEnabled: String(beautyEnabled) === 'true' || beautyEnabled === true,
       });
       if (mixed?.videoUrl) {
         videoUrl = mixed.videoUrl;
