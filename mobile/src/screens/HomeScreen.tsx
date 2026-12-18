@@ -93,6 +93,7 @@ interface HomeScreenProps {
   onOpenProfile?: (userId: string) => void;
   onOpenLocationPicker?: () => void;
   onFollowChanged?: () => void;
+  onUseSound?: (track: any | null) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -106,6 +107,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenProfile,
   onOpenLocationPicker,
   onFollowChanged,
+  onUseSound,
 }) => {
   const { colors } = useTheme();
   const { user: authUser, token: authToken } = useAuth();
@@ -531,6 +533,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const viewedIdsRef = useRef<Set<string>>(new Set());
   const [reportingReel, setReportingReel] = useState<any | null>(null);
   const [blockingUser, setBlockingUser] = useState<any | null>(null);
+  const [selectedSoundSheet, setSelectedSoundSheet] = useState<any | null>(null);
+  const [soundSheetPlaying, setSoundSheetPlaying] = useState(false);
+  const soundSheetAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const stopSoundSheetAudio = () => {
+    setSoundSheetPlaying(false);
+    if (Platform.OS === 'web') {
+      try {
+        if (soundSheetAudioRef.current) {
+          soundSheetAudioRef.current.onended = null;
+          soundSheetAudioRef.current.onerror = null;
+          soundSheetAudioRef.current.pause();
+          soundSheetAudioRef.current.src = '';
+          soundSheetAudioRef.current = null;
+        }
+      } catch {}
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedSoundSheet) {
+      stopSoundSheetAudio();
+    }
+    return () => {
+      stopSoundSheetAudio();
+    };
+  }, [selectedSoundSheet]);
   const [confirmDeleteReel, setConfirmDeleteReel] = useState<any | null>(null);
   const [deletingReel, setDeletingReel] = useState(false);
 
@@ -1358,14 +1387,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             {/* Music & Views Row */}
             <View style={[styles.musicRow, { justifyContent: 'space-between', paddingRight: 4 }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 8 }}>
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => {
+                  const m = item.music;
+                  const title = m?.title || 'Original Audio';
+                  const artist = m?.artist || `@${item.user?.username || 'besides'}`;
+                  const reelCount = videos.filter(
+                    (v) => (m?.id && v.music?.id === m.id) || v.music?.title === title
+                  ).length;
+                  setSelectedSoundSheet({
+                    id: m?.id || null,
+                    title,
+                    artist,
+                    audioUrl: m?.audioUrl || null,
+                    coverUrl: m?.coverUrl || item.user?.avatarUrl || null,
+                    duration: m?.duration || 30,
+                    reelCount: Math.max(1, reelCount),
+                    isOriginal: !m?.id,
+                  });
+                }}
+                style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 8 }}
+              >
                 <Music size={12} color="#FFFFFF" style={{ marginRight: 6 }} />
                 <Text style={styles.musicText} numberOfLines={1}>
                   {item.music?.title
                     ? `${item.music.title}${item.music?.artist ? ` • ${item.music.artist}` : ''}`
                     : `Original Audio • @${item.user?.username || 'besides'}`}
                 </Text>
-              </View>
+              </TouchableOpacity>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <Eye size={11} color="#CBD5E1" />
                 <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
@@ -2811,6 +2861,151 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>Block</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      )}
+
+      {/* 14. SOUND DETAILS SHEET (Opened by tapping song row on any Reel) */}
+      {selectedSoundSheet && (
+        <View
+          style={{
+            ...StyleSheet.absoluteFillObject,
+            backgroundColor: 'rgba(0,0,0,0.68)',
+            zIndex: 270,
+            justifyContent: 'flex-end',
+          }}
+        >
+          <TouchableOpacity
+            style={StyleSheet.absoluteFillObject}
+            activeOpacity={1}
+            onPress={() => setSelectedSoundSheet(null)}
+          />
+          <View
+            style={{
+              backgroundColor: '#120E24',
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
+              borderTopWidth: 1,
+              borderColor: 'rgba(255,255,255,0.14)',
+              padding: 18,
+              paddingBottom: 28,
+            }}
+          >
+            <View style={styles.reelSheetHandle} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>Sound Details</Text>
+              <TouchableOpacity onPress={() => setSelectedSoundSheet(null)}>
+                <X size={18} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+              {selectedSoundSheet.coverUrl ? (
+                <Image
+                  source={{ uri: selectedSoundSheet.coverUrl }}
+                  style={{ width: 60, height: 60, borderRadius: 12, backgroundColor: '#1E1B3A' }}
+                />
+              ) : (
+                <View
+                  style={{
+                    width: 60,
+                    height: 60,
+                    borderRadius: 12,
+                    backgroundColor: 'rgba(236,72,153,0.18)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Music size={24} color="#EC4899" />
+                </View>
+              )}
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }} numberOfLines={1}>
+                  {selectedSoundSheet.title}
+                </Text>
+                <Text style={{ color: '#CBD5E1', fontSize: 12.5, marginTop: 2 }} numberOfLines={1}>
+                  {selectedSoundSheet.artist}
+                </Text>
+                <Text style={{ color: '#94A3B8', fontSize: 11.5, marginTop: 3 }}>
+                  {selectedSoundSheet.reelCount} {selectedSoundSheet.reelCount === 1 ? 'Reel' : 'Reels'}
+                  {selectedSoundSheet.duration
+                    ? ` • ${Math.floor(selectedSoundSheet.duration / 60)}:${String(
+                        Math.floor(selectedSoundSheet.duration % 60)
+                      ).padStart(2, '0')}`
+                    : ''}
+                </Text>
+              </View>
+              {selectedSoundSheet.id && Platform.OS === 'web' && (
+                <TouchableOpacity
+                  onPress={() => {
+                    if (soundSheetPlaying) {
+                      stopSoundSheetAudio();
+                      return;
+                    }
+                    const url = resolveMusicStreamUrl(selectedSoundSheet);
+                    if (!url || typeof window === 'undefined' || typeof window.Audio === 'undefined') return;
+                    stopSoundSheetAudio();
+                    setSoundSheetPlaying(true);
+                    try {
+                      const audio = new window.Audio(url);
+                      audio.preload = 'auto';
+                      audio.onended = () => setSoundSheetPlaying(false);
+                      audio.onerror = () => setSoundSheetPlaying(false);
+                      soundSheetAudioRef.current = audio;
+                      audio.play().catch(() => setSoundSheetPlaying(false));
+                    } catch {
+                      setSoundSheetPlaying(false);
+                    }
+                  }}
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: 'rgba(255,255,255,0.12)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {soundSheetPlaying ? (
+                    <Pause size={15} color="#FFFFFF" fill="#FFFFFF" />
+                  ) : (
+                    <Play size={16} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
+                  )}
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <TouchableOpacity
+              activeOpacity={0.9}
+              onPress={() => {
+                const trackPayload = selectedSoundSheet.id
+                  ? {
+                      id: selectedSoundSheet.id,
+                      title: selectedSoundSheet.title,
+                      artist: selectedSoundSheet.artist,
+                      audioUrl: selectedSoundSheet.audioUrl || resolveMusicStreamUrl(selectedSoundSheet),
+                      duration: Number(selectedSoundSheet.duration || 30),
+                      coverUrl: selectedSoundSheet.coverUrl || null,
+                    }
+                  : null;
+                stopSoundSheetAudio();
+                setSelectedSoundSheet(null);
+                onUseSound?.(trackPayload);
+              }}
+              style={{ borderRadius: 14, overflow: 'hidden' }}
+            >
+              <LinearGradient
+                colors={[colors.gradientStart, colors.gradientEnd]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ paddingVertical: 13, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
+              >
+                <Music size={16} color="#FFFFFF" />
+                <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
+                  {selectedSoundSheet.id ? 'Use This Sound' : 'Create Video'}
+                </Text>
+              </LinearGradient>
+            </TouchableOpacity>
           </View>
         </View>
       )}

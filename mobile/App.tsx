@@ -52,6 +52,7 @@ const MainNavigator: React.FC = () => {
   const [selectedConversation, setSelectedConversation] = useState<any | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [focusedReelId, setFocusedReelId] = useState<string | null>(null);
+  const [createInitialMusic, setCreateInitialMusic] = useState<any | null>(null);
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
   const [followRefreshKey, setFollowRefreshKey] = useState(0);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
@@ -179,8 +180,13 @@ const MainNavigator: React.FC = () => {
     return (
       <MobileFrame>
         <CreateVideoScreen
-          onClose={() => setCurrentScreen('main')}
+          initialMusicTrack={createInitialMusic}
+          onClose={() => {
+            setCreateInitialMusic(null);
+            setCurrentScreen('main');
+          }}
           onPublishSuccess={(newVideoId, isDraft) => {
+            setCreateInitialMusic(null);
             setProfileRefreshKey((k) => k + 1);
             setFollowRefreshKey((k) => k + 1);
             if (isDraft) {
@@ -370,6 +376,10 @@ const MainNavigator: React.FC = () => {
               }}
               onOpenLocationPicker={() => setShowLocationPicker(true)}
               onFollowChanged={() => setFollowRefreshKey((k) => k + 1)}
+              onUseSound={(track) => {
+                setCreateInitialMusic(track);
+                setCurrentScreen('create_video');
+              }}
             />
           </View>
 

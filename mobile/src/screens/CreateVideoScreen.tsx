@@ -49,6 +49,7 @@ import { MusicPickerModal, MusicTrackItem } from '../components/MusicPickerModal
 interface CreateVideoScreenProps {
   onClose: () => void;
   onPublishSuccess?: (videoId?: string, isDraft?: boolean) => void;
+  initialMusicTrack?: MusicTrackItem | null;
 }
 
 const CATEGORIES = [
@@ -156,6 +157,7 @@ const captureVideoMetaAndThumb = (
 export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   onClose,
   onPublishSuccess,
+  initialMusicTrack = null,
 }) => {
   const { colors } = useTheme();
 
@@ -212,8 +214,8 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [challenges, setChallenges] = useState<any[]>([]);
   const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(null);
   const [musicTracks, setMusicTracks] = useState<any[]>([]);
-  const [selectedMusicId, setSelectedMusicId] = useState<string | null>(null);
-  const [selectedMusicTrack, setSelectedMusicTrack] = useState<MusicTrackItem | null>(null);
+  const [selectedMusicId, setSelectedMusicId] = useState<string | null>(initialMusicTrack?.id || null);
+  const [selectedMusicTrack, setSelectedMusicTrack] = useState<MusicTrackItem | null>(initialMusicTrack);
   const [musicModalVisible, setMusicModalVisible] = useState(false);
   const [uploadChoiceVisible, setUploadChoiceVisible] = useState(false);
   const [externalUrlInput, setExternalUrlInput] = useState('');
