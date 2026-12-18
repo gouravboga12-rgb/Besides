@@ -1063,7 +1063,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               inset: 0,
               width: '100%',
               height: '100%',
-              objectFit: 'contain',
+              objectFit: 'cover',
               backgroundColor: '#000000',
             }}
           />
@@ -1072,8 +1072,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             key={`${item.id}-${retryKeyById[item.id] || 0}`}
             source={{ uri: item.videoUrl }}
             style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
-            videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
-            resizeMode={ResizeMode.CONTAIN}
+            videoStyle={{ width: '100%', height: '100%', objectFit: 'cover' } as any}
+            resizeMode={ResizeMode.COVER}
             shouldPlay={isFocused && !isPaused}
             isLooping
             isMuted={isMuted || isDeckMode || !isVisible || hasOverlayModalOpen}
@@ -3596,7 +3596,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1.5,
     borderColor: 'rgba(255, 255, 255, 0.25)',
-    shadowColor: '#E0287D',
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.5,
     shadowRadius: 14,
