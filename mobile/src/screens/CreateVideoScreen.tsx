@@ -193,6 +193,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const liveVideoRef = useRef<any>(null);
   const timerRef = useRef<any>(null);
   const secondsRef = useRef(0);
+  const lastCameraTapRef = useRef(0);
 
   // Step 2: Editing state
   const [selectedFilter, setSelectedFilter] = useState(FILTERS[0]);
@@ -963,6 +964,49 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   if (!videoUri) {
     const activeFilterColor = selectedFilter?.color || 'transparent';
     const selectedTrackObj = selectedMusicTrack || musicTracks.find((m) => m.id === selectedMusicId);
+    const handleFlipCamera = async () => {
+      const nextFacing = cameraFacing === 'user' ? 'environment' : 'user';
+      setCameraFacing(nextFacing);
+      if (isRecording && navigator.mediaDevices?.getUserMedia && streamRef.current) {
+        try {
+          const newVidStream = await navigator.mediaDevices
+            .getUserMedia({
+              video: { facingMode: { exact: nextFacing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+              audio: false,
+            })
+            .catch(() =>
+              navigator.mediaDevices.getUserMedia({
+                video: { facingMode: nextFacing, width: { ideal: 1280 }, height: { ideal: 720 } },
+                audio: false,
+              })
+            );
+          const newTrack = newVidStream.getVideoTracks()[0];
+          if (newTrack) {
+            streamRef.current.getVideoTracks().forEach((t) => {
+              streamRef.current?.removeTrack(t);
+              t.stop();
+            });
+            streamRef.current.addTrack(newTrack);
+            if (liveVideoRef.current) {
+              liveVideoRef.current.srcObject = streamRef.current;
+              liveVideoRef.current.play?.().catch(() => {});
+            }
+          }
+        } catch {}
+      }
+    };
+
+    const handleStageTap = () => {
+      if (studioDuration === 'TEXT') return;
+      const now = Date.now();
+      if (now - lastCameraTapRef.current < 320) {
+        lastCameraTapRef.current = 0;
+        void handleFlipCamera();
+      } else {
+        lastCameraTapRef.current = now;
+      }
+    };
+
     const cycleFilter = () => {
       const idx = FILTERS.findIndex((f) => f.id === selectedFilter?.id);
       const nextIdx = (idx + 1) % FILTERS.length;
@@ -1089,6 +1133,15 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             />
           )}
 
+          {/* Double-tap anywhere on camera stage to flip front/back camera */}
+          {studioDuration !== 'TEXT' && (
+            <TouchableOpacity
+              activeOpacity={1}
+              onPress={handleStageTap}
+              style={StyleSheet.absoluteFillObject}
+            />
+          )}
+
           {/* Filter / Beauty Tint */}
           {(activeFilterColor !== 'transparent' || beautyEnabled) && (
             <View
@@ -1151,35 +1204,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           <View style={styles.studioRightRail}>
             <TouchableOpacity
               style={styles.studioToolItem}
-              onPress={async () => {
-                const nextFacing = cameraFacing === 'user' ? 'environment' : 'user';
-                setCameraFacing(nextFacing);
-                if (isRecording && navigator.mediaDevices?.getUserMedia && streamRef.current) {
-                  try {
-                    const newVidStream = await navigator.mediaDevices.getUserMedia({
-                      video: { facingMode: { exact: nextFacing } },
-                      audio: false,
-                    }).catch(() =>
-                      navigator.mediaDevices.getUserMedia({
-                        video: { facingMode: nextFacing },
-                        audio: false,
-                      })
-                    );
-                    const newTrack = newVidStream.getVideoTracks()[0];
-                    if (newTrack) {
-                      streamRef.current.getVideoTracks().forEach((t) => {
-                        streamRef.current?.removeTrack(t);
-                        t.stop();
-                      });
-                      streamRef.current.addTrack(newTrack);
-                      if (liveVideoRef.current) {
-                        liveVideoRef.current.srcObject = streamRef.current;
-                        liveVideoRef.current.play?.().catch(() => {});
-                      }
-                    }
-                  } catch {}
-                }
-              }}
+              onPress={() => void handleFlipCamera()}
               activeOpacity={0.8}
             >
               <View style={styles.studioToolCircle}>
