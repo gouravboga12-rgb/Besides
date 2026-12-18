@@ -318,10 +318,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   const miniCardPanX = useRef(new Animated.Value(0)).current;
+  const miniDragStartXRef = useRef<number | null>(null);
+  const miniDidDragRef = useRef(false);
+  const miniReplyLenRef = useRef(0);
+  miniReplyLenRef.current = currentVideoReplies.length;
 
-  // PanResponder to enable smooth swipe / slide gestures on the small card
-  // onStartShouldSetPanResponder is false so clicking sides/center still works instantly!
-  // onMoveShouldSetPanResponder activates when dragging horizontally > 6px.
+  const stepMiniDeck = (dir: 1 | -1) => {
+    const len = miniReplyLenRef.current;
+    if (len <= 1) return;
+    Animated.timing(miniCardPanX, {
+      toValue: dir * -42,
+      duration: 105,
+      useNativeDriver: false,
+    }).start(() => {
+      setMiniDeckIndex((prev) => (prev + dir + len) % len);
+      miniCardPanX.setValue(dir * 34);
+      Animated.spring(miniCardPanX, {
+        toValue: 0,
+        friction: 7,
+        tension: 75,
+        useNativeDriver: false,
+      }).start();
+    });
+  };
+
+  const stepMiniDeckRef = useRef(stepMiniDeck);
+  stepMiniDeckRef.current = stepMiniDeck;
+
   const miniPanResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
@@ -332,32 +355,31 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => {
         lastScrubX.current = 0;
+        miniDidDragRef.current = false;
       },
       onPanResponderMove: (_, gestureState) => {
-        miniCardPanX.setValue(Math.max(-36, Math.min(36, gestureState.dx * 0.6)));
-        const diff = gestureState.dx - lastScrubX.current;
-        if (Math.abs(diff) >= 24) {
-          const step = diff > 0 ? -1 : 1;
-          setMiniDeckIndex((prev) => getNextDifferentMiniIndex(prev, step as 1 | -1));
-          lastScrubX.current = gestureState.dx;
-        }
+        if (Math.abs(gestureState.dx) > 8) miniDidDragRef.current = true;
+        miniCardPanX.setValue(Math.max(-42, Math.min(42, gestureState.dx * 0.7)));
       },
       onPanResponderRelease: (_, gestureState) => {
-        if (lastScrubX.current === 0) {
-          if (gestureState.dx < -14) {
-            setMiniDeckIndex((prev) => getNextDifferentMiniIndex(prev, 1));
-          } else if (gestureState.dx > 14) {
-            setMiniDeckIndex((prev) => getNextDifferentMiniIndex(prev, -1));
-          }
+        if (gestureState.dx < -14) {
+          stepMiniDeckRef.current(1);
+        } else if (gestureState.dx > 14) {
+          stepMiniDeckRef.current(-1);
+        } else {
+          Animated.spring(miniCardPanX, {
+            toValue: 0,
+            friction: 7,
+            tension: 65,
+            useNativeDriver: false,
+          }).start();
         }
-        Animated.spring(miniCardPanX, {
-          toValue: 0,
-          friction: 7,
-          tension: 65,
-          useNativeDriver: false,
-        }).start();
+        setTimeout(() => {
+          miniDidDragRef.current = false;
+        }, 60);
       },
       onPanResponderTerminate: () => {
+        miniDidDragRef.current = false;
         Animated.spring(miniCardPanX, {
           toValue: 0,
           friction: 7,
@@ -1432,6 +1454,52 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           isDeckMode && styles.floatingMiniPreviewDeckBehind,
         ]}
         {...miniPanResponder.panHandlers}
+        {...(Platform.OS === 'web'
+          ? ({
+              onPointerDown: (e: any) => {
+                miniDragStartXRef.current = e.clientX;
+                miniDidDragRef.current = false;
+              },
+              onPointerMove: (e: any) => {
+                if (miniDragStartXRef.current === null) return;
+                const dx = e.clientX - miniDragStartXRef.current;
+                if (Math.abs(dx) > 8) {
+                  miniDidDragRef.current = true;
+                  miniCardPanX.setValue(Math.max(-42, Math.min(42, dx * 0.7)));
+                }
+              },
+              onPointerUp: (e: any) => {
+                if (miniDragStartXRef.current === null) return;
+                const dx = e.clientX - miniDragStartXRef.current;
+                miniDragStartXRef.current = null;
+                if (dx < -14) {
+                  stepMiniDeck(1);
+                } else if (dx > 14) {
+                  stepMiniDeck(-1);
+                } else {
+                  Animated.spring(miniCardPanX, {
+                    toValue: 0,
+                    friction: 7,
+                    tension: 65,
+                    useNativeDriver: false,
+                  }).start();
+                }
+                setTimeout(() => {
+                  miniDidDragRef.current = false;
+                }, 60);
+              },
+              onPointerCancel: () => {
+                miniDragStartXRef.current = null;
+                miniDidDragRef.current = false;
+                Animated.spring(miniCardPanX, {
+                  toValue: 0,
+                  friction: 7,
+                  tension: 65,
+                  useNativeDriver: false,
+                }).start();
+              },
+            } as any)
+          : {})}
       >
         {/* Stacked Cards behind to the LEFT (sequential layers) */}
         {safeIdx > 1 && (
@@ -1450,7 +1518,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* LEFT SIDE CLICK TO SHUFFLE PREVIOUS REPLY */}
         <TouchableOpacity
           style={styles.miniStackLeftTouchZone}
-          onPress={() => setMiniDeckIndex((prev) => (prev - 1 + replyList.length) % replyList.length)}
+          onPress={() => {
+            if (miniDidDragRef.current) return;
+            stepMiniDeck(-1);
+          }}
           activeOpacity={0.7}
         />
 
@@ -1471,7 +1542,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* RIGHT SIDE CLICK TO SHUFFLE NEXT REPLY */}
         <TouchableOpacity
           style={styles.miniStackRightTouchZone}
-          onPress={() => setMiniDeckIndex((prev) => (prev + 1) % replyList.length)}
+          onPress={() => {
+            if (miniDidDragRef.current) return;
+            stepMiniDeck(1);
+          }}
           activeOpacity={0.7}
         />
 
@@ -1487,11 +1561,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <TouchableOpacity
             style={StyleSheet.absoluteFillObject}
             onPress={() => {
+              if (miniDidDragRef.current) return;
               if (isDeckMode) {
                 setDeckActiveIndex(safeIdx);
                 setDeckElapsedSec(0);
                 if (replyList.length > 1) {
-                  setMiniDeckIndex((safeIdx + 1) % replyList.length);
+                  stepMiniDeck(1);
                 }
               } else {
                 handleOpenDeckFromComments(safeIdx);
