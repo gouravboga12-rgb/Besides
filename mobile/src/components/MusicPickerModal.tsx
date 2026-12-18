@@ -69,6 +69,34 @@ const buildWaveformBars = (seedStr: string) => {
   return bars;
 };
 
+const getRelativeX = (e: any, viewRef: React.RefObject<any>): number | null => {
+  const ne = e?.nativeEvent;
+  if (typeof ne?.locationX === 'number' && Number.isFinite(ne.locationX)) {
+    return ne.locationX;
+  }
+  const clientX =
+    typeof ne?.clientX === 'number'
+      ? ne.clientX
+      : typeof e?.clientX === 'number'
+      ? e.clientX
+      : typeof ne?.touches?.[0]?.clientX === 'number'
+      ? ne.touches[0].clientX
+      : typeof ne?.changedTouches?.[0]?.clientX === 'number'
+      ? ne.changedTouches[0].clientX
+      : null;
+
+  if (clientX !== null && viewRef.current && typeof viewRef.current.getBoundingClientRect === 'function') {
+    const rect = viewRef.current.getBoundingClientRect();
+    if (rect && typeof rect.left === 'number') {
+      return clientX - rect.left;
+    }
+  }
+  if (typeof ne?.offsetX === 'number' && Number.isFinite(ne.offsetX)) {
+    return ne.offsetX;
+  }
+  return null;
+};
+
 interface InteractiveSliderProps {
   value: number;
   onChange: (val: number) => void;
@@ -77,32 +105,67 @@ interface InteractiveSliderProps {
 
 const InteractiveSlider: React.FC<InteractiveSliderProps> = ({ value, onChange, color }) => {
   const [trackWidth, setTrackWidth] = useState(240);
+  const trackRef = useRef<any>(null);
+  const draggingRef = useRef(false);
 
-  const updateFromX = (x: number) => {
-    if (trackWidth <= 0) return;
-    const pct = Math.round(Math.min(100, Math.max(0, (x / trackWidth) * 100)));
-    onChange(pct);
+  const updateFromEvent = (e: any) => {
+    const x = getRelativeX(e, trackRef);
+    const width =
+      trackRef.current && typeof trackRef.current.getBoundingClientRect === 'function'
+        ? trackRef.current.getBoundingClientRect().width || trackWidth
+        : trackWidth;
+    if (x === null || !Number.isFinite(x) || width <= 0) return;
+    const pct = Math.round(Math.min(100, Math.max(0, (x / width) * 100)));
+    if (Number.isFinite(pct)) {
+      onChange(pct);
+    }
   };
+
+  const safeVal = Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
 
   return (
     <Pressable
+      ref={trackRef}
       onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width || 240)}
-      onPress={(e) => updateFromX(e.nativeEvent.locationX)}
-      onTouchMove={(e) => {
-        const touch = e.nativeEvent?.touches?.[0];
-        if (touch && typeof touch.locationX === 'number') {
-          updateFromX(touch.locationX);
-        }
+      onPress={updateFromEvent}
+      onTouchStart={(e) => {
+        draggingRef.current = true;
+        updateFromEvent(e);
       }}
-      style={styles.sliderHitArea}
+      onTouchMove={updateFromEvent}
+      onTouchEnd={() => {
+        draggingRef.current = false;
+      }}
+      {...(Platform.OS === 'web'
+        ? ({
+            onPointerDown: (e: any) => {
+              draggingRef.current = true;
+              e.currentTarget?.setPointerCapture?.(e.pointerId);
+              updateFromEvent(e);
+            },
+            onPointerMove: (e: any) => {
+              if (draggingRef.current) updateFromEvent(e);
+            },
+            onPointerUp: () => {
+              draggingRef.current = false;
+            },
+            onPointerCancel: () => {
+              draggingRef.current = false;
+            },
+          } as any)
+        : {})}
+      style={[
+        styles.sliderHitArea,
+        Platform.OS === 'web' ? ({ touchAction: 'none', cursor: 'pointer', userSelect: 'none' } as any) : null,
+      ]}
     >
-      <View style={styles.sliderTrackBg}>
-        <View style={[styles.sliderTrackFill, { width: `${value}%`, backgroundColor: color }]} />
+      <View style={styles.sliderTrackBg} pointerEvents="none">
+        <View style={[styles.sliderTrackFill, { width: `${safeVal}%`, backgroundColor: color }]} />
         <View
           style={[
             styles.sliderThumb,
             {
-              left: `${Math.min(96, Math.max(0, value))}%`,
+              left: `${Math.min(96, Math.max(0, safeVal))}%`,
               borderColor: color,
             },
           ]}
@@ -137,6 +200,8 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
   const webAudioRef = useRef<HTMLAudioElement | null>(null);
   const nativeSoundRef = useRef<Audio.Sound | null>(null);
   const playReqIdRef = useRef(0);
+  const waveRef = useRef<any>(null);
+  const waveDraggingRef = useRef(false);
 
   const waveBars = useMemo(
     () => buildWaveformBars(selectedTrack?.id || 'default'),
@@ -236,6 +301,7 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
   };
 
   const applyStartOffset = (nextSec: number) => {
+    if (!Number.isFinite(nextSec)) return;
     const dur = Math.max(15, Number(selectedTrack?.duration || 30));
     const maxOff = Math.max(0, Math.floor(dur - 5));
     const clamped = Math.min(maxOff, Math.max(0, Math.round(nextSec)));
@@ -243,6 +309,17 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
     if (selectedTrack && playingId === selectedTrack.id) {
       seekActivePreview(clamped);
     }
+  };
+
+  const handleWaveformEvent = (e: any) => {
+    const x = getRelativeX(e, waveRef);
+    const width =
+      waveRef.current && typeof waveRef.current.getBoundingClientRect === 'function'
+        ? waveRef.current.getBoundingClientRect().width || waveWidth
+        : waveWidth;
+    if (x === null || !Number.isFinite(x) || width <= 0) return;
+    const ratio = Math.min(1, Math.max(0, x / width));
+    applyStartOffset(ratio * trackDur);
   };
 
   const togglePlayPreview = async (track: MusicTrackItem, startSec = 0) => {
@@ -345,9 +422,10 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
 
   if (!visible) return null;
 
+  const safeStartOffset = Number.isFinite(musicStartOffset) ? Math.max(0, musicStartOffset) : 0;
   const trackDur = Math.max(15, Number(selectedTrack?.duration || 30));
   const clipSec = Math.min(trackDur, Math.max(5, Math.round(clipDuration || 15)));
-  const startRatio = Math.min(0.9, musicStartOffset / trackDur);
+  const startRatio = Math.min(0.9, safeStartOffset / trackDur);
   const windowRatio = Math.max(0.12, Math.min(1 - startRatio, clipSec / trackDur));
 
   const sheetContent = (
@@ -386,7 +464,7 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
                 {selectedTrack.title}
               </Text>
               <Text style={styles.selectedSub} numberOfLines={1}>
-                {selectedTrack.artist} • {fmtSec(musicStartOffset)} – {fmtSec(Math.min(trackDur, musicStartOffset + clipSec))}
+                {selectedTrack.artist} • {fmtSec(safeStartOffset)} – {fmtSec(Math.min(trackDur, safeStartOffset + clipSec))}
               </Text>
             </View>
             <TouchableOpacity
@@ -410,25 +488,45 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
                 <Text style={styles.mixLabel}>Select Song Clip</Text>
                 <View style={styles.clipTimeBadge}>
                   <Text style={styles.clipTimeBadgeText}>
-                    {fmtSec(musicStartOffset)} – {fmtSec(Math.min(trackDur, musicStartOffset + clipSec))} • {clipSec}s
+                    {fmtSec(safeStartOffset)} – {fmtSec(Math.min(trackDur, safeStartOffset + clipSec))} • {clipSec}s
                   </Text>
                 </View>
               </View>
 
               <Pressable
+                ref={waveRef}
                 onLayout={(e) => setWaveWidth(e.nativeEvent.layout.width || 280)}
-                onPress={(e) => {
-                  const ratio = Math.min(1, Math.max(0, e.nativeEvent.locationX / Math.max(1, waveWidth)));
-                  applyStartOffset(ratio * trackDur);
+                onPress={handleWaveformEvent}
+                onTouchStart={(e) => {
+                  waveDraggingRef.current = true;
+                  handleWaveformEvent(e);
                 }}
-                onTouchMove={(e) => {
-                  const touch = e.nativeEvent?.touches?.[0];
-                  if (touch && typeof touch.locationX === 'number') {
-                    const ratio = Math.min(1, Math.max(0, touch.locationX / Math.max(1, waveWidth)));
-                    applyStartOffset(ratio * trackDur);
-                  }
+                onTouchMove={handleWaveformEvent}
+                onTouchEnd={() => {
+                  waveDraggingRef.current = false;
                 }}
-                style={styles.waveformContainer}
+                {...(Platform.OS === 'web'
+                  ? ({
+                      onPointerDown: (e: any) => {
+                        waveDraggingRef.current = true;
+                        e.currentTarget?.setPointerCapture?.(e.pointerId);
+                        handleWaveformEvent(e);
+                      },
+                      onPointerMove: (e: any) => {
+                        if (waveDraggingRef.current) handleWaveformEvent(e);
+                      },
+                      onPointerUp: () => {
+                        waveDraggingRef.current = false;
+                      },
+                      onPointerCancel: () => {
+                        waveDraggingRef.current = false;
+                      },
+                    } as any)
+                  : {})}
+                style={[
+                  styles.waveformContainer,
+                  Platform.OS === 'web' ? ({ touchAction: 'none', cursor: 'pointer', userSelect: 'none' } as any) : null,
+                ]}
               >
                 {/* Highlighted active clip window */}
                 <View
@@ -468,14 +566,14 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
                 {[-10, -5, 5, 10].map((delta) => (
                   <TouchableOpacity
                     key={delta}
-                    onPress={() => applyStartOffset(musicStartOffset + delta)}
+                    onPress={() => applyStartOffset(safeStartOffset + delta)}
                     style={styles.stepPill}
                   >
                     <Text style={styles.stepPillText}>{delta > 0 ? `+${delta}s` : `${delta}s`}</Text>
                   </TouchableOpacity>
                 ))}
                 <TouchableOpacity
-                  onPress={() => void togglePlayPreview(selectedTrack, musicStartOffset)}
+                  onPress={() => void togglePlayPreview(selectedTrack, safeStartOffset)}
                   style={styles.previewSectionBtn}
                 >
                   {bufferingId === selectedTrack.id ? (
