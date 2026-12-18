@@ -244,6 +244,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [draftSavedNotice, setDraftSavedNotice] = useState(false);
+  const [publishedNotice, setPublishedNotice] = useState(false);
 
   useEffect(() => {
     fetchChallenges().then(setChallenges).catch(() => {});
@@ -706,6 +707,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     if (!videoUri) return;
     setPublishError(null);
     setDraftSavedNotice(false);
+    setPublishedNotice(false);
     setPublishing(true);
     setPublishMode(asDraft ? 'draft' : 'publish');
     setUploadProgress(15);
@@ -823,8 +825,11 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               onClose();
             }, 900);
           } else {
-            onPublishSuccess?.(upRes.data?.video?.id, false);
-            onClose();
+            setPublishedNotice(true);
+            setTimeout(() => {
+              onPublishSuccess?.(upRes.data?.video?.id, false);
+              onClose();
+            }, 1100);
           }
           return;
         }
@@ -883,8 +888,11 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             onClose();
           }, 900);
         } else {
-          onPublishSuccess?.(pubRes?.video?.id, false);
-          onClose();
+          setPublishedNotice(true);
+          setTimeout(() => {
+            onPublishSuccess?.(pubRes?.video?.id, false);
+            onClose();
+          }, 1100);
         }
       } else {
         setPublishError(pubRes?.message || 'Failed to publish Reel.');
@@ -1866,6 +1874,23 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           </View>
         )}
 
+        {publishedNotice && (
+          <View
+            style={{
+              backgroundColor: 'rgba(16, 185, 129, 0.18)',
+              borderWidth: 1,
+              borderColor: 'rgba(16, 185, 129, 0.5)',
+              borderRadius: 12,
+              padding: 12,
+              marginTop: 10,
+            }}
+          >
+            <Text style={{ color: '#6EE7B7', fontSize: 13, fontWeight: '800', textAlign: 'center' }}>
+              ✓ Posted! Your Reel is now live on Besides.
+            </Text>
+          </View>
+        )}
+
         {draftSavedNotice && (
           <View
             style={{
@@ -1914,7 +1939,12 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               end={{ x: 1, y: 0 }}
               style={styles.publishGrad}
             >
-              {publishing && publishMode === 'publish' ? (
+              {publishedNotice ? (
+                <>
+                  <Check size={16} color="#FFFFFF" style={{ marginRight: 8 }} />
+                  <Text style={styles.publishText}>Posted!</Text>
+                </>
+              ) : publishing && publishMode === 'publish' ? (
                 <>
                   <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 8 }} />
                   <Text style={styles.publishText}>Uploading {uploadProgress}%</Text>
