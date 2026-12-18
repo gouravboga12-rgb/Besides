@@ -1435,6 +1435,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onPointerDown: (e: any) => {
                 miniDragStartXRef.current = e.clientX;
                 miniDidDragRef.current = false;
+                try {
+                  e.currentTarget?.setPointerCapture?.(e.pointerId);
+                } catch {}
               },
               onPointerMove: (e: any) => {
                 if (miniDragStartXRef.current === null) return;
@@ -1445,7 +1448,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 }
               },
               onPointerUp: (e: any) => {
-                if (miniDragStartXRef.current === null) return;
+                try {
+                  e.currentTarget?.releasePointerCapture?.(e.pointerId);
+                } catch {}
+                if (miniDragStartXRef.current === null) {
+                  Animated.spring(miniCardPanX, {
+                    toValue: 0,
+                    friction: 7,
+                    tension: 65,
+                    useNativeDriver: false,
+                  }).start();
+                  return;
+                }
                 const dx = e.clientX - miniDragStartXRef.current;
                 miniDragStartXRef.current = null;
                 if (dx < -14) {
