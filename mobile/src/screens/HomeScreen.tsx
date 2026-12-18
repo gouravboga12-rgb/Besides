@@ -64,6 +64,7 @@ import {
   followUser,
   getSyncSocket,
   reportVideo,
+  resolveMusicStreamUrl,
   toggleLikeVideo,
   toggleLikeVideoReply,
   toggleSaveVideo,
@@ -141,7 +142,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         const live = await fetchLiveFeed(activeTab, selectedTopic, selectedTopic !== 'All');
         if (Array.isArray(live)) {
           const mapped = live
-            .filter((v: any) => v.mediaType !== 'image' && Boolean(v.videoUrl))
+            .filter((v: any) => Boolean(v.videoUrl))
             .map((v: any, idx: number) => ({
               id: v.id,
               user: {
@@ -152,6 +153,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               },
               videoUrl: v.videoUrl,
               thumbnailUrl: v.thumbnailUrl || null,
+              mediaType: v.mediaType || 'video',
               title: v.title || null,
               caption: v.caption || '',
               category: v.category || 'General',
@@ -518,6 +520,52 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const webVideoRefs = useRef<Record<string, any>>({});
   const deckVideoRef = useRef<any>(null);
+
+  const imageMusicAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    const activeItem = videos[currentIndex];
+    const shouldPlayImageMusic =
+      activeItem?.mediaType === 'image' &&
+      Boolean(activeItem?.music?.id || activeItem?.music?.audioUrl) &&
+      isVisible &&
+      appState === 'active' &&
+      !isPaused &&
+      !isMuted &&
+      !isDeckMode &&
+      !hasOverlayModalOpen;
+
+    if (!shouldPlayImageMusic || Platform.OS !== 'web' || typeof window === 'undefined' || typeof window.Audio === 'undefined') {
+      try {
+        if (imageMusicAudioRef.current) {
+          imageMusicAudioRef.current.pause();
+          imageMusicAudioRef.current.src = '';
+          imageMusicAudioRef.current = null;
+        }
+      } catch {}
+      return;
+    }
+
+    const playUrl = resolveMusicStreamUrl(activeItem.music);
+    if (!playUrl) return;
+    try {
+      const audio = new window.Audio(playUrl);
+      audio.loop = true;
+      audio.volume = 0.8;
+      imageMusicAudioRef.current = audio;
+      audio.play().catch(() => {});
+    } catch {}
+
+    return () => {
+      try {
+        if (imageMusicAudioRef.current) {
+          imageMusicAudioRef.current.pause();
+          imageMusicAudioRef.current.src = '';
+          imageMusicAudioRef.current = null;
+        }
+      } catch {}
+    };
+  }, [videos, currentIndex, isVisible, appState, isPaused, isMuted, isDeckMode, hasOverlayModalOpen]);
 
   const safePlayWebVideo = (el: any) => {
     if (!el || typeof el.play !== 'function') return;
@@ -906,8 +954,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
         ) : null}
 
-        {/* Full-screen Video Player (native HTML5 <video> on web for reliable autoplay; expo-av on native) */}
-        {Platform.OS === 'web' ? (
+        {/* Full-screen Media Player (Image for TEXT/PHOTO posts; HTML5 <video> / expo-av for Reels) */}
+        {item.mediaType === 'image' ? (
+          <Image
+            source={{ uri: item.videoUrl }}
+            style={[StyleSheet.absoluteFillObject, { backgroundColor: '#000000' }]}
+            resizeMode="contain"
+          />
+        ) : Platform.OS === 'web' ? (
           // @ts-ignore react-native-web renders native HTML5 video
           <video
             key={`${item.id}-${retryKeyById[item.id] || 0}`}

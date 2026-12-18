@@ -37,7 +37,7 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
     const followingIds = Array.from(followingSet);
     const blockedList = Array.from(blockedIds);
 
-    let whereClause: any = { status: 'published', mediaType: 'video' };
+    let whereClause: any = { status: 'published', mediaType: { in: ['video', 'image'] } };
 
     if (blockedList.length > 0) {
       whereClause.userId = { notIn: blockedList };
@@ -358,24 +358,6 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
         (originalVolume !== undefined && Number(originalVolume) < 100) ||
         hasFilter);
 
-    if (needsMix) {
-      const mixed = await mixVideoWithMusic({
-        videoUrl: resolvedVideoUrl,
-        musicUrl: resolvedMusicStreamUrl,
-        musicStartOffset: Number(musicStartOffset || 0),
-        originalVolume: originalVolume !== undefined ? Number(originalVolume) : 100,
-        musicVolume: musicVolume !== undefined ? Number(musicVolume) : 80,
-        trimStart: Number(trimStart || 0),
-        trimEnd: Number(trimEnd || 0),
-        filterId: filterId ? String(filterId) : undefined,
-        beautyEnabled: Boolean(beautyEnabled),
-      });
-      if (mixed?.videoUrl) {
-        resolvedVideoUrl = mixed.videoUrl;
-        if (mixed.s3Key) resolvedOriginalS3Key = mixed.s3Key;
-      }
-    }
-
     const captionStr = String(caption || '').trim();
     const extractedFromCaption = (captionStr.match(/#([a-zA-Z0-9_]+)/g) || []).map((t) =>
       t.slice(1).toLowerCase()
@@ -449,6 +431,34 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
             .catch(() => {});
         }
       }
+    }
+
+    if (needsMix) {
+      setImmediate(() => {
+        mixVideoWithMusic({
+          videoUrl: resolvedVideoUrl,
+          musicUrl: resolvedMusicStreamUrl,
+          musicStartOffset: Number(musicStartOffset || 0),
+          originalVolume: originalVolume !== undefined ? Number(originalVolume) : 100,
+          musicVolume: musicVolume !== undefined ? Number(musicVolume) : 80,
+          trimStart: Number(trimStart || 0),
+          trimEnd: Number(trimEnd || 0),
+          filterId: filterId ? String(filterId) : undefined,
+          beautyEnabled: Boolean(beautyEnabled),
+        })
+          .then((mixed) => {
+            if (mixed?.videoUrl) {
+              return prisma.video.update({
+                where: { id: video.id },
+                data: {
+                  videoUrl: mixed.videoUrl,
+                  ...(mixed.s3Key ? { originalS3Key: mixed.s3Key } : {}),
+                },
+              });
+            }
+          })
+          .catch((e) => console.error('Background mix update failed:', e));
+      });
     }
 
     return res.status(201).json({ success: true, video });
@@ -596,22 +606,6 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
         Number(trimStart || 0) > 0 ||
         (originalVolume !== undefined && Number(originalVolume) < 100) ||
         hasFilter);
-    if (needsMix) {
-      const mixed = await mixVideoWithMusic({
-        videoUrl,
-        musicUrl: resolvedMusicStreamUrl,
-        musicStartOffset: Number(musicStartOffset || 0),
-        originalVolume: originalVolume !== undefined ? Number(originalVolume) : 100,
-        musicVolume: musicVolume !== undefined ? Number(musicVolume) : 80,
-        trimStart: Number(trimStart || 0),
-        trimEnd: Number(trimEnd || 0),
-        filterId: filterId ? String(filterId) : undefined,
-        beautyEnabled: String(beautyEnabled) === 'true' || beautyEnabled === true,
-      });
-      if (mixed?.videoUrl) {
-        videoUrl = mixed.videoUrl;
-      }
-    }
 
     const finalStatus = status === 'draft' ? 'draft' : 'published';
     const captionStr = String(caption || '').trim();
@@ -693,6 +687,35 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
       action: 'created',
       id: video.id,
     });
+
+    if (needsMix) {
+      const srcUrl = videoUrl;
+      setImmediate(() => {
+        mixVideoWithMusic({
+          videoUrl: srcUrl,
+          musicUrl: resolvedMusicStreamUrl,
+          musicStartOffset: Number(musicStartOffset || 0),
+          originalVolume: originalVolume !== undefined ? Number(originalVolume) : 100,
+          musicVolume: musicVolume !== undefined ? Number(musicVolume) : 80,
+          trimStart: Number(trimStart || 0),
+          trimEnd: Number(trimEnd || 0),
+          filterId: filterId ? String(filterId) : undefined,
+          beautyEnabled: String(beautyEnabled) === 'true' || beautyEnabled === true,
+        })
+          .then((mixed) => {
+            if (mixed?.videoUrl) {
+              return prisma.video.update({
+                where: { id: video.id },
+                data: {
+                  videoUrl: mixed.videoUrl,
+                  ...(mixed.s3Key ? { originalS3Key: mixed.s3Key } : {}),
+                },
+              });
+            }
+          })
+          .catch((e) => console.error('Background upload mix failed:', e));
+      });
+    }
 
     return res.status(201).json({
       success: true,

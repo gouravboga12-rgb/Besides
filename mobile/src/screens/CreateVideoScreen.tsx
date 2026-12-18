@@ -177,7 +177,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
   const [cameraPreviewReady, setCameraPreviewReady] = useState(false);
   const previewStreamRef = useRef<MediaStream | null>(null);
-  const [studioDuration, setStudioDuration] = useState<'60s' | '15s' | 'PHOTO' | 'TEXT'>('15s');
+  const [studioDuration, setStudioDuration] = useState<'3m' | '60s' | '15s' | 'PHOTO' | 'TEXT'>('15s');
   const [capturedMediaType, setCapturedMediaType] = useState<'video' | 'image'>('video');
   const [textModeContent, setTextModeContent] = useState('');
   const [textModeBgIdx, setTextModeBgIdx] = useState(0);
@@ -376,7 +376,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       }
       const res = await ImagePicker.launchCameraAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Videos,
-        videoMaxDuration: 60,
+        videoMaxDuration: 180,
         quality: 0.85,
       });
       if (!res.canceled && res.assets?.[0]) {
@@ -459,7 +459,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         } catch {}
       }
 
-      const maxDurationSec = studioDuration === '60s' ? 60 : 15;
+      const maxDurationSec = studioDuration === '3m' ? 180 : studioDuration === '60s' ? 60 : 15;
       rec.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
       };
@@ -1275,7 +1275,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             <View style={[styles.recBadge, { top: 68, left: 16 }]}>
               <View style={styles.recDot} />
               <Text style={styles.recText}>
-                0:{recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds} / {studioDuration === '60s' ? '1:00' : '0:15'}
+                {Math.floor(recordSeconds / 60)}:{String(recordSeconds % 60).padStart(2, '0')} / {studioDuration === '3m' ? '3:00' : studioDuration === '60s' ? '1:00' : '0:15'}
               </Text>
             </View>
           )}
@@ -1291,7 +1291,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           <View style={styles.studioBottomOverlay}>
             {/* Duration / Mode Selector Row */}
             <View style={styles.studioDurationRow}>
-              {(['60s', '15s', 'PHOTO', 'TEXT'] as const).map((mode) => {
+              {(['3m', '60s', '15s', 'PHOTO', 'TEXT'] as const).map((mode) => {
                 const active = studioDuration === mode;
                 return (
                   <TouchableOpacity
@@ -1594,7 +1594,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             <TouchableOpacity onPress={() => setTrimEnd((e) => Math.max(trimStart + 1, e - 1))} style={styles.stepBtn}>
               <Text style={styles.stepBtnText}>-</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => setTrimEnd((e) => Math.min(durationSec || 60, e + 1))} style={styles.stepBtn}>
+            <TouchableOpacity onPress={() => setTrimEnd((e) => Math.min(durationSec || 180, e + 1))} style={styles.stepBtn}>
               <Text style={styles.stepBtnText}>+</Text>
             </TouchableOpacity>
           </View>

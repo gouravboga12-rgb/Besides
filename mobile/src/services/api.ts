@@ -178,7 +178,7 @@ export const presignReelUpload = async (
 };
 
 export const publishReel = async (payload: Record<string, any>) => {
-  const res = await api.post('/videos/publish', payload);
+  const res = await api.post('/videos/publish', payload, { timeout: 120000 });
   return res.data;
 };
 

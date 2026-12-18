@@ -213,7 +213,7 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
         '-threads',
         '1',
         '-preset',
-        'veryfast',
+        'ultrafast',
         '-crf',
         '18',
         '-pix_fmt',
