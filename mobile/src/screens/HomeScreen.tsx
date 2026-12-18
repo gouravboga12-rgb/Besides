@@ -608,6 +608,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   useEffect(() => {
+    if (isDeckMode && deckSource === 'comments') {
+      setMiniDeckIndex(deckActiveIndex);
+    }
+  }, [isDeckMode, deckSource, deckActiveIndex]);
+
+  useEffect(() => {
     isDeckModeRef.current = isDeckMode;
     if (Platform.OS !== 'web') return;
     const activeItem = videos[currentIndex];
@@ -3499,8 +3505,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 2,
   },
   deckResumeIndicator: {
-    alignSelf: 'flex-start',
-    marginLeft: 16,
+    alignSelf: 'center',
     marginTop: 10,
     backgroundColor: 'rgba(22, 17, 41, 0.95)',
     borderWidth: 1,
@@ -3514,7 +3519,7 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 8,
     zIndex: 320,
-    maxWidth: 236,
+    maxWidth: 280,
   },
   deckIndicatorRow: {
     flexDirection: 'row',
