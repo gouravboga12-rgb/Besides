@@ -80,7 +80,7 @@ const { height: WINDOW_HEIGHT, width: WINDOW_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = 248;
 const CARD_SPACING = 14;
 const ITEM_WIDTH = CARD_WIDTH + CARD_SPACING;
-const CARD_HEIGHT = 432;
+const CARD_HEIGHT = 468;
 
 interface HomeScreenProps {
   focusedVideoId?: string | null;
@@ -1563,11 +1563,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             onPress={() => {
               if (miniDidDragRef.current) return;
               if (isDeckMode) {
-                setDeckActiveIndex(safeIdx);
-                setDeckElapsedSec(0);
-                if (replyList.length > 1) {
-                  stepMiniDeck(1);
-                }
+                setIsDeckMode(false);
+                setIsVideoCommentsOpen(false);
+                setIsPaused(false);
               } else {
                 handleOpenDeckFromComments(safeIdx);
               }
@@ -3137,11 +3135,11 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none', touchAction: 'none' } : {}),
   },
   floatingMiniPreviewDeckBehind: {
-    zIndex: 120,
-    opacity: 0.38,
+    zIndex: 310,
+    opacity: 0.92,
     right: 8,
-    bottom: 76,
-    transform: [{ scale: 0.92 }],
+    bottom: 84,
+    transform: [{ scale: 0.96 }],
   },
   miniCardMain: {
     width: 74,
@@ -3392,7 +3390,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     zIndex: 150,
     justifyContent: 'flex-start',
-    paddingTop: Platform.OS === 'ios' ? 76 : 58,
+    paddingTop: Platform.OS === 'ios' ? 62 : 46,
     paddingBottom: 70,
   },
   deckBackdropDimmer: {
@@ -3531,7 +3529,8 @@ const styles = StyleSheet.create({
     textShadowRadius: 2,
   },
   deckResumeIndicator: {
-    alignSelf: 'center',
+    alignSelf: 'flex-start',
+    marginLeft: 16,
     marginTop: 10,
     backgroundColor: 'rgba(22, 17, 41, 0.95)',
     borderWidth: 1,
@@ -3545,7 +3544,7 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 8,
     zIndex: 320,
-    maxWidth: 280,
+    maxWidth: 236,
   },
   deckIndicatorRow: {
     flexDirection: 'row',
