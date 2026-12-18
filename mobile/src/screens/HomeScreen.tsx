@@ -2093,10 +2093,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* 3. 3D STACKED CARD DECK OVERLAY (Cards physically stacked on top of each other) */}
       {isDeckMode && (
         <View style={styles.deckModeOverlay}>
-          {/* Semi-transparent Dimmer showing either Video Comments grid or background reel */}
+          {/* Semi-transparent Dimmer: tapping outside resumes the current Reel */}
           <TouchableOpacity
             style={styles.deckBackdropDimmer}
-            onPress={deckSource === 'comments' ? handleCloseDeckToComments : () => setIsDeckMode(false)}
+            onPress={() => {
+              setIsDeckMode(false);
+              setIsVideoCommentsOpen(false);
+              setIsPaused(false);
+            }}
             activeOpacity={1}
           />
 
@@ -3331,8 +3335,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.5,
     shadowRadius: 10,
     elevation: 8,
-    zIndex: 250,
-    maxWidth: 265,
+    zIndex: 320,
+    maxWidth: 280,
   },
   deckIndicatorRow: {
     flexDirection: 'row',
