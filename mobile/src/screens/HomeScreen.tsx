@@ -982,7 +982,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       appState === 'active' &&
       !hasOverlayModalOpen;
     const webPreload =
-      index === currentIndex ? 'auto' : Math.abs(index - currentIndex) === 1 ? 'metadata' : 'none';
+      index === currentIndex || index === currentIndex + 1
+        ? 'auto'
+        : Math.abs(index - currentIndex) <= 2
+        ? 'metadata'
+        : 'none';
     const cardHeight = containerHeight > 0 ? containerHeight : 660;
 
     return (

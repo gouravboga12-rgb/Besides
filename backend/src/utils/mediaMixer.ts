@@ -69,6 +69,7 @@ export interface MixVideoOptions {
   sourceDuration?: number;
   filterId?: string;
   beautyEnabled?: boolean;
+  compressForMobile?: boolean;
 }
 
 function buildVideoFilterExpr(filterId?: string, beautyEnabled?: boolean): string | null {
@@ -145,7 +146,7 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
     trimStart > 0 ||
     (trimEnd > 0 && trimEnd > trimStart && (srcDur <= 0 || trimEnd < srcDur - 0.5));
 
-  if (!hasMusic && !hasTrim && !vfExpr && origVol === 1) {
+  if (!hasMusic && !hasTrim && !vfExpr && origVol === 1 && !opts.compressForMobile) {
     return null;
   }
 
@@ -220,9 +221,24 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
       );
     }
 
-    const canStreamCopyVideo = (videoCodec === 'h264' || (opts.videoUrl || opts.localVideoPath || '').toLowerCase().includes('.mp4')) && !hasTrim && !vfExpr;
-    if (vfExpr) {
-      args.push('-vf', vfExpr);
+    const inputStat = await fs.promises.stat(inputVideoPath);
+    const inputSizeMb = inputStat.size / (1024 * 1024);
+    const needsMobileCompress = Boolean(opts.compressForMobile) && (inputSizeMb > 8 || videoCodec !== 'h264');
+
+    if (!hasMusic && !hasTrim && !vfExpr && origVol === 1 && !needsMobileCompress) {
+      return null;
+    }
+
+    const canStreamCopyVideo =
+      (videoCodec === 'h264' || (opts.videoUrl || opts.localVideoPath || '').toLowerCase().includes('.mp4')) &&
+      !hasTrim &&
+      !vfExpr &&
+      !needsMobileCompress;
+
+    const scaleFilter = needsMobileCompress ? "scale='min(720,iw)':-2" : null;
+    const combinedVf = [scaleFilter, vfExpr].filter(Boolean).join(',');
+    if (combinedVf) {
+      args.push('-vf', combinedVf);
     }
     if (canStreamCopyVideo) {
       args.push('-c:v', 'copy', '-movflags', '+faststart');
@@ -235,7 +251,11 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
         '-preset',
         'ultrafast',
         '-crf',
-        '18',
+        '24',
+        '-maxrate',
+        '1800k',
+        '-bufsize',
+        '3600k',
         '-pix_fmt',
         'yuv420p',
         '-movflags',
@@ -244,7 +264,7 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
     }
 
     if (!(videoHasAudio && origVol === 0 && !hasMusic)) {
-      args.push('-c:a', 'aac', '-b:a', '192k', '-shortest');
+      args.push('-c:a', 'aac', '-b:a', '128k', '-shortest');
     }
 
     args.push(outputPath);
@@ -262,6 +282,7 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
           Key: key,
           Body: outBuffer,
           ContentType: 'video/mp4',
+          CacheControl: 'public, max-age=31536000, immutable',
         })
       );
       return {

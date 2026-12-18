@@ -431,8 +431,8 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         }
       });
       const rec = chosen
-        ? new MediaRecorder(stream, { mimeType: chosen, videoBitsPerSecond: 4500000 })
-        : new MediaRecorder(stream, { videoBitsPerSecond: 4500000 });
+        ? new MediaRecorder(stream, { mimeType: chosen, videoBitsPerSecond: 2200000 })
+        : new MediaRecorder(stream, { videoBitsPerSecond: 2200000 });
       recorderRef.current = rec;
 
       // Sync-play selected background music during recording

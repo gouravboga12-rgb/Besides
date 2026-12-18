@@ -124,6 +124,7 @@ export const uploadFileToStorage = async (
         Key: key,
         Body: body,
         ContentType: file.mimetype || 'application/octet-stream',
+        CacheControl: 'public, max-age=31536000, immutable',
       })
     );
     if (file.path && fs.existsSync(file.path)) {
