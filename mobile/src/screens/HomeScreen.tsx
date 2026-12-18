@@ -1374,37 +1374,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const renderMiniPreviewDeck = (reelIndex?: number, reelItem?: any) => {
     const replyList = currentVideoReplies;
     if (replyList.length === 0) {
-      return (
-        <View style={styles.floatingMiniPreviewDeck}>
-          <View style={styles.miniCardMain}>
-            <TouchableOpacity
-              style={[StyleSheet.absoluteFillObject, { alignItems: 'center', justifyContent: 'center', paddingTop: 6 }]}
-              onPress={() => reelItem && setSelectedVideoForReply(reelItem)}
-              activeOpacity={0.85}
-            >
-              <LinearGradient
-                colors={['#161129', '#22183E']}
-                style={StyleSheet.absoluteFillObject}
-                pointerEvents="none"
-              />
-              <VideoIcon size={22} color="#22C55E" />
-              <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '700', marginTop: 5 }}>
-                Reply
-              </Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.deckBadge}>
-            <TouchableOpacity
-              style={{ flexDirection: 'row', alignItems: 'center' }}
-              onPress={() => reelItem && setSelectedVideoForReply(reelItem)}
-              activeOpacity={0.8}
-            >
-              <VideoIcon size={12} color="#22C55E" fill="#22C55E" style={{ marginRight: 3.5 }} />
-              <Text style={styles.deckBadgeText}>0</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      );
+      return null;
     }
     const safeIdx = miniDeckIndex % replyList.length;
     const activeReply = replyList[safeIdx];
