@@ -80,7 +80,7 @@ const { height: WINDOW_HEIGHT, width: WINDOW_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = 248;
 const CARD_SPACING = 14;
 const ITEM_WIDTH = CARD_WIDTH + CARD_SPACING;
-const CARD_HEIGHT = 468;
+const CARD_HEIGHT = 442;
 
 interface HomeScreenProps {
   focusedVideoId?: string | null;
@@ -3105,8 +3105,8 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none', touchAction: 'none' } : {}),
   },
   floatingMiniPreviewDeckBehind: {
-    zIndex: 310,
-    opacity: 0.92,
+    zIndex: 170,
+    opacity: 0.9,
     right: 8,
     bottom: 84,
     transform: [{ scale: 0.96 }],
