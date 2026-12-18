@@ -1511,13 +1511,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Stacked Cards behind to the LEFT (sequential layers) */}
         {safeIdx > 1 && (
           <View style={styles.miniStackLeft2} pointerEvents="none">
-            {renderMiniReplyVisual(replyList[safeIdx - 2], styles.miniStackImg, 4)}
+            {renderMiniReplyVisual(replyList[safeIdx - 2], styles.miniStackImg, 0)}
             <View style={styles.miniStackTintDark} />
           </View>
         )}
         {safeIdx > 0 && (
           <View style={styles.miniStackLeft1} pointerEvents="none">
-            {renderMiniReplyVisual(replyList[safeIdx - 1], styles.miniStackImg, 2)}
+            {renderMiniReplyVisual(replyList[safeIdx - 1], styles.miniStackImg, 0)}
             <View style={styles.miniStackTint} />
           </View>
         )}
@@ -1535,13 +1535,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Stacked Cards behind to the RIGHT (sequential layers) */}
         {safeIdx + 2 < replyList.length && (
           <View style={styles.miniStackRight2} pointerEvents="none">
-            {renderMiniReplyVisual(replyList[safeIdx + 2], styles.miniStackImg, 4)}
+            {renderMiniReplyVisual(replyList[safeIdx + 2], styles.miniStackImg, 0)}
             <View style={styles.miniStackTintDark} />
           </View>
         )}
         {safeIdx < replyList.length - 1 && (
           <View style={styles.miniStackRight1} pointerEvents="none">
-            {renderMiniReplyVisual(replyList[safeIdx + 1], styles.miniStackImg, 3)}
+            {renderMiniReplyVisual(replyList[safeIdx + 1], styles.miniStackImg, 0)}
             <View style={styles.miniStackTint} />
           </View>
         )}
@@ -1579,7 +1579,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             }}
             activeOpacity={0.88}
           >
-            {renderMiniReplyVisual(activeReply, styles.deckThumbnail, isDeckMode ? 3 : 0)}
+            {renderMiniReplyVisual(activeReply, styles.deckThumbnail, 0)}
 
             <LinearGradient
               colors={['transparent', 'rgba(0,0,0,0.55)']}
@@ -1839,19 +1839,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }}
           activeOpacity={isActive ? 0.95 : 0.85}
         >
-          {/* Card Media Preview (Sharp on active card, blurred on inactive peeking cards) */}
-          <Image
-            source={{ uri: item.thumbnailUrl }}
-            style={[
-              StyleSheet.absoluteFillObject,
-              !isActive && Platform.OS === 'web' ? ({ filter: 'blur(6px)' } as any) : null,
-            ]}
-            blurRadius={isActive ? 0 : 10}
-            resizeMode="cover"
-          />
+          {/* Card Media Preview (Sharp on all cards, no blur on next/previous cards) */}
+          {item.thumbnailUrl ? (
+            <Image
+              source={{ uri: item.thumbnailUrl }}
+              style={StyleSheet.absoluteFillObject}
+              resizeMode="cover"
+            />
+          ) : Platform.OS === 'web' && item.videoUrl ? (
+            // @ts-ignore web video frame preview
+            <video
+              src={`${item.videoUrl}#t=0.5`}
+              muted
+              playsInline
+              preload="metadata"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                pointerEvents: 'none',
+                backgroundColor: '#130E24',
+              }}
+            />
+          ) : null}
           {!isActive && (
             <View
-              style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(10, 8, 20, 0.42)' }]}
+              style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(10, 8, 20, 0.22)' }]}
               pointerEvents="none"
             />
           )}
