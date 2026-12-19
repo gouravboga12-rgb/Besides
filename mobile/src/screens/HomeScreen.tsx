@@ -185,6 +185,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               setCurrentIndex(matchIdx);
               setTimeout(() => {
                 flatListRef.current?.scrollToIndex({ index: matchIdx, animated: false });
+                onClearFocus?.();
               }, 80);
             }
           }

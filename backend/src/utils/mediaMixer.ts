@@ -184,16 +184,15 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
 
     if (hasMusic) {
       args.push('-stream_loop', '-1', '-i', inputMusicPath);
-      if (musicOffset > 0) {
-        args.push('-ss', String(musicOffset));
-      }
     }
+
+    const musicTrimPrefix = musicOffset > 0 ? `atrim=start=${musicOffset},asetpts=PTS-STARTPTS,` : '';
 
     // Build audio filter graph
     if (hasMusic && videoHasAudio && origVol > 0) {
       args.push(
         '-filter_complex',
-        `[0:a]volume=${origVol.toFixed(2)}[a0];[1:a]volume=${musVol.toFixed(2)}[a1];[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[aout]`,
+        `[0:a]volume=${origVol.toFixed(2)}[a0];[1:a]${musicTrimPrefix}volume=${musVol.toFixed(2)}[a1];[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[aout]`,
         '-map',
         '0:v:0',
         '-map',
@@ -202,7 +201,7 @@ export async function mixVideoWithMusic(opts: MixVideoOptions): Promise<MixVideo
     } else if (hasMusic) {
       args.push(
         '-filter_complex',
-        `[1:a]volume=${musVol.toFixed(2)}[aout]`,
+        `[1:a]${musicTrimPrefix}volume=${musVol.toFixed(2)}[aout]`,
         '-map',
         '0:v:0',
         '-map',
