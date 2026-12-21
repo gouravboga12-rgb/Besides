@@ -3183,9 +3183,8 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   headerLogoImg: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 26,
+    height: 26,
   },
   segmentedSwitcher: {
     flexDirection: 'row',
