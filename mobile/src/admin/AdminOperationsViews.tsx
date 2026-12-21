@@ -694,9 +694,36 @@ export const NotificationsView: React.FC<{
   const [message, setMessage] = useState('');
   const [audience, setAudience] = useState<AdminNotificationLog['audience']>('All Users');
   const [type, setType] = useState<AdminNotificationLog['type']>('Announcement');
+  const [liveCampaigns, setLiveCampaigns] = useState<any[] | null>(null);
 
-  const handleSend = () => {
+  const loadCampaigns = async () => {
+    try {
+      const rows = await adminApi.getAdminNotifications();
+      if (Array.isArray(rows)) setLiveCampaigns(rows);
+    } catch {}
+  };
+
+  useEffect(() => {
+    loadCampaigns();
+  }, []);
+
+  const handleSend = async () => {
     if (!title.trim() || !message.trim()) return;
+    const audienceMap: Record<string, string> = {
+      'All Users': 'ALL',
+      'Selected Users': 'ALL',
+      Creators: 'CREATORS',
+      'Warned Accounts': 'WARNED',
+    };
+    try {
+      await adminApi.sendAdminNotification({
+        title: title.trim(),
+        message: message.trim(),
+        audienceType: audienceMap[audience] || 'ALL',
+        notificationType: type,
+      });
+      await loadCampaigns();
+    } catch {}
     onSendNotification(title.trim(), message.trim(), audience, type);
     setTitle('');
     setMessage('');

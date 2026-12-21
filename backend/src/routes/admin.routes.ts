@@ -1,5 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
+import ExcelJS from 'exceljs';
+import PDFDocument from 'pdfkit';
 import prisma from '../prisma';
 import { upload } from '../utils/upload';
 import { uploadFileToStorage, createPresignedUploadUrl, deleteFromS3ByUrl } from '../utils/s3';
@@ -1131,6 +1133,320 @@ router.delete('/banned-keywords/:id', requireAdmin, async (req: Request, res: Re
     await prisma.bannedKeyword.delete({ where: { id } });
     await logAdminAction(req, 'BANNED_KEYWORD_REMOVED', 'BannedKeyword', id);
     return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ==================== 3.1 & 3.14 ANALYTICS & EXCEL / PDF EXPORTS ====================
+const resolveDateCutoff = (range: string): Date | null => {
+  const now = Date.now();
+  if (range === 'today') return new Date(now - 24 * 60 * 60 * 1000);
+  if (range === '7d') return new Date(now - 7 * 24 * 60 * 60 * 1000);
+  if (range === '30d') return new Date(now - 30 * 24 * 60 * 60 * 1000);
+  if (range === '90d') return new Date(now - 90 * 24 * 60 * 60 * 1000);
+  return null;
+};
+
+router.get('/analytics', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const range = String(req.query.range || '30d');
+    const cutoff = resolveDateCutoff(range);
+    const createdFilter = cutoff ? { gte: cutoff } : undefined;
+    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+    const [
+      totalUsers,
+      newUsers,
+      suspendedUsers,
+      blockedUsers,
+      dau,
+      wau,
+      mau,
+      totalVideos,
+      totalReplies,
+      openReports,
+      videoAgg,
+      topCreators,
+      chatMediaCount,
+    ] = await Promise.all([
+      prisma.user.count(),
+      prisma.user.count({ where: createdFilter ? { createdAt: createdFilter } : undefined }),
+      prisma.user.count({ where: { status: 'suspended' } }),
+      prisma.user.count({ where: { status: 'blocked' } }),
+      prisma.user.count({ where: { updatedAt: { gte: dayAgo } } }),
+      prisma.user.count({ where: { updatedAt: { gte: weekAgo } } }),
+      prisma.user.count({ where: { updatedAt: { gte: monthAgo } } }),
+      prisma.video.count({ where: { status: { not: 'removed' }, ...(createdFilter ? { createdAt: createdFilter } : {}) } }),
+      prisma.videoReply.count({ where: createdFilter ? { createdAt: createdFilter } : undefined }),
+      prisma.report.count({ where: { status: 'open' } }),
+      prisma.video.aggregate({
+        where: { status: { not: 'removed' } },
+        _sum: { viewCount: true, likeCount: true, shareCount: true },
+      }),
+      prisma.user.findMany({
+        orderBy: { followerCount: 'desc' },
+        take: 5,
+        select: { id: true, username: true, fullName: true, followerCount: true, _count: { select: { videos: true } } },
+      }),
+      prisma.chatMedia.count(),
+    ]);
+
+    return res.json({
+      success: true,
+      range,
+      metrics: {
+        totalUsers,
+        newUsers,
+        suspendedUsers,
+        blockedUsers,
+        dau,
+        wau,
+        mau,
+        totalVideos,
+        totalReplies,
+        openReports,
+        totalViews: videoAgg._sum.viewCount || 0,
+        totalLikes: videoAgg._sum.likeCount || 0,
+        totalShares: videoAgg._sum.shareCount || 0,
+        chatMediaCount,
+      },
+      topCreators,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.get('/export', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const type = String(req.query.type || 'analytics'); // 'users' | 'analytics'
+    const format = String(req.query.format || 'xlsx'); // 'xlsx' | 'pdf'
+
+    if (format === 'xlsx') {
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'Besides Admin Panel';
+
+      if (type === 'users') {
+        const sheet = workbook.addWorksheet('Users Report');
+        sheet.columns = [
+          { header: 'ID', key: 'id', width: 26 },
+          { header: 'Username', key: 'username', width: 20 },
+          { header: 'Full Name', key: 'fullName', width: 24 },
+          { header: 'Email', key: 'email', width: 28 },
+          { header: 'Status', key: 'status', width: 14 },
+          { header: 'Followers', key: 'followerCount', width: 12 },
+          { header: 'Joined', key: 'createdAt', width: 20 },
+        ];
+        const users = await prisma.user.findMany({ orderBy: { createdAt: 'desc' }, take: 500 });
+        users.forEach((u) => {
+          sheet.addRow({
+            id: u.id,
+            username: `@${u.username}`,
+            fullName: u.fullName,
+            email: u.email,
+            status: u.status,
+            followerCount: u.followerCount,
+            createdAt: new Date(u.createdAt).toISOString().slice(0, 10),
+          });
+        });
+      } else {
+        const sheet = workbook.addWorksheet('Platform Analytics');
+        sheet.columns = [
+          { header: 'Metric', key: 'metric', width: 32 },
+          { header: 'Value', key: 'value', width: 20 },
+        ];
+        const [totalUsers, totalVideos, totalReplies, totalLikes, openReports] = await Promise.all([
+          prisma.user.count(),
+          prisma.video.count({ where: { status: { not: 'removed' } } }),
+          prisma.videoReply.count(),
+          prisma.videoLike.count(),
+          prisma.report.count({ where: { status: 'open' } }),
+        ]);
+        sheet.addRows([
+          { metric: 'Total Registered Users', value: totalUsers },
+          { metric: 'Total Published Reels', value: totalVideos },
+          { metric: 'Total Video Replies', value: totalReplies },
+          { metric: 'Total Video Likes', value: totalLikes },
+          { metric: 'Open Moderation Reports', value: openReports },
+        ]);
+      }
+
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="besides_${type}_report.xlsx"`);
+      await workbook.xlsx.write(res);
+      return res.end();
+    }
+
+    // PDF Export via pdfkit
+    const doc = new PDFDocument({ margin: 40 });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="besides_${type}_report.pdf"`);
+    doc.pipe(res);
+    doc.fontSize(20).text(`BESIDES — ${type.toUpperCase()} REPORT`, { underline: true });
+    doc.moveDown(0.5);
+    doc.fontSize(10).text(`Generated: ${new Date().toISOString()}`);
+    doc.moveDown(1);
+
+    if (type === 'users') {
+      const users = await prisma.user.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
+      users.forEach((u, i) => {
+        doc.fontSize(10).text(`${i + 1}. @${u.username} (${u.fullName}) — ${u.email} [${u.status}]`);
+      });
+    } else {
+      const [totalUsers, totalVideos, totalReplies, totalLikes, openReports] = await Promise.all([
+        prisma.user.count(),
+        prisma.video.count({ where: { status: { not: 'removed' } } }),
+        prisma.videoReply.count(),
+        prisma.videoLike.count(),
+        prisma.report.count({ where: { status: 'open' } }),
+      ]);
+      doc.fontSize(12).text(`Total Registered Users: ${totalUsers}`);
+      doc.text(`Total Published Reels: ${totalVideos}`);
+      doc.text(`Total Video Replies: ${totalReplies}`);
+      doc.text(`Total Video Likes: ${totalLikes}`);
+      doc.text(`Open Moderation Reports: ${openReports}`);
+    }
+    doc.end();
+    return;
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ==================== 3.12 NOTIFICATIONS MANAGEMENT ====================
+router.get('/notifications', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const campaigns = await prisma.adminNotificationCampaign.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+    return res.json({ success: true, campaigns });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.post('/notifications', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { title, message, audienceType = 'ALL', notificationType = 'Announcement' } = req.body;
+    if (!title || !message) {
+      return res.status(400).json({ success: false, message: 'title and message are required' });
+    }
+
+    let userWhere: any = { status: 'active' };
+    if (audienceType === 'WARNED') userWhere.warningCount = { gt: 0 };
+    else if (audienceType === 'CREATORS') userWhere.videos = { some: {} };
+
+    const targets = await prisma.user.findMany({
+      where: userWhere,
+      select: { id: true },
+      take: 500,
+    });
+
+    if (targets.length > 0) {
+      await prisma.notification.createMany({
+        data: targets.map((t) => ({
+          userId: t.id,
+          type: 'admin_announcement',
+          title: String(title),
+          body: String(message),
+        })),
+      });
+    }
+
+    const campaign = await prisma.adminNotificationCampaign.create({
+      data: {
+        title: String(title),
+        message: String(message),
+        audienceType: String(audienceType),
+        notificationType: String(notificationType),
+        status: 'SENT',
+        sentAt: new Date(),
+        recipientCount: targets.length,
+      },
+    });
+
+    await logAdminAction(req, 'NOTIFICATION_SENT', 'AdminNotificationCampaign', campaign.id, `recipients=${targets.length}`);
+    return res.status(201).json({ success: true, campaign });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ==================== 3.13 PORTFOLIO WEBSITE CMS ====================
+router.get('/website', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const [sections, enquiries] = await Promise.all([
+      prisma.websiteSection.findMany({ orderBy: { sectionKey: 'asc' } }),
+      prisma.contactEnquiry.findMany({ orderBy: { createdAt: 'desc' }, take: 30 }),
+    ]);
+    return res.json({ success: true, sections, enquiries });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.put('/website', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { sectionKey, title, subtitle, bodyText, ctaLabel, ctaUrl } = req.body;
+    if (!sectionKey || !title || !bodyText) {
+      return res.status(400).json({ success: false, message: 'sectionKey, title, and bodyText are required' });
+    }
+    const saved = await prisma.websiteSection.upsert({
+      where: { sectionKey: String(sectionKey) },
+      update: {
+        title: String(title),
+        subtitle: subtitle ? String(subtitle) : null,
+        bodyText: String(bodyText),
+        ctaLabel: ctaLabel ? String(ctaLabel) : null,
+        ctaUrl: ctaUrl ? String(ctaUrl) : null,
+      },
+      create: {
+        sectionKey: String(sectionKey),
+        title: String(title),
+        subtitle: subtitle ? String(subtitle) : null,
+        bodyText: String(bodyText),
+        ctaLabel: ctaLabel ? String(ctaLabel) : null,
+        ctaUrl: ctaUrl ? String(ctaUrl) : null,
+      },
+    });
+    await logAdminAction(req, 'WEBSITE_SECTION_UPDATED', 'WebsiteSection', saved.id, saved.sectionKey);
+    return res.json({ success: true, section: saved });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ==================== 3.11 MUSIC TRACK MODERATION ====================
+router.get('/music', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const tracks = await prisma.musicTrack.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 80,
+    });
+    return res.json({ success: true, tracks });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.patch('/music/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { isActive } = req.body;
+    const updated = await prisma.musicTrack.update({
+      where: { id },
+      data: { isActive: Boolean(isActive) },
+    });
+    await logAdminAction(req, 'MUSIC_TRACK_TOGGLED', 'MusicTrack', id, `isActive=${updated.isActive}`);
+    return res.json({ success: true, track: updated });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });
   }

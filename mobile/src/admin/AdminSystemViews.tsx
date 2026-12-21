@@ -29,60 +29,67 @@ import { AdminStaffMember, AdminAuditLog } from './adminData';
 // 11. REPORTS & ANALYTICS (With Excel/CSV & PDF Export)
 // ============================================================================
 export const AnalyticsView: React.FC = () => {
+  const [range, setRange] = useState<'today' | '7d' | '30d' | '90d'>('30d');
   const [reportType, setReportType] = useState<'User Growth' | 'Video Engagement' | 'Creator Performance' | 'Moderation'>('User Growth');
+  const [metrics, setMetrics] = useState<any>(null);
+  const [topCreators, setTopCreators] = useState<any[]>([]);
   const [exportNotice, setExportNotice] = useState('');
+
+  useEffect(() => {
+    adminApi
+      .getAnalytics(range)
+      .then((res) => {
+        if (res?.metrics) setMetrics(res.metrics);
+        if (Array.isArray(res?.topCreators)) setTopCreators(res.topCreators);
+      })
+      .catch(() => {});
+  }, [range]);
 
   const rowsByType = {
     'User Growth': [
-      { metric: 'New Registrations (30d)', value: '6,840', change: '+18.4%' },
-      { metric: 'Daily Active Users (DAU)', value: '19,482', change: '+14.2%' },
-      { metric: 'Monthly Active Users (MAU)', value: '41,920', change: '+22.1%' },
-      { metric: '30-Day Retention Rate', value: '64.5%', change: '+3.2%' },
+      { metric: 'Total Registered Users', value: String(metrics?.totalUsers ?? 0), change: 'All time' },
+      { metric: `New Registrations (${range})`, value: String(metrics?.newUsers ?? 0), change: range.toUpperCase() },
+      { metric: 'Daily Active Users (DAU)', value: String(metrics?.dau ?? 0), change: '24h active' },
+      { metric: 'Monthly Active Users (MAU)', value: String(metrics?.mau ?? 0), change: '30d active' },
     ],
     'Video Engagement': [
-      { metric: 'Total Moments Watched (30d)', value: '4.82M', change: '+27.0%' },
-      { metric: 'Avg Watch Duration', value: '38.4s', change: '+4.1s' },
-      { metric: 'Video Replies Posted', value: '312,400', change: '+31.5%' },
-      { metric: 'Completion Rate', value: '76.8%', change: '+2.4%' },
+      { metric: `Reels Uploaded (${range})`, value: String(metrics?.totalVideos ?? 0), change: 'Published' },
+      { metric: `Video Replies (${range})`, value: String(metrics?.totalReplies ?? 0), change: '10s replies' },
+      { metric: 'Total Views', value: String(metrics?.totalViews ?? 0), change: 'All Reels' },
+      { metric: 'Total Likes / Shares', value: `${metrics?.totalLikes ?? 0} / ${metrics?.totalShares ?? 0}`, change: 'Engagement' },
     ],
-    'Creator Performance': [
-      { metric: '@maya.films', value: '128.4K views', change: '84% completion' },
-      { metric: '@anusha', value: '92.1K views', change: '81% completion' },
-      { metric: '@theo.frames', value: '64.2K views', change: '78% completion' },
-      { metric: '@harshitha', value: '58.9K views', change: '82% completion' },
-    ],
+    'Creator Performance': topCreators.length > 0
+      ? topCreators.map((c) => ({
+          metric: `@${c.username} (${c.fullName})`,
+          value: `${c.followerCount} followers`,
+          change: `${c._count?.videos ?? 0} Reels`,
+        }))
+      : [{ metric: 'No creators yet', value: '0', change: '-' }],
     Moderation: [
-      { metric: 'Total Reports Received (30d)', value: '412', change: '-8.5%' },
-      { metric: 'Resolved Within 2 Hours', value: '94.2%', change: '+5.1%' },
-      { metric: 'Accounts Suspended / Blocked', value: '38', change: 'Spam / Fake' },
-      { metric: 'Removed Videos & Voice Bios', value: '27', change: 'Policy violations' },
+      { metric: 'Open Reports Queue', value: String(metrics?.openReports ?? 0), change: 'Pending' },
+      { metric: 'Suspended Accounts', value: String(metrics?.suspendedUsers ?? 0), change: 'Temporary' },
+      { metric: 'Blocked Accounts', value: String(metrics?.blockedUsers ?? 0), change: 'Permanent' },
+      { metric: 'Chat Media Items', value: String(metrics?.chatMediaCount ?? 0), change: 'Stored' },
     ],
   }[reportType];
 
-  const handleDownloadCSV = () => {
-    const csvLines = ['Metric,Value,Trend / Notes', ...rowsByType.map((r) => `"${r.metric}","${r.value}","${r.change}"`)];
-    const csvContent = csvLines.join('\n');
-
-    if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `besides-${reportType.toLowerCase().replace(/\s+/g, '-')}-report.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+  const triggerDownload = async (type: 'users' | 'analytics', format: 'xlsx' | 'pdf') => {
+    try {
+      const blob = await adminApi.downloadExport(type, format);
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `besides_${type}_report.${format}`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+      setExportNotice(`Downloaded ${type} ${format.toUpperCase()} report!`);
+    } catch {
+      setExportNotice('Export failed — check backend connection');
     }
-    setExportNotice(`Downloaded ${reportType} Excel (.csv) report!`);
-    setTimeout(() => setExportNotice(''), 2500);
-  };
-
-  const handleDownloadPDF = () => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      window.print();
-    }
-    setExportNotice(`Prepared ${reportType} PDF print view!`);
     setTimeout(() => setExportNotice(''), 2500);
   };
 
@@ -92,19 +99,35 @@ export const AnalyticsView: React.FC = () => {
         <View>
           <Text style={adminStyles.sectionTitle}>Reports & Analytics</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            User growth, video engagement, creator performance & moderation exports (Excel / PDF)
+            Live SQL metrics, date-range filters & Excel / PDF exports
           </Text>
         </View>
         <View style={adminStyles.actionRow}>
-          <TouchableOpacity style={adminStyles.smallBtn} onPress={handleDownloadCSV}>
+          <TouchableOpacity style={adminStyles.smallBtn} onPress={() => triggerDownload('users', 'xlsx')}>
             <FileSpreadsheet size={14} color={darkPalette.success} />
-            <Text style={adminStyles.smallBtnText}>Export Excel (CSV)</Text>
+            <Text style={adminStyles.smallBtnText}>Users Excel</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={adminStyles.primarySmallBtn} onPress={handleDownloadPDF}>
+          <TouchableOpacity style={adminStyles.smallBtn} onPress={() => triggerDownload('analytics', 'xlsx')}>
+            <FileSpreadsheet size={14} color={darkPalette.accentCyan} />
+            <Text style={adminStyles.smallBtnText}>Analytics Excel</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={adminStyles.primarySmallBtn} onPress={() => triggerDownload('analytics', 'pdf')}>
             <FileText size={14} color="#FFFFFF" />
             <Text style={adminStyles.smallBtnText}>Export PDF</Text>
           </TouchableOpacity>
         </View>
+      </View>
+
+      <View style={adminStyles.filterBar}>
+        {(['today', '7d', '30d', '90d'] as const).map((r) => (
+          <TouchableOpacity
+            key={r}
+            onPress={() => setRange(r)}
+            style={[adminStyles.chipBtn, range === r && adminStyles.chipBtnActive]}
+          >
+            <Text style={[adminStyles.chipText, range === r && adminStyles.chipTextActive]}>{r.toUpperCase()}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       {exportNotice ? (
@@ -158,9 +181,32 @@ export const WebsiteManagementView: React.FC = () => {
   const [appStoreUrl, setAppStoreUrl] = useState('https://apps.apple.com/app/besides/id000000000');
   const [saved, setSaved] = useState(false);
 
-  const handleSave = () => {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+  useEffect(() => {
+    adminApi
+      .getWebsiteCms()
+      .then((res) => {
+        const secs = Array.isArray(res?.sections) ? res.sections : [];
+        const hero = secs.find((s: any) => s.sectionKey === 'hero');
+        const about = secs.find((s: any) => s.sectionKey === 'about');
+        const stores = secs.find((s: any) => s.sectionKey === 'stores');
+        if (hero?.title) setHeroTitle(hero.title);
+        if (about?.bodyText) setAboutUs(about.bodyText);
+        if (stores?.ctaLabel) setPlayStoreUrl(stores.ctaLabel);
+        if (stores?.ctaUrl) setAppStoreUrl(stores.ctaUrl);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSave = async () => {
+    try {
+      await Promise.all([
+        adminApi.saveWebsiteSection({ sectionKey: 'hero', title: heroTitle, bodyText: heroTitle }),
+        adminApi.saveWebsiteSection({ sectionKey: 'about', title: 'About Us', bodyText: aboutUs, subtitle: contactEmail }),
+        adminApi.saveWebsiteSection({ sectionKey: 'stores', title: 'Download Besides', bodyText: 'App Store & Play Store', ctaLabel: playStoreUrl, ctaUrl: appStoreUrl }),
+      ]);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch {}
   };
 
   return (

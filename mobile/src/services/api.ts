@@ -562,6 +562,54 @@ export const adminApi = {
     const res = await api.delete(`/admin/banned-keywords/${id}`, { headers: adminHeaders() });
     return res.data;
   },
+  getAnalytics: async (range = '30d') => {
+    const res = await api.get('/admin/analytics', { headers: adminHeaders(), params: { range, _t: Date.now() } });
+    return res.data;
+  },
+  downloadExport: async (type: 'users' | 'analytics', format: 'xlsx' | 'pdf') => {
+    const res = await api.get('/admin/export', {
+      headers: adminHeaders(),
+      params: { type, format },
+      responseType: 'blob',
+    });
+    return res.data;
+  },
+  getAdminNotifications: async () => {
+    const res = await api.get('/admin/notifications', { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data?.campaigns || [];
+  },
+  sendAdminNotification: async (data: {
+    title: string;
+    message: string;
+    audienceType: string;
+    notificationType: string;
+  }) => {
+    const res = await api.post('/admin/notifications', data, { headers: adminHeaders() });
+    return res.data;
+  },
+  getWebsiteCms: async () => {
+    const res = await api.get('/admin/website', { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data;
+  },
+  saveWebsiteSection: async (data: {
+    sectionKey: string;
+    title: string;
+    subtitle?: string;
+    bodyText: string;
+    ctaLabel?: string;
+    ctaUrl?: string;
+  }) => {
+    const res = await api.put('/admin/website', data, { headers: adminHeaders() });
+    return res.data;
+  },
+  getAdminMusicTracks: async () => {
+    const res = await api.get('/admin/music', { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data?.tracks || [];
+  },
+  toggleAdminMusicTrack: async (id: string, isActive: boolean) => {
+    const res = await api.patch(`/admin/music/${id}`, { isActive }, { headers: adminHeaders() });
+    return res.data;
+  },
 };
 
 export const fetchAppConfig = async () => {

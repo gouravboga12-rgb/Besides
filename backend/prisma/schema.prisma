@@ -457,12 +457,14 @@ model ChatMedia {
 }
 
 model MusicTrack {
-  id       String  @id @default(uuid())
-  title    String
-  artist   String
-  audioUrl String
-  duration Float
-  coverUrl String?
+  id        String   @id @default(uuid())
+  title     String
+  artist    String
+  audioUrl  String
+  duration  Float
+  coverUrl  String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
 }
 
 model SearchHistory {
