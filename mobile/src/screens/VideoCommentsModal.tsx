@@ -91,6 +91,15 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
             style={styles.replyThumbnail}
             resizeMode="cover"
           />
+        ) : Platform.OS === 'web' && item.videoUrl ? (
+          // @ts-ignore web video frame preview
+          <video
+            src={`${item.videoUrl}#t=0.5`}
+            muted
+            playsInline
+            preload="metadata"
+            style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', backgroundColor: '#130E24' }}
+          />
         ) : (
           <View style={[styles.replyThumbnail, { backgroundColor: '#1B1433', alignItems: 'center', justifyContent: 'center' }]}>
             <VideoIcon size={24} color="rgba(255,255,255,0.45)" />
@@ -464,11 +473,12 @@ const styles = StyleSheet.create({
     paddingBottom: 95,
   },
   gridRowWrapper: {
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
+    gap: 8,
     marginBottom: 10,
   },
   replyGridItem: {
-    width: '32%',
+    width: '31.8%',
     height: 146,
     borderRadius: 14,
     overflow: 'hidden',

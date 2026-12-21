@@ -52,6 +52,7 @@ const MainNavigator: React.FC = () => {
   const [selectedConversation, setSelectedConversation] = useState<any | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [focusedReelId, setFocusedReelId] = useState<string | null>(null);
+  const [focusedReplyId, setFocusedReplyId] = useState<string | null>(null);
   const [createInitialMusic, setCreateInitialMusic] = useState<any | null>(null);
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
   const [followRefreshKey, setFollowRefreshKey] = useState(0);
@@ -275,6 +276,7 @@ const MainNavigator: React.FC = () => {
           }}
           onSelectVideo={(item) => {
             setFocusedReelId(item.id);
+            setFocusedReplyId(item.replyId || null);
             setActiveTab('home');
             setCurrentScreen('main');
           }}
@@ -364,7 +366,11 @@ const MainNavigator: React.FC = () => {
           <View style={[styles.tabContentPane, activeTab !== 'home' && styles.hiddenPane]}>
             <HomeScreen
               focusedVideoId={focusedReelId}
-              onClearFocus={() => setFocusedReelId(null)}
+              focusedReplyId={focusedReplyId}
+              onClearFocus={() => {
+                setFocusedReelId(null);
+                setFocusedReplyId(null);
+              }}
               isVisible={activeTab === 'home' && currentScreen === 'main'}
               refreshKey={followRefreshKey}
               onOpenSearch={() => setCurrentScreen('search')}
@@ -434,6 +440,7 @@ const MainNavigator: React.FC = () => {
               onFollowChanged={() => setFollowRefreshKey((k) => k + 1)}
               onSelectVideo={(item) => {
                 setFocusedReelId(item.id);
+                setFocusedReplyId(item.replyId || null);
                 setActiveTab('home');
                 setCurrentScreen('main');
               }}
@@ -454,6 +461,7 @@ const MainNavigator: React.FC = () => {
                 }}
                 onSelectVideo={(item) => {
                   setFocusedReelId(item.id);
+                  setFocusedReplyId(item.replyId || null);
                   setActiveTab('home');
                   setCurrentScreen('main');
                 }}

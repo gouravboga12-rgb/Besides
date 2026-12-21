@@ -84,6 +84,7 @@ const CARD_HEIGHT = 442;
 
 interface HomeScreenProps {
   focusedVideoId?: string | null;
+  focusedReplyId?: string | null;
   onClearFocus?: () => void;
   isVisible?: boolean;
   refreshKey?: number;
@@ -98,6 +99,7 @@ interface HomeScreenProps {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   focusedVideoId,
+  focusedReplyId,
   onClearFocus,
   isVisible = true,
   refreshKey = 0,
@@ -185,7 +187,28 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               setCurrentIndex(matchIdx);
               setTimeout(() => {
                 flatListRef.current?.scrollToIndex({ index: matchIdx, animated: false });
-                onClearFocus?.();
+                if (focusedReplyId) {
+                  fetchVideoReplies(focusedVideoId)
+                    .then((replyList) => {
+                      const arr = Array.isArray(replyList) ? replyList : [];
+                      setRepliesByVideoId((prev) => ({ ...prev, [focusedVideoId]: arr }));
+                      const rIdx = arr.findIndex((r: any) => r.id === focusedReplyId);
+                      const targetReplyIdx = rIdx >= 0 ? rIdx : 0;
+                      setDeckSource('comments');
+                      setDeckActiveIndex(targetReplyIdx);
+                      deckActiveIndexRef.current = targetReplyIdx;
+                      deckPanX.setValue(0);
+                      setIsDeckPaused(false);
+                      setIsPaused(true);
+                      setIsDeckMode(true);
+                    })
+                    .catch(() => {})
+                    .finally(() => {
+                      onClearFocus?.();
+                    });
+                } else {
+                  onClearFocus?.();
+                }
               }, 80);
             }
           }
@@ -230,7 +253,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       }
       if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
     };
-  }, [activeTab, selectedTopic, authUser?.id, authToken, isVisible, refreshKey, focusedVideoId]);
+  }, [activeTab, selectedTopic, authUser?.id, authToken, isVisible, refreshKey, focusedVideoId, focusedReplyId]);
 
   // Current active index in full-screen vertical feed
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -762,16 +785,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const maxLen = activeDeckLenRef.current;
     if (deckActiveIndexRef.current < maxLen - 1) {
       Animated.timing(deckPanX, {
-        toValue: -170,
-        duration: 140,
+        toValue: -120,
+        duration: 110,
         useNativeDriver: false,
       }).start(() => {
-        deckPanX.setValue(0);
         setDeckActiveIndex((prev) => {
           const next = Math.min(maxLen - 1, prev + 1);
           deckActiveIndexRef.current = next;
           return next;
         });
+        deckPanX.setValue(28);
+        Animated.spring(deckPanX, {
+          toValue: 0,
+          friction: 8,
+          tension: 85,
+          useNativeDriver: false,
+        }).start();
       });
     }
   };
@@ -780,16 +809,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const prevCard = () => {
     if (deckActiveIndexRef.current > 0) {
       Animated.timing(deckPanX, {
-        toValue: 170,
-        duration: 140,
+        toValue: 120,
+        duration: 110,
         useNativeDriver: false,
       }).start(() => {
-        deckPanX.setValue(0);
         setDeckActiveIndex((prev) => {
           const next = Math.max(0, prev - 1);
           deckActiveIndexRef.current = next;
           return next;
         });
+        deckPanX.setValue(-28);
+        Animated.spring(deckPanX, {
+          toValue: 0,
+          friction: 8,
+          tension: 85,
+          useNativeDriver: false,
+        }).start();
       });
     }
   };
@@ -1210,12 +1245,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onPress={() => toggleLike(index)}
               activeOpacity={0.7}
             >
-              <Heart
-                size={25}
-                color={item.isLiked ? '#EF4444' : '#FFFFFF'}
-                fill={item.isLiked ? '#EF4444' : 'none'}
-                strokeWidth={2}
-              />
+              <View style={styles.cameraCircleBtn}>
+                <Heart
+                  size={20}
+                  color={item.isLiked ? '#EF4444' : '#FFFFFF'}
+                  fill={item.isLiked ? '#EF4444' : 'none'}
+                  strokeWidth={2}
+                />
+              </View>
               <Text style={styles.actionText}>
                 {item.likeCount > 999
                   ? `${(item.likeCount / 1000).toFixed(1)}K`
@@ -1259,9 +1296,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               }}
               activeOpacity={0.7}
             >
-              <View style={styles.shareIconContainer}>
+              <View style={styles.cameraCircleBtn}>
                 <Send
-                  size={22}
+                  size={18}
                   color="#FFFFFF"
                   strokeWidth={2}
                 />
@@ -1922,34 +1959,38 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             />
           )}
 
-          {isActive && (
+          {(isActive || Math.abs(diff) === 1) && (
             Platform.OS === 'web' ? (
               // @ts-ignore
               <video
                 key={`deck-${item.id}`}
                 src={item.videoUrl}
                 poster={item.thumbnailUrl || undefined}
-                autoPlay={isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen}
+                autoPlay={isActive && isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen}
                 loop
-                muted={isMuted || !isDeckMode || !isVisible || hasOverlayModalOpen}
+                preload="auto"
+                muted={!isActive || isMuted || !isDeckMode || !isVisible || hasOverlayModalOpen}
                 playsInline
                 onLoadedData={(e: any) => {
                   const el = e?.currentTarget;
-                  if (isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen && el?.paused) {
+                  if (isActive && isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen && el?.paused) {
                     safePlayWebVideo(el);
+                  } else if (!isActive && el && !el.paused) {
+                    el.pause?.();
                   }
                 }}
                 onTimeUpdate={(e: any) => {
+                  if (!isActive) return;
                   const el = e?.currentTarget;
                   if (el && Number.isFinite(el.currentTime)) {
                     setDeckElapsedSec(Math.floor(el.currentTime));
                   }
                 }}
                 ref={(el: any) => {
-                  deckVideoRef.current = el;
+                  if (isActive) deckVideoRef.current = el;
                   if (!el) return;
-                  const canPlayDeck = isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen;
-                  el.muted = isMuted || !canPlayDeck;
+                  const canPlayDeck = isActive && isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen;
+                  el.muted = !isActive || isMuted || !canPlayDeck;
                   if (canPlayDeck) {
                     if (el.paused) safePlayWebVideo(el);
                   } else if (!el.paused) {
@@ -1965,7 +2006,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   backgroundColor: '#000000',
                 }}
               />
-            ) : (
+            ) : isActive ? (
               <Video
                 source={{ uri: item.videoUrl }}
                 style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
@@ -1981,7 +2022,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   }
                 }}
               />
-            )
+            ) : null
           )}
 
           {/* Vignette */}
@@ -3103,7 +3144,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: '#0B0814',
+    paddingBottom: 78,
     position: 'relative',
     overflow: 'hidden',
   },
@@ -3215,7 +3257,7 @@ const styles = StyleSheet.create({
   rightActionsColumn: {
     position: 'absolute',
     right: 14,
-    bottom: 226,
+    bottom: 158,
     alignItems: 'center',
     zIndex: 20,
     gap: 11,
@@ -3343,10 +3385,10 @@ const styles = StyleSheet.create({
   // 3D STACKED PREVIEW DECK (Anchored at bottom-right above navigation bar)
   floatingMiniPreviewDeck: {
     position: 'absolute',
-    bottom: 84,
+    bottom: 14,
     right: 8,
-    width: 120,
-    height: 124,
+    width: 134,
+    height: 138,
     zIndex: 300,
     alignItems: 'center',
     justifyContent: 'center',
@@ -3360,19 +3402,19 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.96 }],
   },
   miniCardMain: {
-    width: 74,
-    height: 98,
+    width: 84,
+    height: 112,
     marginTop: 18,
     borderRadius: 16,
     overflow: 'hidden',
-    borderWidth: 1.4,
-    borderColor: 'rgba(255, 255, 255, 0.55)',
+    borderWidth: 1.8,
+    borderColor: '#EC4899',
     backgroundColor: '#1E1836',
     position: 'relative',
     zIndex: 15,
-    shadowColor: '#000',
+    shadowColor: '#EC4899',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.5,
+    shadowOpacity: 0.35,
     shadowRadius: 8,
     elevation: 8,
   },
@@ -3414,11 +3456,11 @@ const styles = StyleSheet.create({
   },
   miniStackLeft1: {
     position: 'absolute',
-    left: 11,
-    top: 24,
-    width: 68,
-    height: 88,
-    borderRadius: 14,
+    left: 12,
+    top: 26,
+    width: 76,
+    height: 100,
+    borderRadius: 15,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.22)',
@@ -3426,11 +3468,11 @@ const styles = StyleSheet.create({
   },
   miniStackLeft2: {
     position: 'absolute',
-    left: 3,
-    top: 28,
-    width: 64,
-    height: 80,
-    borderRadius: 13,
+    left: 4,
+    top: 30,
+    width: 70,
+    height: 92,
+    borderRadius: 14,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.14)',
@@ -3439,10 +3481,10 @@ const styles = StyleSheet.create({
   miniStackLeft3: {
     position: 'absolute',
     left: -3,
-    top: 32,
-    width: 60,
-    height: 72,
-    borderRadius: 12,
+    top: 34,
+    width: 64,
+    height: 82,
+    borderRadius: 13,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
@@ -3452,11 +3494,11 @@ const styles = StyleSheet.create({
   // Right stack layers
   miniStackRight1: {
     position: 'absolute',
-    right: 11,
-    top: 24,
-    width: 68,
-    height: 88,
-    borderRadius: 14,
+    right: 12,
+    top: 26,
+    width: 76,
+    height: 100,
+    borderRadius: 15,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.22)',
@@ -3464,11 +3506,11 @@ const styles = StyleSheet.create({
   },
   miniStackRight2: {
     position: 'absolute',
-    right: 3,
-    top: 28,
-    width: 64,
-    height: 80,
-    borderRadius: 13,
+    right: 4,
+    top: 30,
+    width: 70,
+    height: 92,
+    borderRadius: 14,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.14)',
@@ -3537,9 +3579,9 @@ const styles = StyleSheet.create({
   // BOTTOM CREATOR INFO
   bottomCreatorContainer: {
     position: 'absolute',
-    bottom: 84,
+    bottom: 16,
     left: 16,
-    right: 144,
+    right: 148,
     zIndex: 25,
   },
   creatorRow: {
