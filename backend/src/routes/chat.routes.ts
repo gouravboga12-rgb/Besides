@@ -11,6 +11,7 @@ import {
   validateChatMedia,
 } from '../utils/s3';
 import { normalizeUsername } from '../utils/username';
+import { getCachedUserAuthState } from '../services/configCache';
 import {
   formatMessageDto,
   getMembership,
@@ -704,6 +705,14 @@ router.patch(
     try {
       const userId = req.userId!;
       const { conversationId } = req.params;
+      const authState = await getCachedUserAuthState(userId);
+      if (authState?.chatRestrictedUntil && new Date(authState.chatRestrictedUntil).getTime() > Date.now()) {
+        return res.status(403).json({
+          success: false,
+          code: 'CHAT_RESTRICTED',
+          message: 'Messaging is temporarily restricted on your account by moderation.',
+        });
+      }
       const member = await getMembership(conversationId, userId);
       if (!member) {
         return res.status(403).json({ success: false, message: 'Not a group member' });
@@ -1081,6 +1090,14 @@ router.post(
     try {
       const userId = req.userId!;
       const { conversationId } = req.params;
+      const authState = await getCachedUserAuthState(userId);
+      if (authState?.chatRestrictedUntil && new Date(authState.chatRestrictedUntil).getTime() > Date.now()) {
+        return res.status(403).json({
+          success: false,
+          code: 'CHAT_RESTRICTED',
+          message: 'Messaging is temporarily restricted on your account by moderation.',
+        });
+      }
       const {
         text,
         messageType,

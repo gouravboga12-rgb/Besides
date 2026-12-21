@@ -933,6 +933,40 @@ router.post('/reports/:id/action', requireAdmin, async (req: Request, res: Respo
       if (action === 'REMOVE_CONTENT' && vid) {
         await prisma.video.update({ where: { id: report.targetId }, data: { status: 'removed' } });
       }
+    } else if (report.targetType === 'reply') {
+      const rep = await prisma.videoReply.findUnique({
+        where: { id: report.targetId },
+        include: { comment: { select: { id: true, videoId: true } } },
+      });
+      targetUserId = rep?.userId || null;
+      if (action === 'REMOVE_CONTENT' && rep) {
+        await prisma.videoReply.delete({ where: { id: rep.id } });
+        await prisma.video.updateMany({
+          where: { id: rep.comment.videoId, commentCount: { gt: 0 } },
+          data: { commentCount: { decrement: 1 } },
+        });
+        await deleteFromS3ByUrl(rep.videoUrl).catch(() => {});
+      }
+    } else if (report.targetType === 'comment') {
+      const com = await prisma.comment.findUnique({ where: { id: report.targetId } });
+      targetUserId = com?.userId || null;
+      if (action === 'REMOVE_CONTENT' && com) {
+        await prisma.comment.delete({ where: { id: com.id } });
+        await prisma.video.updateMany({
+          where: { id: com.videoId, commentCount: { gt: 0 } },
+          data: { commentCount: { decrement: 1 } },
+        });
+      }
+    } else if (report.targetType === 'voice_bio') {
+      const vb = await prisma.voiceBio.findUnique({ where: { id: report.targetId } });
+      targetUserId = vb?.userId || null;
+      if (action === 'REMOVE_CONTENT' && vb) {
+        await prisma.voiceBio.delete({ where: { id: vb.id } });
+        await deleteFromS3ByUrl(vb.audioUrl).catch(() => {});
+      }
+    } else if (report.targetType === 'message' || report.targetType === 'chat') {
+      const msg = await prisma.message.findUnique({ where: { id: report.targetId }, select: { senderId: true } });
+      targetUserId = msg?.senderId || report.targetId;
     }
 
     if (targetUserId && (action === 'WARN' || action === 'SUSPEND' || action === 'BAN')) {
@@ -998,10 +1032,27 @@ router.get('/chat-reports', requireAdmin, async (_req: Request, res: Response) =
         take: 50,
       }),
     ]);
+    const msgIds = reports.map((r) => r.targetId);
+    const msgs = msgIds.length
+      ? await prisma.message.findMany({
+          where: { id: { in: msgIds } },
+          select: { id: true, senderId: true, text: true, sender: { select: { username: true } } },
+        })
+      : [];
+    const msgMap = new Map(msgs.map((m) => [m.id, m]));
+    const formattedReports = reports.map((r) => {
+      const m = msgMap.get(r.targetId);
+      return {
+        ...r,
+        targetUserId: m?.senderId || r.targetId,
+        targetUsername: m?.sender?.username || r.targetId,
+        snippet: m?.text || r.reason,
+      };
+    });
     return res.json({
       success: true,
       stats: { totalMessages, totalConversations },
-      reports,
+      reports: formattedReports,
     });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });

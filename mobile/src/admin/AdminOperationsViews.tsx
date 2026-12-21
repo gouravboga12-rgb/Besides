@@ -43,27 +43,30 @@ export const ChatManagementView: React.FC<{
   const [chatStats, setChatStats] = useState<{ totalMessages: number; totalConversations: number } | null>(null);
   const [liveReports, setLiveReports] = useState<any[] | null>(null);
 
+  const loadChatReports = async () => {
+    try {
+      const res = await adminApi.getChatReports();
+      if (res?.stats) setChatStats(res.stats);
+      if (Array.isArray(res?.reports)) {
+        setLiveReports(
+          res.reports.map((r: any) => ({
+            id: r.id,
+            chatType: 'Direct Message',
+            targetUserId: r.targetUserId || r.targetId,
+            reportedUser: r.targetUsername ? `@${r.targetUsername}` : r.targetId,
+            reportedBy: r.reporterId,
+            snippet: r.snippet || r.reason,
+            reason: r.category || 'Reported Message',
+            status: r.status === 'resolved' ? 'resolved' : 'pending',
+            timestamp: r.createdAt ? new Date(r.createdAt).toLocaleDateString() : 'Recent',
+          }))
+        );
+      }
+    } catch {}
+  };
+
   useEffect(() => {
-    adminApi
-      .getChatReports()
-      .then((res) => {
-        if (res?.stats) setChatStats(res.stats);
-        if (Array.isArray(res?.reports) && res.reports.length > 0) {
-          setLiveReports(
-            res.reports.map((r: any) => ({
-              id: r.id,
-              chatType: 'Direct Message',
-              reportedUser: r.targetId,
-              reportedBy: r.reporterId,
-              snippet: r.reason,
-              reason: r.category || 'Reported Message',
-              status: r.status === 'resolved' ? 'resolved' : 'pending',
-              timestamp: r.createdAt ? new Date(r.createdAt).toLocaleDateString() : 'Recent',
-            }))
-          );
-        }
-      })
-      .catch(() => {});
+    loadChatReports();
   }, []);
 
   const displayReports = liveReports !== null ? liveReports : chatReports;
@@ -140,13 +143,32 @@ export const ChatManagementView: React.FC<{
                   <Text style={[adminStyles.badgeText, { color: st.text }]}>{cr.status}</Text>
                 </View>
                 {cr.status !== 'restricted' && (
-                  <TouchableOpacity style={adminStyles.smallBtn} onPress={() => onUpdateChatReport(cr.id, 'restricted')}>
+                  <TouchableOpacity
+                    style={adminStyles.smallBtn}
+                    onPress={async () => {
+                      try {
+                        if (cr.targetUserId) await adminApi.restrictUserChat(cr.targetUserId, 24);
+                        await adminApi.actionReport(cr.id, 'RESOLVE', 'Chat restricted for 24h');
+                        await loadChatReports();
+                      } catch {}
+                      onUpdateChatReport(cr.id, 'restricted');
+                    }}
+                  >
                     <Ban size={13} color="#F87171" />
                     <Text style={adminStyles.smallBtnText}>Restrict Chat</Text>
                   </TouchableOpacity>
                 )}
                 {cr.status !== 'resolved' && (
-                  <TouchableOpacity style={adminStyles.smallBtn} onPress={() => onUpdateChatReport(cr.id, 'resolved')}>
+                  <TouchableOpacity
+                    style={adminStyles.smallBtn}
+                    onPress={async () => {
+                      try {
+                        await adminApi.actionReport(cr.id, 'RESOLVE', 'Resolved by moderator');
+                        await loadChatReports();
+                      } catch {}
+                      onUpdateChatReport(cr.id, 'resolved');
+                    }}
+                  >
                     <CheckCircle2 size={13} color={darkPalette.success} />
                     <Text style={adminStyles.smallBtnText}>Resolve</Text>
                   </TouchableOpacity>
@@ -539,7 +561,7 @@ export const ReportsComplaintsView: React.FC<{
   const loadReports = async () => {
     try {
       const res = await adminApi.getReports();
-      if (Array.isArray(res?.reports) && res.reports.length > 0) {
+      if (Array.isArray(res?.reports)) {
         setLiveReports(
           res.reports.map((r: any) => ({
             id: r.id,

@@ -12,10 +12,14 @@ router.get('/', optionalAuthenticateToken, async (req: AuthenticatedRequest, res
     const tab = (req.query.tab as string) || 'trending'; // 'trending' | 'hashtags' | 'users' | 'videos'
     const currentUserId = req.userId || null;
 
-    const [trendingHashtags, blockedIds, followingRows] = await Promise.all([
+    const [rawTrendingHashtags, bannedKeywordRows, blockedIds, followingRows] = await Promise.all([
       prisma.hashtag.findMany({
-        take: 10,
+        take: 25,
         orderBy: { videoCount: 'desc' },
+      }),
+      prisma.bannedKeyword.findMany({
+        where: { isActive: true },
+        select: { keyword: true },
       }),
       getBlockedUserIds(currentUserId),
       currentUserId
@@ -25,6 +29,11 @@ router.get('/', optionalAuthenticateToken, async (req: AuthenticatedRequest, res
           })
         : Promise.resolve([]),
     ]);
+
+    const bannedSet = new Set(bannedKeywordRows.map((b) => b.keyword.toLowerCase()));
+    const trendingHashtags = rawTrendingHashtags
+      .filter((h) => !bannedSet.has(h.name.toLowerCase()))
+      .slice(0, 10);
 
     const blockedList = Array.from(blockedIds);
     const followingIds = followingRows.map((f) => f.followingId);

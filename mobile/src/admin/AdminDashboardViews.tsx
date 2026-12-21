@@ -759,7 +759,7 @@ export const VoiceBiosView: React.FC<{
     adminApi
       .getVoiceBios()
       .then((rows) => {
-        if (Array.isArray(rows) && rows.length > 0) {
+        if (Array.isArray(rows)) {
           setLiveVoiceBios(
             rows.map((r: any) => ({
               id: r.id,
