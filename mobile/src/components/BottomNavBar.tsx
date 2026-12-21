@@ -21,9 +21,11 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
 }) => {
   const { colors } = useTheme();
 
+  const isDockedHome = currentTab === 'home';
+
   return (
-    <View style={styles.floatingWrapper} pointerEvents="box-none">
-      <View style={styles.container}>
+    <View style={isDockedHome ? styles.dockedWrapper : styles.floatingWrapper} pointerEvents="box-none">
+      <View style={isDockedHome ? styles.dockedContainer : styles.container}>
         {/* 1. Home Tab */}
         <TouchableOpacity
           style={styles.tabButton}
@@ -148,6 +150,26 @@ const styles = StyleSheet.create({
     right: 0,
     alignItems: 'center',
     zIndex: 999,
+  },
+  dockedWrapper: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: '#000000',
+    zIndex: 999,
+  },
+  dockedContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    width: '100%',
+    height: 60,
+    paddingHorizontal: 10,
+    paddingBottom: 4,
+    backgroundColor: '#000000',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
   },
   container: {
     flexDirection: 'row',

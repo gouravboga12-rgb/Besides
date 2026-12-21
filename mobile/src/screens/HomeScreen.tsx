@@ -1532,6 +1532,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <View
         style={[
           styles.floatingMiniPreviewDeck,
+          replyList.length === 1 && styles.floatingMiniPreviewDeckSingle,
           isDeckMode && styles.floatingMiniPreviewDeckBehind,
         ]}
         {...(Platform.OS !== 'web' ? miniPanResponder.panHandlers : {})}
@@ -3257,7 +3258,7 @@ const styles = StyleSheet.create({
   rightActionsColumn: {
     position: 'absolute',
     right: 14,
-    bottom: 226,
+    bottom: 214,
     alignItems: 'center',
     zIndex: 20,
     gap: 11,
@@ -3385,7 +3386,7 @@ const styles = StyleSheet.create({
   // 3D STACKED PREVIEW DECK (Anchored at bottom-right above navigation bar)
   floatingMiniPreviewDeck: {
     position: 'absolute',
-    bottom: 84,
+    bottom: 72,
     right: 8,
     width: 134,
     height: 138,
@@ -3393,6 +3394,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none', touchAction: 'none' } : {}),
+  },
+  floatingMiniPreviewDeckSingle: {
+    right: 14,
+    width: 88,
+    alignItems: 'flex-end',
   },
   floatingMiniPreviewDeckBehind: {
     zIndex: 170,
@@ -3579,7 +3585,7 @@ const styles = StyleSheet.create({
   // BOTTOM CREATOR INFO
   bottomCreatorContainer: {
     position: 'absolute',
-    bottom: 84,
+    bottom: 72,
     left: 16,
     right: 148,
     zIndex: 25,
