@@ -40,6 +40,33 @@ export const ChatManagementView: React.FC<{
   onUpdateChatReport: (id: string, status: AdminChatReport['status']) => void;
 }> = ({ chatReports, onUpdateChatReport }) => {
   const [chatServiceActive, setChatServiceActive] = useState(true);
+  const [chatStats, setChatStats] = useState<{ totalMessages: number; totalConversations: number } | null>(null);
+  const [liveReports, setLiveReports] = useState<any[] | null>(null);
+
+  useEffect(() => {
+    adminApi
+      .getChatReports()
+      .then((res) => {
+        if (res?.stats) setChatStats(res.stats);
+        if (Array.isArray(res?.reports) && res.reports.length > 0) {
+          setLiveReports(
+            res.reports.map((r: any) => ({
+              id: r.id,
+              chatType: 'Direct Message',
+              reportedUser: r.targetId,
+              reportedBy: r.reporterId,
+              snippet: r.reason,
+              reason: r.category || 'Reported Message',
+              status: r.status === 'resolved' ? 'resolved' : 'pending',
+              timestamp: r.createdAt ? new Date(r.createdAt).toLocaleDateString() : 'Recent',
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const displayReports = liveReports !== null ? liveReports : chatReports;
 
   return (
     <View>
@@ -54,14 +81,14 @@ export const ChatManagementView: React.FC<{
 
       <View style={adminStyles.statsGrid}>
         <View style={adminStyles.statCard}>
-          <Text style={adminStyles.statLabel}>Messages (24h)</Text>
-          <Text style={adminStyles.statValue}>384,920</Text>
-          <Text style={adminStyles.statDelta}>Socket.IO latency: 24ms</Text>
+          <Text style={adminStyles.statLabel}>Total Messages</Text>
+          <Text style={adminStyles.statValue}>{(chatStats?.totalMessages ?? 0).toLocaleString()}</Text>
+          <Text style={adminStyles.statDelta}>Live PostgreSQL / SQLite count</Text>
         </View>
         <View style={adminStyles.statCard}>
-          <Text style={adminStyles.statLabel}>Active Group Chats</Text>
-          <Text style={adminStyles.statValue}>4,128</Text>
-          <Text style={adminStyles.statDelta}>99.98% uptime</Text>
+          <Text style={adminStyles.statLabel}>Active Conversations</Text>
+          <Text style={adminStyles.statValue}>{(chatStats?.totalConversations ?? 0).toLocaleString()}</Text>
+          <Text style={adminStyles.statDelta}>Socket.IO real-time messaging</Text>
         </View>
         <View style={adminStyles.statCard}>
           <Text style={adminStyles.statLabel}>Privacy Compliance</Text>
@@ -90,7 +117,7 @@ export const ChatManagementView: React.FC<{
         <Text style={adminStyles.panelTitle}>Reported Messages & Group Chats</Text>
         <Text style={adminStyles.panelSubtitle}>Only flagged snippets are visible to moderators</Text>
 
-        {chatReports.map((cr) => {
+        {displayReports.map((cr: any) => {
           const st = statusColors[cr.status] || statusColors.pending;
           return (
             <View key={cr.id} style={adminStyles.rowItem}>
@@ -507,7 +534,43 @@ export const ReportsComplaintsView: React.FC<{
   onUpdateComplaint: (id: string, status: AdminComplaint['status'], note: string) => void;
 }> = ({ complaints, onUpdateComplaint }) => {
   const [filter, setFilter] = useState<'all' | 'open' | 'warned' | 'suspended' | 'resolved'>('all');
-  const filtered = complaints.filter((c) => (filter === 'all' ? true : c.status === filter));
+  const [liveReports, setLiveReports] = useState<any[] | null>(null);
+
+  const loadReports = async () => {
+    try {
+      const res = await adminApi.getReports();
+      if (Array.isArray(res?.reports) && res.reports.length > 0) {
+        setLiveReports(
+          res.reports.map((r: any) => ({
+            id: r.id,
+            targetType: (r.targetType || 'Content').toUpperCase(),
+            targetName: r.targetId,
+            reportedBy: `@${r.reporterUsername || 'user'}`,
+            reason: r.reason,
+            severity: 'High',
+            status: r.status === 'dismissed' ? 'resolved' : r.status || 'open',
+            createdAt: r.createdAt ? new Date(r.createdAt).toLocaleDateString() : 'Recent',
+            resolutionNote: r.resolutionNote || undefined,
+          }))
+        );
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    loadReports();
+  }, []);
+
+  const sourceList = liveReports !== null ? liveReports : complaints;
+  const filtered = sourceList.filter((c: any) => (filter === 'all' ? true : c.status === filter));
+
+  const handleAction = async (id: string, action: 'WARN' | 'SUSPEND' | 'RESOLVE', localStatus: AdminComplaint['status'], note: string) => {
+    try {
+      await adminApi.actionReport(id, action, note);
+      await loadReports();
+    } catch {}
+    onUpdateComplaint(id, localStatus, note);
+  };
 
   return (
     <View>
@@ -565,21 +628,21 @@ export const ReportsComplaintsView: React.FC<{
                 </View>
                 <TouchableOpacity
                   style={adminStyles.smallBtn}
-                  onPress={() => onUpdateComplaint(c.id, 'warned', 'Official warning sent to user')}
+                  onPress={() => handleAction(c.id, 'WARN', 'warned', 'Official warning sent to user')}
                 >
                   <AlertTriangle size={13} color="#FBBF24" />
                   <Text style={adminStyles.smallBtnText}>Warn</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={adminStyles.smallBtn}
-                  onPress={() => onUpdateComplaint(c.id, 'suspended', 'Account suspended for violation')}
+                  onPress={() => handleAction(c.id, 'SUSPEND', 'suspended', 'Account suspended for violation')}
                 >
                   <Ban size={13} color="#F87171" />
                   <Text style={adminStyles.smallBtnText}>Suspend</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={adminStyles.smallBtn}
-                  onPress={() => onUpdateComplaint(c.id, 'resolved', 'Reviewed and closed')}
+                  onPress={() => handleAction(c.id, 'RESOLVE', 'resolved', 'Reviewed and closed')}
                 >
                   <CheckCircle2 size={13} color={darkPalette.success} />
                   <Text style={adminStyles.smallBtnText}>Resolve</Text>

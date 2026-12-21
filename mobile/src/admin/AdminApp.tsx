@@ -29,6 +29,8 @@ import {
   Menu,
   X,
   ExternalLink,
+  MessageSquare,
+  Hash,
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { AdminAuthScreen } from './AdminAuthScreen';
@@ -74,13 +76,19 @@ import {
   AdminStaffView,
   PlatformSettingsView,
 } from './AdminSystemViews';
+import {
+  RepliesCommentsView,
+  ExploreHashtagsView,
+} from './AdminModerationViews';
 
 const NAV_ITEMS: { id: AdminNavId; label: string; icon: React.ComponentType<any> }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'users', label: 'Users', icon: Users },
   { id: 'videos', label: 'Videos & Moments', icon: Video },
+  { id: 'replies_comments', label: 'Replies & Comments', icon: MessageSquare },
   { id: 'voice_bios', label: 'Voice Bios', icon: Mic },
   { id: 'feed_algo', label: 'Feed & Algorithms', icon: Sliders },
+  { id: 'explore_tags', label: 'Explore & Hashtags', icon: Hash },
   { id: 'chat', label: 'Chat Management', icon: MessageCircle },
   { id: 'maps', label: 'Maps Management', icon: MapPin },
   { id: 'music_filters', label: 'Music & Filters', icon: Music },
@@ -495,6 +503,10 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
           )}
 
           {activeNav === 'maps' && <MapsManagementView />}
+
+          {activeNav === 'replies_comments' && <RepliesCommentsView />}
+
+          {activeNav === 'explore_tags' && <ExploreHashtagsView />}
 
           {activeNav === 'music_filters' && (
             <MusicFiltersView

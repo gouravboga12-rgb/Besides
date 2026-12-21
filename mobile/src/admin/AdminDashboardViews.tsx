@@ -753,6 +753,47 @@ export const VoiceBiosView: React.FC<{
   onUpdateVoiceBioStatus: (id: string, status: AdminVoiceBioRecord['status']) => void;
 }> = ({ voiceBios, onUpdateVoiceBioStatus }) => {
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [liveVoiceBios, setLiveVoiceBios] = useState<any[] | null>(null);
+
+  useEffect(() => {
+    adminApi
+      .getVoiceBios()
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          setLiveVoiceBios(
+            rows.map((r: any) => ({
+              id: r.id,
+              userId: r.userId,
+              username: r.user?.username || 'user',
+              fullName: r.user?.fullName || 'User',
+              avatarUrl:
+                r.user?.profile?.avatarUrl ||
+                'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300',
+              audioUrl: r.audioUrl,
+              durationSec: r.durationSec || 10,
+              plays: r.playCount || 0,
+              status: 'active' as const,
+              updatedAt: r.updatedAt ? new Date(r.updatedAt).toLocaleDateString() : 'Recent',
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const displayList = liveVoiceBios !== null ? liveVoiceBios : voiceBios;
+
+  const handleDeleteVoiceBio = async (id: string) => {
+    try {
+      await adminApi.deleteVoiceBio(id);
+      if (liveVoiceBios !== null) {
+        setLiveVoiceBios((prev) => (prev ? prev.filter((v) => v.id !== id) : prev));
+      }
+      onUpdateVoiceBioStatus(id, 'removed');
+    } catch {
+      onUpdateVoiceBioStatus(id, 'removed');
+    }
+  };
 
   return (
     <View>
@@ -766,7 +807,7 @@ export const VoiceBiosView: React.FC<{
       </View>
 
       <View style={adminStyles.panelCard}>
-        {voiceBios.map((vb) => {
+        {displayList.map((vb: any) => {
           const st = statusColors[vb.status] || statusColors.active;
           const isPlaying = playingId === vb.id;
           return (
@@ -783,6 +824,12 @@ export const VoiceBiosView: React.FC<{
                       Reported: {vb.reportReason}
                     </Text>
                   )}
+                  {isPlaying && vb.audioUrl ? (
+                    <View style={{ marginTop: 6 }}>
+                      {/* @ts-ignore web audio playback */}
+                      <audio src={vb.audioUrl} controls autoPlay style={{ height: 32, maxWidth: 260 }} />
+                    </View>
+                  ) : null}
                 </View>
               </View>
 
@@ -804,7 +851,7 @@ export const VoiceBiosView: React.FC<{
                   </TouchableOpacity>
                 )}
                 {vb.status !== 'removed' && (
-                  <TouchableOpacity style={adminStyles.smallBtn} onPress={() => onUpdateVoiceBioStatus(vb.id, 'removed')}>
+                  <TouchableOpacity style={adminStyles.smallBtn} onPress={() => handleDeleteVoiceBio(vb.id)}>
                     <Trash2 size={13} color="#F87171" />
                     <Text style={adminStyles.smallBtnText}>Remove</Text>
                   </TouchableOpacity>

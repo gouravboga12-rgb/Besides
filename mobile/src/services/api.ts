@@ -514,6 +514,54 @@ export const adminApi = {
     const res = await api.get('/admin/audit-logs', { headers: adminHeaders(), params: { limit, _t: Date.now() } });
     return res.data?.logs || [];
   },
+  getReplies: async () => {
+    const res = await api.get('/admin/replies', { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data;
+  },
+  deleteAdminReply: async (id: string) => {
+    const res = await api.delete(`/admin/replies/${id}`, { headers: adminHeaders() });
+    return res.data;
+  },
+  deleteAdminComment: async (id: string) => {
+    const res = await api.delete(`/admin/comments/${id}`, { headers: adminHeaders() });
+    return res.data;
+  },
+  getVoiceBios: async () => {
+    const res = await api.get('/admin/voice-bios', { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data?.voiceBios || [];
+  },
+  deleteVoiceBio: async (id: string) => {
+    const res = await api.delete(`/admin/voice-bios/${id}`, { headers: adminHeaders() });
+    return res.data;
+  },
+  getReports: async () => {
+    const res = await api.get('/admin/reports', { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data;
+  },
+  actionReport: async (id: string, action: string, notes?: string) => {
+    const res = await api.post(`/admin/reports/${id}/action`, { action, notes }, { headers: adminHeaders() });
+    return res.data;
+  },
+  getChatReports: async () => {
+    const res = await api.get('/admin/chat-reports', { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data;
+  },
+  restrictUserChat: async (userId: string, hours = 24) => {
+    const res = await api.post(`/admin/chat-restrict/${userId}`, { hours }, { headers: adminHeaders() });
+    return res.data;
+  },
+  getExploreHashtags: async () => {
+    const res = await api.get('/admin/explore-hashtags', { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data;
+  },
+  addBannedKeyword: async (keyword: string, severity = 'medium') => {
+    const res = await api.post('/admin/banned-keywords', { keyword, severity }, { headers: adminHeaders() });
+    return res.data;
+  },
+  deleteBannedKeyword: async (id: string) => {
+    const res = await api.delete(`/admin/banned-keywords/${id}`, { headers: adminHeaders() });
+    return res.data;
+  },
 };
 
 export const fetchAppConfig = async () => {

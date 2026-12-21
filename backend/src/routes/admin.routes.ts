@@ -745,4 +745,344 @@ router.get('/audit-logs', requireAdmin, async (req: Request, res: Response) => {
   }
 });
 
+// ==================== 3.4 VIDEO REPLIES & COMMENTS MANAGEMENT ====================
+router.get('/replies', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const [videoReplies, textComments] = await Promise.all([
+      prisma.videoReply.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 60,
+        include: {
+          user: { select: { id: true, username: true, fullName: true, profile: { select: { avatarUrl: true } } } },
+          comment: {
+            select: {
+              id: true,
+              content: true,
+              videoId: true,
+              video: { select: { id: true, caption: true, user: { select: { username: true } } } },
+            },
+          },
+        },
+      }),
+      prisma.comment.findMany({
+        where: { videoReplies: { none: {} } },
+        orderBy: { createdAt: 'desc' },
+        take: 60,
+        include: {
+          user: { select: { id: true, username: true, fullName: true } },
+          video: { select: { id: true, caption: true } },
+        },
+      }),
+    ]);
+
+    return res.json({ success: true, videoReplies, textComments });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.delete('/replies/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const reply = await prisma.videoReply.findUnique({
+      where: { id },
+      include: { comment: { select: { id: true, videoId: true } } },
+    });
+    if (!reply) return res.status(404).json({ success: false, message: 'Video reply not found' });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.videoReply.delete({ where: { id } });
+      const remaining = await tx.videoReply.count({ where: { commentId: reply.commentId } });
+      if (remaining === 0) {
+        await tx.comment.delete({ where: { id: reply.commentId } }).catch(() => {});
+      }
+      await tx.video.updateMany({
+        where: { id: reply.comment.videoId, commentCount: { gt: 0 } },
+        data: { commentCount: { decrement: 1 } },
+      });
+    });
+
+    await deleteFromS3ByUrl(reply.videoUrl).catch(() => {});
+    await logAdminAction(req, 'VIDEO_REPLY_DELETED', 'VideoReply', id, `videoId=${reply.comment.videoId}`);
+    emitSync(req, 'video', 'updated', reply.comment.videoId);
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.delete('/comments/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const comment = await prisma.comment.findUnique({ where: { id } });
+    if (!comment) return res.status(404).json({ success: false, message: 'Comment not found' });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.comment.delete({ where: { id } });
+      await tx.video.updateMany({
+        where: { id: comment.videoId, commentCount: { gt: 0 } },
+        data: { commentCount: { decrement: 1 } },
+      });
+    });
+
+    await logAdminAction(req, 'COMMENT_DELETED', 'Comment', id, `videoId=${comment.videoId}`);
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ==================== 3.5 VOICE BIO MANAGEMENT ====================
+router.get('/voice-bios', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const voiceBios = await prisma.voiceBio.findMany({
+      orderBy: { updatedAt: 'desc' },
+      take: 60,
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            fullName: true,
+            status: true,
+            profile: { select: { avatarUrl: true } },
+          },
+        },
+      },
+    });
+    return res.json({ success: true, voiceBios });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.delete('/voice-bios/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const vb = await prisma.voiceBio.findUnique({ where: { id } });
+    if (!vb) return res.status(404).json({ success: false, message: 'Voice Bio not found' });
+
+    await prisma.voiceBio.delete({ where: { id } });
+    await prisma.notification.create({
+      data: {
+        userId: vb.userId,
+        type: 'admin_announcement',
+        title: 'Voice Bio Removed',
+        body: 'Your Voice Bio was removed by moderation for violating community guidelines.',
+      },
+    }).catch(() => {});
+
+    await deleteFromS3ByUrl(vb.audioUrl).catch(() => {});
+    await logAdminAction(req, 'VOICE_BIO_REMOVED', 'VoiceBio', id, `userId=${vb.userId}`);
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ==================== 3.6 REPORTS & CONTENT MODERATION ====================
+router.get('/reports', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const reports = await prisma.report.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 80,
+    });
+    const reporterIds = Array.from(new Set(reports.map((r) => r.reporterId)));
+    const reporters = reporterIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: reporterIds } },
+          select: { id: true, username: true, fullName: true },
+        })
+      : [];
+    const reporterMap = new Map(reporters.map((u) => [u.id, u]));
+
+    const formatted = reports.map((r) => ({
+      ...r,
+      reporterUsername: reporterMap.get(r.reporterId)?.username || 'user',
+    }));
+
+    const actions = await prisma.moderationAction.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+
+    return res.json({ success: true, reports: formatted, actions });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.post('/reports/:id/action', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { action = 'RESOLVE', notes = '' } = req.body;
+    const report = await prisma.report.findUnique({ where: { id } });
+    if (!report) return res.status(404).json({ success: false, message: 'Report not found' });
+
+    const nextStatus = action === 'DISMISS' ? 'dismissed' : 'resolved';
+    let targetUserId: string | null = null;
+
+    if (report.targetType === 'user') {
+      targetUserId = report.targetId;
+    } else if (report.targetType === 'video') {
+      const vid = await prisma.video.findUnique({ where: { id: report.targetId }, select: { userId: true } });
+      targetUserId = vid?.userId || null;
+      if (action === 'REMOVE_CONTENT' && vid) {
+        await prisma.video.update({ where: { id: report.targetId }, data: { status: 'removed' } });
+      }
+    }
+
+    if (targetUserId && (action === 'WARN' || action === 'SUSPEND' || action === 'BAN')) {
+      if (action === 'WARN') {
+        await prisma.user.update({ where: { id: targetUserId }, data: { warningCount: { increment: 1 } } });
+      } else if (action === 'SUSPEND') {
+        await prisma.user.update({
+          where: { id: targetUserId },
+          data: { status: 'suspended', tokenVersion: { increment: 1 } },
+        });
+        invalidateUserAuthCache(targetUserId);
+      } else if (action === 'BAN') {
+        await prisma.user.update({
+          where: { id: targetUserId },
+          data: { status: 'blocked', tokenVersion: { increment: 1 } },
+        });
+        invalidateUserAuthCache(targetUserId);
+      }
+
+      await prisma.notification.create({
+        data: {
+          userId: targetUserId,
+          type: 'admin_announcement',
+          title: `Moderation Notice (${action})`,
+          body: notes || `Action ${action} was taken on your account/content.`,
+        },
+      }).catch(() => {});
+    }
+
+    const updated = await prisma.report.update({
+      where: { id },
+      data: { status: nextStatus, resolutionNote: notes || action },
+    });
+
+    await prisma.moderationAction.create({
+      data: {
+        reportId: id,
+        actionType: String(action),
+        targetUserId,
+        targetType: report.targetType,
+        targetId: report.targetId,
+        notes: notes || null,
+      },
+    });
+
+    await logAdminAction(req, `REPORT_${action}`, report.targetType, report.targetId, notes || undefined);
+    return res.json({ success: true, report: updated });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ==================== 3.7 CHAT & GROUP MODERATION ====================
+router.get('/chat-reports', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const [totalMessages, totalConversations, reports] = await Promise.all([
+      prisma.message.count(),
+      prisma.conversation.count(),
+      prisma.report.findMany({
+        where: { targetType: { in: ['message', 'chat'] } },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+    ]);
+    return res.json({
+      success: true,
+      stats: { totalMessages, totalConversations },
+      reports,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.post('/chat-restrict/:userId', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { userId } = req.params;
+    const hours = Math.max(1, Number(req.body?.hours || 24));
+    const until = new Date(Date.now() + hours * 60 * 60 * 1000);
+    await prisma.user.update({
+      where: { id: userId },
+      data: { chatRestrictedUntil: until },
+    });
+    invalidateUserAuthCache(userId);
+    await logAdminAction(req, 'CHAT_RESTRICTED', 'User', userId, `Restricted for ${hours}h`);
+    return res.json({ success: true, chatRestrictedUntil: until });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ==================== 3.10 EXPLORE, TRENDING & HASHTAGS ====================
+router.get('/explore-hashtags', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const [hashtags, trendingVideos, bannedKeywords] = await Promise.all([
+      prisma.hashtag.findMany({
+        orderBy: { videos: { _count: 'desc' } },
+        take: 30,
+        include: { _count: { select: { videos: true } } },
+      }),
+      prisma.video.findMany({
+        where: { status: 'published' },
+        orderBy: [{ viewCount: 'desc' }, { likeCount: 'desc' }],
+        take: 12,
+        select: {
+          id: true,
+          caption: true,
+          viewCount: true,
+          likeCount: true,
+          commentCount: true,
+          user: { select: { username: true } },
+        },
+      }),
+      prisma.bannedKeyword.findMany({ orderBy: { createdAt: 'desc' } }),
+    ]);
+
+    return res.json({ success: true, hashtags, trendingVideos, bannedKeywords });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.post('/banned-keywords', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const raw = String(req.body?.keyword || '').trim().toLowerCase().replace(/^#/, '');
+    const severity = String(req.body?.severity || 'medium');
+    if (!raw) return res.status(400).json({ success: false, message: 'keyword is required' });
+    const created = await prisma.bannedKeyword.upsert({
+      where: { keyword: raw },
+      update: { isActive: true, severity },
+      create: { keyword: raw, severity, isActive: true },
+    });
+    await logAdminAction(req, 'BANNED_KEYWORD_ADDED', 'BannedKeyword', created.id, raw);
+    return res.status(201).json({ success: true, keyword: created });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.delete('/banned-keywords/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    await prisma.bannedKeyword.delete({ where: { id } });
+    await logAdminAction(req, 'BANNED_KEYWORD_REMOVED', 'BannedKeyword', id);
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 export default router;
