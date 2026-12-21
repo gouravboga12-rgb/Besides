@@ -1228,7 +1228,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* Right Side: Action Column (Shifted upward above bottom-right Video Replies card) */}
         {!isDeckMode && (
-          <View style={styles.rightActionsColumn}>
+          <View style={[styles.rightActionsColumn, containerHeight < 680 && { gap: 6, bottom: 204 }]}>
             {/* 1. Three Dots Menu (Moved upward per layout) */}
             <TouchableOpacity
               style={styles.actionItem}
@@ -1542,9 +1542,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onPointerDown: (e: any) => {
                 miniDragStartXRef.current = e.clientX;
                 miniDidDragRef.current = false;
-                try {
-                  e.currentTarget?.setPointerCapture?.(e.pointerId);
-                } catch {}
               },
               onPointerMove: (e: any) => {
                 if (miniDragStartXRef.current === null) return;
@@ -1555,9 +1552,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 }
               },
               onPointerUp: (e: any) => {
-                try {
-                  e.currentTarget?.releasePointerCapture?.(e.pointerId);
-                } catch {}
                 if (miniDragStartXRef.current === null) {
                   Animated.spring(miniCardPanX, {
                     toValue: 0,

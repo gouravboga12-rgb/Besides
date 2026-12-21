@@ -34,53 +34,24 @@ export const MobileFrame: React.FC<MobileFrameProps> = ({ children }) => {
   const safeBottomPadding = Math.max(insets?.bottom || 0, Platform.OS === 'android' ? 12 : 0);
 
   if (isDesktopWeb) {
-    const frameWidth = 400;
-    const frameHeight = Math.min(840, (windowHeight || 800) - 40);
+    const webWidth = Math.min(430, windowWidth || 430);
 
     return (
       <View style={styles.desktopOuterContainer}>
-        {/* Ambient glow behind phone */}
-        <View style={styles.ambientAura} />
-
         <View
-          style={[
-            styles.phoneBezel,
-            {
-              width: frameWidth,
-              height: frameHeight,
-              borderColor: '#261F42',
-              backgroundColor: colors.background,
-            },
-          ]}
+          style={{
+            width: webWidth,
+            height: '100vh' as any,
+            maxHeight: '100vh' as any,
+            backgroundColor: colors.background,
+            overflow: 'hidden',
+            position: 'relative',
+            borderLeftWidth: 1,
+            borderRightWidth: 1,
+            borderColor: 'rgba(255, 255, 255, 0.08)',
+          }}
         >
-          {/* Virtual Status Bar */}
-          <View style={[styles.virtualStatusBar, { backgroundColor: colors.background }]}>
-            <Text style={[styles.timeText, { color: colors.text }]}>9:41</Text>
-
-            {/* Dynamic Island / Camera punch hole */}
-            <View style={styles.dynamicIsland}>
-              <View style={styles.cameraDot} />
-            </View>
-
-            {/* Status Icons */}
-            <View style={styles.statusIcons}>
-              <Signal size={13} color={colors.text} style={styles.iconItem} />
-              <Wifi size={13} color={colors.text} style={styles.iconItem} />
-              <View style={styles.batteryContainer}>
-                <View style={[styles.batteryFill, { backgroundColor: colors.text }]} />
-              </View>
-            </View>
-          </View>
-
-          {/* App Screen Content */}
-          <View style={styles.screenContentContainer}>
-            {children}
-          </View>
-
-          {/* Virtual Bottom Gesture Bar */}
-          <View style={[styles.virtualBottomBar, { backgroundColor: colors.tabBar }]}>
-            <View style={[styles.homeIndicator, { backgroundColor: colors.textSecondary }]} />
-          </View>
+          {children}
         </View>
       </View>
     );
