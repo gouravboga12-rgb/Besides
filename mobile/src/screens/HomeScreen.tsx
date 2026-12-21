@@ -2085,27 +2085,31 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         const vidId = videos[currentIndex]?.id;
                         if (!vidId) return;
                         const runDelete = async () => {
-                          const res = await deleteVideoReply(vidId, item.id);
-                          if (res?.success) {
-                            const remaining = (repliesByVideoId[vidId] || []).filter((r) => r.id !== item.id);
-                            setRepliesByVideoId((prev) => ({ ...prev, [vidId]: remaining }));
-                            setVideos((prev) =>
-                              prev.map((v) =>
-                                v.id === vidId
-                                  ? { ...v, commentCount: res.commentCount ?? Math.max(0, (v.commentCount || 1) - 1) }
-                                  : v
-                              )
-                            );
-                            if (remaining.length === 0) {
-                              setIsDeckMode(false);
+                          try {
+                            const res = await deleteVideoReply(vidId, item.id);
+                            if (res?.success) {
+                              const remaining = (repliesByVideoId[vidId] || []).filter((r) => r.id !== item.id);
+                              setRepliesByVideoId((prev) => ({ ...prev, [vidId]: remaining }));
+                              setVideos((prev) =>
+                                prev.map((v) =>
+                                  v.id === vidId
+                                    ? { ...v, commentCount: res.commentCount ?? Math.max(0, (v.commentCount || 1) - 1) }
+                                    : v
+                                )
+                              );
+                              if (remaining.length === 0) {
+                                setIsDeckMode(false);
+                              } else {
+                                const nextIdx = Math.min(deckActiveIndex, remaining.length - 1);
+                                setDeckActiveIndex(nextIdx);
+                                setMiniDeckIndex(nextIdx);
+                              }
+                              showToastNotice('Deleted video reply');
                             } else {
-                              const nextIdx = Math.min(deckActiveIndex, remaining.length - 1);
-                              setDeckActiveIndex(nextIdx);
-                              setMiniDeckIndex(nextIdx);
+                              showToastNotice(res?.message || 'Failed to delete video reply');
                             }
-                            showToastNotice('Deleted video reply');
-                          } else {
-                            showToastNotice(res?.message || 'Failed to delete video reply');
+                          } catch (err: any) {
+                            showToastNotice(err?.response?.data?.message || 'Failed to delete video reply');
                           }
                         };
                         if (Platform.OS === 'web') {
@@ -2552,20 +2556,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onDeleteReply={async (replyId) => {
           const vidId = videos[currentIndex]?.id;
           if (!vidId) return;
-          const res = await deleteVideoReply(vidId, replyId);
-          if (res?.success) {
-            setRepliesByVideoId((prev) => ({
-              ...prev,
-              [vidId]: (prev[vidId] || []).filter((r) => r.id !== replyId),
-            }));
-            setVideos((prev) =>
-              prev.map((v) =>
-                v.id === vidId
-                  ? { ...v, commentCount: res.commentCount ?? Math.max(0, (v.commentCount || 1) - 1) }
-                  : v
-              )
-            );
-            showToastNotice('Deleted video reply');
+          try {
+            const res = await deleteVideoReply(vidId, replyId);
+            if (res?.success) {
+              setRepliesByVideoId((prev) => ({
+                ...prev,
+                [vidId]: (prev[vidId] || []).filter((r) => r.id !== replyId),
+              }));
+              setVideos((prev) =>
+                prev.map((v) =>
+                  v.id === vidId
+                    ? { ...v, commentCount: res.commentCount ?? Math.max(0, (v.commentCount || 1) - 1) }
+                    : v
+                )
+              );
+              showToastNotice('Deleted video reply');
+            } else {
+              showToastNotice(res?.message || 'Failed to delete video reply');
+            }
+          } catch (err: any) {
+            showToastNotice(err?.response?.data?.message || 'Failed to delete video reply');
           }
         }}
       />
