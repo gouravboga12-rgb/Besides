@@ -1052,7 +1052,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         : Math.abs(index - currentIndex) <= 2
         ? 'metadata'
         : 'none';
-    const cardHeight = Math.max(400, (containerHeight > 0 ? containerHeight : 660) - 78);
+    const cardHeight = containerHeight > 0 ? containerHeight : 660;
 
     return (
       <View style={[styles.videoContainer, { height: cardHeight }]}>
@@ -1185,9 +1185,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {/* Soft vignette gradient */}
+        {/* Soft top vignette only (no bottom darkening) */}
         <LinearGradient
-          colors={['rgba(0,0,0,0.45)', 'transparent', 'rgba(0,0,0,0.7)']}
+          colors={['rgba(0,0,0,0.28)', 'transparent', 'transparent']}
           style={StyleSheet.absoluteFillObject}
           pointerEvents="none"
         />
@@ -2389,16 +2389,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           pagingEnabled
           showsVerticalScrollIndicator={false}
           getItemLayout={(_, index) => {
-            const h = Math.max(400, (containerHeight > 0 ? containerHeight : 660) - 78);
+            const h = containerHeight > 0 ? containerHeight : 660;
             return { length: h, offset: h * index, index };
           }}
           onScrollToIndexFailed={({ index }) => {
-            const h = Math.max(400, (containerHeight > 0 ? containerHeight : 660) - 78);
+            const h = containerHeight > 0 ? containerHeight : 660;
             setTimeout(() => {
               flatListRef.current?.scrollToOffset({ offset: h * index, animated: false });
             }, 100);
           }}
-          snapToInterval={Math.max(400, (containerHeight > 0 ? containerHeight : 660) - 78)}
+          snapToInterval={containerHeight > 0 ? containerHeight : 660}
           snapToAlignment="start"
           decelerationRate="fast"
           viewabilityConfig={viewabilityConfig}
@@ -3144,8 +3144,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0B0814',
-    paddingBottom: 78,
+    backgroundColor: '#000000',
     position: 'relative',
     overflow: 'hidden',
   },
@@ -3258,7 +3257,7 @@ const styles = StyleSheet.create({
   rightActionsColumn: {
     position: 'absolute',
     right: 14,
-    bottom: 158,
+    bottom: 226,
     alignItems: 'center',
     zIndex: 20,
     gap: 11,
@@ -3386,7 +3385,7 @@ const styles = StyleSheet.create({
   // 3D STACKED PREVIEW DECK (Anchored at bottom-right above navigation bar)
   floatingMiniPreviewDeck: {
     position: 'absolute',
-    bottom: 14,
+    bottom: 84,
     right: 8,
     width: 134,
     height: 138,
@@ -3580,7 +3579,7 @@ const styles = StyleSheet.create({
   // BOTTOM CREATOR INFO
   bottomCreatorContainer: {
     position: 'absolute',
-    bottom: 16,
+    bottom: 84,
     left: 16,
     right: 148,
     zIndex: 25,

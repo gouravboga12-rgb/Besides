@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Image, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Home, Compass, Plus, MessageCircle } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
@@ -143,7 +143,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
 const styles = StyleSheet.create({
   floatingWrapper: {
     position: 'absolute',
-    bottom: 8,
+    bottom: 12,
     left: 0,
     right: 0,
     alignItems: 'center',
@@ -158,14 +158,15 @@ const styles = StyleSheet.create({
     height: 56,
     borderRadius: 28,
     paddingHorizontal: 8,
-    backgroundColor: 'rgba(11, 8, 20, 0.94)',
+    backgroundColor: 'rgba(20, 16, 32, 0.72)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.45,
     shadowRadius: 14,
     elevation: 12,
+    ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)' } as any) : {}),
   },
   tabButton: {
     flex: 1,
