@@ -87,6 +87,15 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   // Filter distance (100m, 200m, 1km, 2km)
   const [distanceFilter, setDistanceFilter] = useState('Within 100 m');
+  const [mapsGloballyEnabled, setMapsGloballyEnabled] = useState(true);
+  const [radiusOptions, setRadiusOptions] = useState<
+    Array<{ id: string; label: string; radiusMeters: number; mapboxZoom: number }>
+  >([
+    { id: 'def-100', label: 'Within 100 m', radiusMeters: 100, mapboxZoom: 16.2 },
+    { id: 'def-200', label: 'Within 200 m', radiusMeters: 200, mapboxZoom: 15.6 },
+    { id: 'def-1k', label: 'Within 1 km', radiusMeters: 1000, mapboxZoom: 14.3 },
+    { id: 'def-2k', label: 'Within 2 km', radiusMeters: 2000, mapboxZoom: 13.5 },
+  ]);
   const [isDiscoverable, setIsDiscoverable] = useState(true);
   const [showDiscoverySettings, setShowDiscoverySettings] = useState(false);
   const [mapLayer, setMapLayer] = useState<'satellite' | 'streets'>('streets');
@@ -153,18 +162,50 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   ]);
 
   const parseRadiusMeters = (label: string) => {
-    if (label.includes('100')) return 100;
-    if (label.includes('200')) return 200;
-    if (label.includes('1 km')) return 1000;
-    return 2000;
+    const matched = radiusOptions.find((o) => o.label === label);
+    if (matched) return matched.radiusMeters;
+    const kmMatch = label.match(/(\d+(?:\.\d+)?)\s*km/i);
+    if (kmMatch) return Math.round(parseFloat(kmMatch[1]) * 1000);
+    const mMatch = label.match(/(\d+)\s*m/i);
+    if (mMatch) return parseInt(mMatch[1], 10);
+    return 100;
   };
 
   const radiusToMapboxZoom = (label: string) => {
-    if (label.includes('100')) return 16.2;
-    if (label.includes('200')) return 15.6;
-    if (label.includes('1 km')) return 14.3;
-    return 13.5;
+    const matched = radiusOptions.find((o) => o.label === label);
+    if (matched?.mapboxZoom) return matched.mapboxZoom;
+    const meters = parseRadiusMeters(label);
+    if (meters <= 150) return 16.2;
+    if (meters <= 350) return 15.6;
+    if (meters <= 1200) return 14.3;
+    if (meters <= 3000) return 13.5;
+    if (meters <= 6000) return 12.2;
+    return 11.0;
   };
+
+  useEffect(() => {
+    if (!isVisible) return;
+    api
+      .get('/app/config', { params: { _t: Date.now() } })
+      .then((res) => {
+        const mapsCfg = res.data?.maps;
+        if (mapsCfg) {
+          if (typeof mapsCfg.isEnabled === 'boolean') {
+            setMapsGloballyEnabled(mapsCfg.isEnabled);
+          }
+          if (Array.isArray(mapsCfg.radiusOptions) && mapsCfg.radiusOptions.length > 0) {
+            setRadiusOptions(mapsCfg.radiusOptions);
+            const defMatch = mapsCfg.radiusOptions.find(
+              (o: any) => o.radiusMeters === mapsCfg.defaultRadiusMeters
+            );
+            if (defMatch && !mapsCfg.radiusOptions.some((o: any) => o.label === distanceFilter)) {
+              setDistanceFilter(defMatch.label);
+            }
+          }
+        }
+      })
+      .catch(() => {});
+  }, [isVisible]);
 
   const postToMapboxIframe = (payload: any) => {
     if (Platform.OS !== 'web') return;
@@ -611,12 +652,12 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     ]).start();
   };
 
-  // Cycle distance filter (100m -> 200m -> 1km -> 2km)
+  // Cycle distance filter across admin-configured radius options (100m -> 12km)
   const cycleDistance = () => {
-    if (distanceFilter === 'Within 100 m') setDistanceFilter('Within 200 m');
-    else if (distanceFilter === 'Within 200 m') setDistanceFilter('Within 1 km');
-    else if (distanceFilter === 'Within 1 km') setDistanceFilter('Within 2 km');
-    else setDistanceFilter('Within 100 m');
+    if (radiusOptions.length === 0) return;
+    const idx = radiusOptions.findIndex((o) => o.label === distanceFilter);
+    const nextIdx = idx >= 0 ? (idx + 1) % radiusOptions.length : 0;
+    setDistanceFilter(radiusOptions[nextIdx].label);
   };
 
   const handleEnableLocation = () => {
@@ -2056,14 +2097,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
               {/* Section 1: Discovery distance */}
               <View style={styles.settingsSection}>
                 <Text style={styles.settingsSectionTitle}>Discovery distance</Text>
-                <View style={styles.distanceOptionsRow}>
-                  {[
-                    { id: 'Within 100 m', label: '100 m' },
-                    { id: 'Within 200 m', label: '200 m' },
-                    { id: 'Within 1 km', label: '1 km' },
-                    { id: 'Within 2 km', label: '2 km' },
-                  ].map((opt) => {
-                    const isActive = distanceFilter === opt.id;
+                <View style={[styles.distanceOptionsRow, { flexWrap: 'wrap', gap: 8 }]}>
+                  {radiusOptions.map((opt) => {
+                    const isActive = distanceFilter === opt.label;
+                    const shortLabel = opt.label.replace(/^Within\s+/i, '');
                     return (
                       <TouchableOpacity
                         key={opt.id}
@@ -2071,7 +2108,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                           styles.distancePillBtn,
                           isActive && styles.distancePillBtnActive,
                         ]}
-                        onPress={() => setDistanceFilter(opt.id)}
+                        onPress={() => setDistanceFilter(opt.label)}
                         activeOpacity={0.8}
                       >
                         <Text
@@ -2080,7 +2117,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                             isActive && styles.distancePillTextActive,
                           ]}
                         >
-                          {opt.label}
+                          {shortLabel}
                         </Text>
                       </TouchableOpacity>
                     );

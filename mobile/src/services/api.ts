@@ -444,6 +444,81 @@ export const adminApi = {
     const res = await api.delete(`/admin/stories/${id}`, { headers: adminHeaders() });
     return res.data;
   },
+  revokeUserSessions: async (id: string) => {
+    const res = await api.post(`/admin/users/${id}/revoke-sessions`, {}, { headers: adminHeaders() });
+    return res.data;
+  },
+  getMapsConfig: async () => {
+    const res = await api.get('/admin/maps-config', { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data;
+  },
+  updateMapsConfig: async (data: {
+    isEnabled?: boolean;
+    defaultRadiusMeters?: number;
+    minRadiusMeters?: number;
+    maxRadiusMeters?: number;
+  }) => {
+    const res = await api.put('/admin/maps-config', data, { headers: adminHeaders() });
+    return res.data;
+  },
+  addMapsRadius: async (data: {
+    label: string;
+    radiusMeters: number;
+    mapboxZoom?: number;
+    sortOrder?: number;
+    isActive?: boolean;
+  }) => {
+    const res = await api.post('/admin/maps-radius', data, { headers: adminHeaders() });
+    return res.data;
+  },
+  updateMapsRadius: async (
+    id: string,
+    data: { label?: string; radiusMeters?: number; mapboxZoom?: number; sortOrder?: number; isActive?: boolean }
+  ) => {
+    const res = await api.patch(`/admin/maps-radius/${id}`, data, { headers: adminHeaders() });
+    return res.data;
+  },
+  deleteMapsRadius: async (id: string) => {
+    const res = await api.delete(`/admin/maps-radius/${id}`, { headers: adminHeaders() });
+    return res.data;
+  },
+  getAlgorithm: async () => {
+    const res = await api.get('/admin/algorithm', { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data;
+  },
+  updateAlgorithm: async (data: Record<string, any>) => {
+    const res = await api.put('/admin/algorithm', data, { headers: adminHeaders() });
+    return res.data;
+  },
+  getSettings: async () => {
+    const res = await api.get('/admin/settings', { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data;
+  },
+  updateSettings: async (data: Record<string, any>) => {
+    const res = await api.put('/admin/settings', data, { headers: adminHeaders() });
+    return res.data;
+  },
+  getStaff: async () => {
+    const res = await api.get('/admin/staff', { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data?.staff || [];
+  },
+  createStaff: async (data: { email: string; fullName: string; password: string; role: string }) => {
+    const res = await api.post('/admin/staff', data, { headers: adminHeaders() });
+    return res.data;
+  },
+  updateStaff: async (id: string, data: { role?: string; isActive?: boolean; fullName?: string }) => {
+    const res = await api.patch(`/admin/staff/${id}`, data, { headers: adminHeaders() });
+    return res.data;
+  },
+  getAuditLogs: async (limit = 50) => {
+    const res = await api.get('/admin/audit-logs', { headers: adminHeaders(), params: { limit, _t: Date.now() } });
+    return res.data?.logs || [];
+  },
+};
+
+export const fetchAppConfig = async () => {
+  const res = await api.get('/app/config', { params: { _t: Date.now() } });
+  return res.data;
 };
 
 export default api;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -33,6 +33,7 @@ import {
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { adminStyles, statusColors } from './adminStyles';
+import { adminApi } from '../services/api';
 import {
   AdminUserRecord,
   AdminVideoRecord,
@@ -358,6 +359,17 @@ export const UsersView: React.FC<{
                     <Text style={adminStyles.smallBtnText}>Block</Text>
                   </TouchableOpacity>
                 )}
+                <TouchableOpacity
+                  style={adminStyles.smallBtn}
+                  onPress={async () => {
+                    try {
+                      await adminApi.revokeUserSessions(u.id);
+                    } catch {}
+                  }}
+                >
+                  <ShieldAlert size={13} color={darkPalette.accentCyan} />
+                  <Text style={adminStyles.smallBtnText}>Revoke Sessions</Text>
+                </TouchableOpacity>
               </View>
             </View>
           );
@@ -823,6 +835,24 @@ export const FeedAlgoView: React.FC = () => {
   const [newTag, setNewTag] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
 
+  useEffect(() => {
+    adminApi
+      .getAlgorithm()
+      .then((res) => {
+        const a = res?.active;
+        if (a) {
+          setWeights({
+            watchTime: Math.round((a.viewWeight ?? 0.2) * 100),
+            completionRate: Math.round((a.shareWeight ?? 3.0) * 10),
+            videoReplies: Math.round((a.replyWeight ?? 2.5) * 10),
+            likesShares: Math.round((a.likeWeight ?? 1.5) * 10),
+            recency: Math.max(1, Math.round(96 - (a.recencyDecayHours ?? 48))),
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const adjustWeight = (key: keyof typeof weights, delta: number) => {
     setWeights((prev) => ({
       ...prev,
@@ -830,9 +860,22 @@ export const FeedAlgoView: React.FC = () => {
     }));
   };
 
-  const handleSaveAlgo = () => {
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2000);
+  const handleSaveAlgo = async () => {
+    try {
+      await adminApi.updateAlgorithm({
+        name: 'Admin Panel Update',
+        viewWeight: Number((weights.watchTime / 100).toFixed(2)),
+        shareWeight: Number((weights.completionRate / 10).toFixed(2)),
+        replyWeight: Number((weights.videoReplies / 10).toFixed(2)),
+        likeWeight: Number((weights.likesShares / 10).toFixed(2)),
+        recencyDecayHours: Math.max(6, Math.round(96 - weights.recency)),
+        preventDuplicates: true,
+      });
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 2000);
+    } catch {
+      setSavedNotice(false);
+    }
   };
 
   return (

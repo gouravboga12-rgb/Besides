@@ -8,6 +8,7 @@ import {
 import { upload } from '../utils/upload';
 import { uploadFileToStorage, createPresignedUploadUrl, deleteFromS3ByUrl } from '../utils/s3';
 import { getBatchRelationshipMap, getBlockedUserIds } from '../services/follow.service';
+import { getCachedAppConfig } from '../services/configCache';
 import { mixVideoWithMusic } from '../utils/mediaMixer';
 
 const router = Router();
@@ -136,13 +137,20 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
       videos.map((v) => v.userId)
     );
 
+    const appConfig = await getCachedAppConfig();
+    const algo = appConfig.algorithm;
+    const decayRate = 100 / Math.max(1, algo.recencyDecayHours || 48);
+
     const formatted = videos.map((v) => {
       const ageHours = Math.max(0, (Date.now() - new Date(v.createdAt).getTime()) / (1000 * 60 * 60));
-      const freshnessBoost = Math.max(0, 100 - ageHours * 1.5);
-      const followBoost = followingUserIds.has(v.userId) ? 25 : 0;
+      const freshnessBoost = Math.max(0, 100 - ageHours * decayRate);
+      const followBoost = followingUserIds.has(v.userId) ? 25 * (algo.locationBoostWeight || 1) : 0;
       const featuredBoost = v.isFeatured ? 1000 : 0;
       const engagementScore =
-        v.likeCount * 3 + v.commentCount * 4 + v.shareCount * 5 + v.viewCount * 0.2;
+        v.likeCount * algo.likeWeight +
+        v.commentCount * algo.replyWeight +
+        v.shareCount * algo.shareWeight +
+        v.viewCount * algo.viewWeight;
       const randomJitter = randomize ? Math.random() * 25 : 0;
       const recommendationScore =
         featuredBoost + followBoost + freshnessBoost + engagementScore + randomJitter;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -23,6 +23,7 @@ import {
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { adminStyles, statusColors } from './adminStyles';
+import { adminApi } from '../services/api';
 import {
   AdminChatReport,
   AdminMusicTrack,
@@ -137,9 +138,97 @@ export const ChatManagementView: React.FC<{
 // ============================================================================
 export const MapsManagementView: React.FC = () => {
   const [mapsEnabled, setMapsEnabled] = useState(true);
-  const [discovery300mEnabled, setDiscovery300mEnabled] = useState(true);
   const [respectPrivacy, setRespectPrivacy] = useState(true);
-  const [defaultRadius, setDefaultRadius] = useState<'100 m' | '300 m' | '500 m' | '2 km'>('300 m');
+  const [defaultRadiusMeters, setDefaultRadiusMeters] = useState<number>(100);
+  const [radiusOptions, setRadiusOptions] = useState<
+    Array<{ id: string; label: string; radiusMeters: number; mapboxZoom: number; isActive: boolean }>
+  >([]);
+  const [newLabel, setNewLabel] = useState('');
+  const [newMeters, setNewMeters] = useState('');
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const loadMaps = async () => {
+    try {
+      const res = await adminApi.getMapsConfig();
+      if (res?.maps) {
+        setMapsEnabled(Boolean(res.maps.isEnabled));
+        setDefaultRadiusMeters(Number(res.maps.defaultRadiusMeters) || 100);
+      }
+      if (Array.isArray(res?.allOptions)) {
+        setRadiusOptions(res.allOptions);
+      }
+    } catch {
+      // Keep local defaults if backend unreachable
+    }
+  };
+
+  useEffect(() => {
+    loadMaps();
+  }, []);
+
+  const flashMsg = (msg: string) => {
+    setStatusMsg(msg);
+    setTimeout(() => setStatusMsg(null), 2200);
+  };
+
+  const handleToggleGlobal = async (val: boolean) => {
+    setMapsEnabled(val);
+    try {
+      await adminApi.updateMapsConfig({ isEnabled: val });
+      flashMsg(val ? 'Maps enabled globally' : 'Maps disabled globally');
+    } catch {
+      flashMsg('Failed to update Maps status');
+    }
+  };
+
+  const handleSetDefaultRadius = async (meters: number) => {
+    setDefaultRadiusMeters(meters);
+    try {
+      await adminApi.updateMapsConfig({ defaultRadiusMeters: meters });
+      flashMsg(`Default radius set to ${meters >= 1000 ? `${meters / 1000} km` : `${meters} m`}`);
+    } catch {
+      flashMsg('Failed to update default radius');
+    }
+  };
+
+  const handleAddRadius = async () => {
+    const meters = parseInt(newMeters.trim(), 10);
+    if (!newLabel.trim() || !meters || meters < 50 || meters > 25000) {
+      flashMsg('Enter label and radius between 50m and 25000m');
+      return;
+    }
+    const zoom = meters <= 150 ? 16.2 : meters <= 350 ? 15.6 : meters <= 1200 ? 14.3 : meters <= 3000 ? 13.5 : meters <= 6000 ? 12.2 : 11.0;
+    try {
+      await adminApi.addMapsRadius({
+        label: newLabel.trim(),
+        radiusMeters: meters,
+        mapboxZoom: zoom,
+        sortOrder: radiusOptions.length + 1,
+        isActive: true,
+      });
+      setNewLabel('');
+      setNewMeters('');
+      await loadMaps();
+      flashMsg('Added radius option');
+    } catch {
+      flashMsg('Could not add radius (check duplicate meters)');
+    }
+  };
+
+  const handleToggleOption = async (opt: { id: string; isActive: boolean }) => {
+    try {
+      await adminApi.updateMapsRadius(opt.id, { isActive: !opt.isActive });
+      await loadMaps();
+    } catch {}
+  };
+
+  const handleDeleteOption = async (id: string) => {
+    try {
+      await adminApi.deleteMapsRadius(id);
+      await loadMaps();
+      flashMsg('Removed radius option');
+    } catch {}
+  };
 
   return (
     <View>
@@ -147,41 +236,40 @@ export const MapsManagementView: React.FC = () => {
         <View>
           <Text style={adminStyles.sectionTitle}>Maps & Location Management</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Control global Maps module, 300-metre nearby discovery & user privacy preferences
+            Live Explore radius tiers (100m up to 12km), global Maps toggle & privacy controls
           </Text>
         </View>
+        {statusMsg && (
+          <View style={adminStyles.primarySmallBtn}>
+            <Text style={adminStyles.smallBtnText}>{statusMsg}</Text>
+          </View>
+        )}
       </View>
 
       <View style={adminStyles.statsGrid}>
         <View style={adminStyles.statCard}>
-          <Text style={adminStyles.statLabel}>Discoverable Users Now</Text>
-          <Text style={adminStyles.statValue}>6,412</Text>
-          <Text style={adminStyles.statDelta}>Active within 300m clusters</Text>
+          <Text style={adminStyles.statLabel}>Active Radius Tiers</Text>
+          <Text style={adminStyles.statValue}>{radiusOptions.filter((o) => o.isActive).length}</Text>
+          <Text style={adminStyles.statDelta}>Synced live to Explore page</Text>
         </View>
         <View style={adminStyles.statCard}>
           <Text style={adminStyles.statLabel}>Default Discovery Radius</Text>
-          <Text style={[adminStyles.statValue, { color: darkPalette.primaryLight }]}>{defaultRadius}</Text>
-          <Text style={adminStyles.statDelta}>Approximate coordinates only</Text>
+          <Text style={[adminStyles.statValue, { color: darkPalette.primaryLight }]}>
+            {defaultRadiusMeters >= 1000 ? `${defaultRadiusMeters / 1000} km` : `${defaultRadiusMeters} m`}
+          </Text>
+          <Text style={adminStyles.statDelta}>Approximate coordinates for others</Text>
         </View>
       </View>
 
       <View style={adminStyles.panelCard}>
-        <Text style={adminStyles.panelTitle}>Global Maps & 300m Discovery Controls</Text>
+        <Text style={adminStyles.panelTitle}>Global Maps & Radius Controls</Text>
 
         <View style={adminStyles.rowItem}>
           <View>
             <Text style={adminStyles.itemTitle}>Enable Maps Module Globally</Text>
             <Text style={adminStyles.itemSub}>Turns Explore Map tab on/off across iOS, Android & Web</Text>
           </View>
-          <Switch value={mapsEnabled} onValueChange={setMapsEnabled} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
-        </View>
-
-        <View style={adminStyles.rowItem}>
-          <View>
-            <Text style={adminStyles.itemTitle}>300-Metre Nearby User Discovery</Text>
-            <Text style={adminStyles.itemSub}>Allow users to discover creators in their immediate vicinity</Text>
-          </View>
-          <Switch value={discovery300mEnabled} onValueChange={setDiscovery300mEnabled} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
+          <Switch value={mapsEnabled} onValueChange={handleToggleGlobal} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
         </View>
 
         <View style={adminStyles.rowItem}>
@@ -194,17 +282,76 @@ export const MapsManagementView: React.FC = () => {
 
         <View style={{ marginTop: 14 }}>
           <Text style={adminStyles.inputLabel}>Default Discovery Distance</Text>
-          <View style={adminStyles.actionRow}>
-            {(['100 m', '300 m', '500 m', '2 km'] as const).map((r) => (
+          <View style={[adminStyles.actionRow, { flexWrap: 'wrap' }]}>
+            {radiusOptions.map((opt) => (
               <TouchableOpacity
-                key={r}
-                onPress={() => setDefaultRadius(r)}
-                style={[adminStyles.chipBtn, defaultRadius === r && adminStyles.chipBtnActive]}
+                key={opt.id}
+                onPress={() => handleSetDefaultRadius(opt.radiusMeters)}
+                style={[
+                  adminStyles.chipBtn,
+                  defaultRadiusMeters === opt.radiusMeters && adminStyles.chipBtnActive,
+                ]}
               >
-                <Text style={[adminStyles.chipText, defaultRadius === r && adminStyles.chipTextActive]}>{r}</Text>
+                <Text
+                  style={[
+                    adminStyles.chipText,
+                    defaultRadiusMeters === opt.radiusMeters && adminStyles.chipTextActive,
+                  ]}
+                >
+                  {opt.label.replace(/^Within\s+/i, '')}
+                </Text>
               </TouchableOpacity>
             ))}
           </View>
+        </View>
+      </View>
+
+      <View style={adminStyles.panelCard}>
+        <Text style={adminStyles.panelTitle}>Editable Explore Radius Tiers (100 m – 12 km)</Text>
+        <Text style={adminStyles.panelSubtitle}>Changes reflect immediately in Explore Discovery Distance</Text>
+
+        {radiusOptions.map((opt) => (
+          <View key={opt.id} style={adminStyles.rowItem}>
+            <View>
+              <Text style={adminStyles.itemTitle}>{opt.label}</Text>
+              <Text style={adminStyles.itemSub}>{opt.radiusMeters} m • Mapbox Zoom {opt.mapboxZoom}</Text>
+            </View>
+            <View style={adminStyles.actionRow}>
+              <Switch
+                value={opt.isActive}
+                onValueChange={() => handleToggleOption(opt)}
+                trackColor={{ true: darkPalette.primary, false: '#334155' }}
+              />
+              <TouchableOpacity
+                style={[adminStyles.smallBtn, { borderColor: 'rgba(239,68,68,0.45)' }]}
+                onPress={() => handleDeleteOption(opt.id)}
+              >
+                <Trash2 size={13} color="#F87171" />
+              </TouchableOpacity>
+            </View>
+          </View>
+        ))}
+
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+          <TextInput
+            style={[adminStyles.textInputBox, { flex: 1, minWidth: 160 }]}
+            placeholder="Label (e.g. Within 8 km)"
+            placeholderTextColor={darkPalette.textMuted}
+            value={newLabel}
+            onChangeText={setNewLabel}
+          />
+          <TextInput
+            style={[adminStyles.textInputBox, { width: 140 }]}
+            placeholder="Meters (e.g. 8000)"
+            placeholderTextColor={darkPalette.textMuted}
+            keyboardType="numeric"
+            value={newMeters}
+            onChangeText={setNewMeters}
+          />
+          <TouchableOpacity style={adminStyles.primarySmallBtn} onPress={handleAddRadius}>
+            <Plus size={14} color="#FFFFFF" />
+            <Text style={adminStyles.smallBtnText}>Add Radius</Text>
+          </TouchableOpacity>
         </View>
       </View>
     </View>

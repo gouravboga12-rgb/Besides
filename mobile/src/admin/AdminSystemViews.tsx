@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { adminStyles, statusColors } from './adminStyles';
+import { adminApi } from '../services/api';
 import { AdminStaffMember, AdminAuditLog } from './adminData';
 
 // ============================================================================
@@ -329,6 +330,9 @@ export const AdminStaffView: React.FC<{
 // ============================================================================
 export const PlatformSettingsView: React.FC = () => {
   const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const [maxVideoSizeMb, setMaxVideoSizeMb] = useState('100');
+  const [maxVideoDurationSec, setMaxVideoDurationSec] = useState('180');
+  const [maxReplyDurationSec, setMaxReplyDurationSec] = useState('10');
   const [guidelines, setGuidelines] = useState(
     'Be respectful, no spam or phishing, respect user location privacy, and post authentic Moments.'
   );
@@ -337,24 +341,46 @@ export const PlatformSettingsView: React.FC = () => {
   );
   const [saved, setSaved] = useState(false);
 
+  useEffect(() => {
+    adminApi
+      .getSettings()
+      .then((res) => {
+        const s = res?.settings;
+        if (s) {
+          setMaintenanceMode(Boolean(s.maintenanceMode));
+          if (s.maxVideoSizeMb) setMaxVideoSizeMb(String(s.maxVideoSizeMb));
+          if (s.maxVideoDurationSec) setMaxVideoDurationSec(String(s.maxVideoDurationSec));
+          if (s.maxReplyDurationSec) setMaxReplyDurationSec(String(s.maxReplyDurationSec));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSaveSettings = async () => {
+    try {
+      await adminApi.updateSettings({
+        maintenanceMode,
+        maxVideoSizeMb: parseInt(maxVideoSizeMb, 10) || 100,
+        maxVideoDurationSec: parseInt(maxVideoDurationSec, 10) || 180,
+        maxReplyDurationSec: parseInt(maxReplyDurationSec, 10) || 10,
+      });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch {}
+  };
+
   return (
     <View>
       <View style={adminStyles.sectionHeader}>
         <View>
           <Text style={adminStyles.sectionTitle}>Platform Settings & Monitoring</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Backend API health, AWS S3 storage, video streaming bandwidth, policies & maintenance mode
+            Backend API health, AWS S3 storage, video streaming bandwidth, limits & maintenance mode
           </Text>
         </View>
-        <TouchableOpacity
-          style={adminStyles.primarySmallBtn}
-          onPress={() => {
-            setSaved(true);
-            setTimeout(() => setSaved(false), 2000);
-          }}
-        >
+        <TouchableOpacity style={adminStyles.primarySmallBtn} onPress={handleSaveSettings}>
           <CheckCircle2 size={14} color="#FFFFFF" />
-          <Text style={adminStyles.smallBtnText}>{saved ? 'Settings Saved!' : 'Save Policies'}</Text>
+          <Text style={adminStyles.smallBtnText}>{saved ? 'Settings Saved!' : 'Save Settings'}</Text>
         </TouchableOpacity>
       </View>
 
