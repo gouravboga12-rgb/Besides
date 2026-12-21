@@ -1,12 +1,47 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import bcrypt from 'bcryptjs';
 import prisma from '../prisma';
 import { upload } from '../utils/upload';
 import { uploadFileToStorage, createPresignedUploadUrl, deleteFromS3ByUrl } from '../utils/s3';
 import jwt from 'jsonwebtoken';
+import {
+  getCachedAppConfig,
+  invalidateAppConfigCache,
+  invalidateUserAuthCache,
+} from '../services/configCache';
 
 const router = Router();
 
 const getAdminPasskey = () => process.env.ADMIN_PASSKEY || '';
+
+const logAdminAction = async (
+  req: Request,
+  action: string,
+  targetType: string,
+  targetId?: string,
+  details?: string
+) => {
+  try {
+    const adminMeta = (req as any).adminMeta || {
+      id: null,
+      email: 'admin@besides.app',
+      role: 'SUPER_ADMIN',
+    };
+    await prisma.adminAuditLog.create({
+      data: {
+        adminId: adminMeta.id || null,
+        actorEmail: adminMeta.email,
+        actorRole: adminMeta.role,
+        action,
+        targetType,
+        targetId: targetId || null,
+        details: details || null,
+      },
+    });
+  } catch {
+    // Never fail primary request due to audit logging
+  }
+};
 
 /**
  * Allows either a valid JWT for a user with role === 'admin' OR the X-Admin-Key header
@@ -159,17 +194,53 @@ router.get('/users', requireAdmin, async (_req: Request, res: Response) => {
 router.patch('/users/:id', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { status, isVerified, role } = req.body;
+    const { status, isVerified, role, suspendedUntil, chatRestrictedUntil } = req.body;
     const user = await prisma.user.update({
       where: { id },
       data: {
         ...(status !== undefined ? { status } : {}),
         ...(isVerified !== undefined ? { isVerified } : {}),
         ...(role !== undefined ? { role } : {}),
+        ...(suspendedUntil !== undefined
+          ? { suspendedUntil: suspendedUntil ? new Date(suspendedUntil) : null }
+          : {}),
+        ...(chatRestrictedUntil !== undefined
+          ? { chatRestrictedUntil: chatRestrictedUntil ? new Date(chatRestrictedUntil) : null }
+          : {}),
       },
       include: { profile: true },
     });
+    invalidateUserAuthCache(id);
+    await logAdminAction(
+      req,
+      `USER_UPDATED (${status || 'profile'})`,
+      'User',
+      id,
+      `username=@${user.username}`
+    );
     emitSync(req, 'user', 'updated', user.id);
+    return res.json({ success: true, user });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.post('/users/:id/revoke-sessions', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const user = await prisma.user.update({
+      where: { id },
+      data: { tokenVersion: { increment: 1 } },
+      select: { id: true, username: true, tokenVersion: true },
+    });
+    invalidateUserAuthCache(id);
+    await logAdminAction(
+      req,
+      'SESSION_REVOKED',
+      'User',
+      id,
+      `Revoked active tokens for @${user.username} (v${user.tokenVersion})`
+    );
     return res.json({ success: true, user });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });
@@ -383,6 +454,292 @@ router.delete('/stories/:id', requireAdmin, async (req: Request, res: Response) 
     await deleteFromS3ByUrl(existing.mediaUrl).catch(() => {});
     emitSync(req, 'story', 'deleted', id);
     return res.json({ success: true, message: 'Story deleted' });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ==================== MAPS CONFIG & RADIUS OPTIONS (100m - 12km) ====================
+router.get('/maps-config', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const config = await getCachedAppConfig();
+    const allOptions = await prisma.mapsRadiusOption.findMany({ orderBy: { sortOrder: 'asc' } });
+    return res.json({ success: true, maps: config.maps, allOptions });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.put('/maps-config', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { isEnabled, defaultRadiusMeters, minRadiusMeters, maxRadiusMeters } = req.body;
+    const updated = await prisma.mapsConfig.upsert({
+      where: { id: 'default' },
+      update: {
+        ...(isEnabled !== undefined ? { isEnabled: Boolean(isEnabled) } : {}),
+        ...(defaultRadiusMeters !== undefined ? { defaultRadiusMeters: Number(defaultRadiusMeters) } : {}),
+        ...(minRadiusMeters !== undefined ? { minRadiusMeters: Number(minRadiusMeters) } : {}),
+        ...(maxRadiusMeters !== undefined ? { maxRadiusMeters: Number(maxRadiusMeters) } : {}),
+      },
+      create: {
+        id: 'default',
+        isEnabled: isEnabled !== undefined ? Boolean(isEnabled) : true,
+        defaultRadiusMeters: Number(defaultRadiusMeters) || 100,
+        minRadiusMeters: Number(minRadiusMeters) || 100,
+        maxRadiusMeters: Number(maxRadiusMeters) || 12000,
+      },
+    });
+    invalidateAppConfigCache();
+    await logAdminAction(req, 'MAPS_CONFIG_UPDATED', 'MapsConfig', 'default', `default=${updated.defaultRadiusMeters}m, enabled=${updated.isEnabled}`);
+    return res.json({ success: true, maps: updated });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.post('/maps-radius', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { label, radiusMeters, mapboxZoom = 14.0, sortOrder = 10, isActive = true } = req.body;
+    if (!label || !radiusMeters) {
+      return res.status(400).json({ success: false, message: 'label and radiusMeters are required' });
+    }
+    const created = await prisma.mapsRadiusOption.create({
+      data: {
+        label: String(label).trim(),
+        radiusMeters: Number(radiusMeters),
+        mapboxZoom: Number(mapboxZoom),
+        sortOrder: Number(sortOrder),
+        isActive: Boolean(isActive),
+      },
+    });
+    invalidateAppConfigCache();
+    await logAdminAction(req, 'MAPS_RADIUS_ADDED', 'MapsRadiusOption', created.id, `${created.label} (${created.radiusMeters}m)`);
+    return res.status(201).json({ success: true, option: created });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.patch('/maps-radius/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { label, radiusMeters, mapboxZoom, sortOrder, isActive } = req.body;
+    const updated = await prisma.mapsRadiusOption.update({
+      where: { id },
+      data: {
+        ...(label !== undefined ? { label: String(label).trim() } : {}),
+        ...(radiusMeters !== undefined ? { radiusMeters: Number(radiusMeters) } : {}),
+        ...(mapboxZoom !== undefined ? { mapboxZoom: Number(mapboxZoom) } : {}),
+        ...(sortOrder !== undefined ? { sortOrder: Number(sortOrder) } : {}),
+        ...(isActive !== undefined ? { isActive: Boolean(isActive) } : {}),
+      },
+    });
+    invalidateAppConfigCache();
+    await logAdminAction(req, 'MAPS_RADIUS_UPDATED', 'MapsRadiusOption', id, `${updated.label} (${updated.radiusMeters}m)`);
+    return res.json({ success: true, option: updated });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.delete('/maps-radius/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    await prisma.mapsRadiusOption.delete({ where: { id } });
+    invalidateAppConfigCache();
+    await logAdminAction(req, 'MAPS_RADIUS_DELETED', 'MapsRadiusOption', id);
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ==================== ALGORITHM WEIGHTS ====================
+router.get('/algorithm', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const config = await getCachedAppConfig();
+    const history = await prisma.algorithmConfig.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 15,
+    });
+    return res.json({ success: true, active: config.algorithm, history });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.put('/algorithm', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const {
+      name = 'Updated Ranking',
+      likeWeight = 1.5,
+      replyWeight = 2.5,
+      shareWeight = 3.0,
+      viewWeight = 0.2,
+      recencyDecayHours = 48,
+      locationBoostWeight = 1.2,
+      diversityPenalty = 0.3,
+      preventDuplicates = true,
+    } = req.body;
+
+    const created = await prisma.$transaction(async (tx) => {
+      await tx.algorithmConfig.updateMany({ where: { isActive: true }, data: { isActive: false } });
+      return tx.algorithmConfig.create({
+        data: {
+          name: String(name),
+          likeWeight: Number(likeWeight),
+          replyWeight: Number(replyWeight),
+          shareWeight: Number(shareWeight),
+          viewWeight: Number(viewWeight),
+          recencyDecayHours: Number(recencyDecayHours),
+          locationBoostWeight: Number(locationBoostWeight),
+          diversityPenalty: Number(diversityPenalty),
+          preventDuplicates: Boolean(preventDuplicates),
+          isActive: true,
+        },
+      });
+    });
+
+    invalidateAppConfigCache();
+    await logAdminAction(req, 'ALGORITHM_UPDATED', 'AlgorithmConfig', created.id, created.name);
+    return res.json({ success: true, algorithm: created });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ==================== PLATFORM SYSTEM SETTINGS ====================
+router.get('/settings', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const config = await getCachedAppConfig();
+    return res.json({ success: true, settings: config.platform });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.put('/settings', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const {
+      maintenanceMode,
+      maintenanceMessage,
+      minAppVersionIos,
+      minAppVersionAndroid,
+      maxVideoSizeMb,
+      maxVideoDurationSec,
+      maxReplyDurationSec,
+    } = req.body;
+
+    const updated = await prisma.platformSetting.upsert({
+      where: { id: 'default' },
+      update: {
+        ...(maintenanceMode !== undefined ? { maintenanceMode: Boolean(maintenanceMode) } : {}),
+        ...(maintenanceMessage !== undefined ? { maintenanceMessage: String(maintenanceMessage) } : {}),
+        ...(minAppVersionIos !== undefined ? { minAppVersionIos: String(minAppVersionIos) } : {}),
+        ...(minAppVersionAndroid !== undefined ? { minAppVersionAndroid: String(minAppVersionAndroid) } : {}),
+        ...(maxVideoSizeMb !== undefined ? { maxVideoSizeMb: Number(maxVideoSizeMb) } : {}),
+        ...(maxVideoDurationSec !== undefined ? { maxVideoDurationSec: Number(maxVideoDurationSec) } : {}),
+        ...(maxReplyDurationSec !== undefined ? { maxReplyDurationSec: Number(maxReplyDurationSec) } : {}),
+      },
+      create: {
+        id: 'default',
+        maintenanceMode: Boolean(maintenanceMode),
+      },
+    });
+    invalidateAppConfigCache();
+    await logAdminAction(req, 'SETTINGS_UPDATED', 'PlatformSetting', 'default', `maintenance=${updated.maintenanceMode}`);
+    return res.json({ success: true, settings: updated });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ==================== ADMIN STAFF & AUDIT LOGS ====================
+router.get('/staff', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const staff = await prisma.adminUser.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        isTwoFactorEnabled: true,
+        isActive: true,
+        lastLoginAt: true,
+        createdAt: true,
+      },
+    });
+    return res.json({ success: true, staff });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.post('/staff', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { email, fullName, password, role = 'CONTENT_MODERATOR' } = req.body;
+    if (!email || !fullName || !password) {
+      return res.status(400).json({ success: false, message: 'email, fullName, and password are required' });
+    }
+    const passwordHash = await bcrypt.hash(String(password), 10);
+    const created = await prisma.adminUser.create({
+      data: {
+        email: String(email).trim().toLowerCase(),
+        fullName: String(fullName).trim(),
+        passwordHash,
+        role: String(role),
+        isActive: true,
+      },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        isActive: true,
+        createdAt: true,
+      },
+    });
+    await logAdminAction(req, 'STAFF_CREATED', 'AdminUser', created.id, `${created.email} (${created.role})`);
+    return res.status(201).json({ success: true, staff: created });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.patch('/staff/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { role, isActive, fullName } = req.body;
+    const updated = await prisma.adminUser.update({
+      where: { id },
+      data: {
+        ...(role !== undefined ? { role: String(role) } : {}),
+        ...(isActive !== undefined ? { isActive: Boolean(isActive) } : {}),
+        ...(fullName !== undefined ? { fullName: String(fullName) } : {}),
+      },
+      select: { id: true, email: true, fullName: true, role: true, isActive: true },
+    });
+    await logAdminAction(req, 'STAFF_UPDATED', 'AdminUser', id, `${updated.email} -> role=${updated.role}, active=${updated.isActive}`);
+    return res.json({ success: true, staff: updated });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.get('/audit-logs', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    noStore(res);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 50));
+    const logs = await prisma.adminAuditLog.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+    return res.json({ success: true, logs });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });
   }

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import { getCachedUserAuthState } from '../services/configCache';
 
 export interface AuthenticatedRequest extends Request {
   userId?: string;
@@ -7,6 +8,7 @@ export interface AuthenticatedRequest extends Request {
     id: string;
     username: string;
     email: string;
+    tokenVersion?: number;
   };
 }
 
@@ -23,10 +25,32 @@ export const authenticateToken = (req: AuthenticatedRequest, res: Response, next
     return res.status(500).json({ success: false, message: 'Server JWT configuration missing' });
   }
 
-  jwt.verify(token, secret, (err, decoded: any) => {
-    if (err) {
+  jwt.verify(token, secret, async (err, decoded: any) => {
+    if (err || !decoded?.userId) {
       return res.status(403).json({ success: false, message: 'Invalid or expired token' });
     }
+
+    try {
+      const state = await getCachedUserAuthState(decoded.userId);
+      if (!state) {
+        return res.status(401).json({ success: false, code: 'ACCOUNT_NOT_FOUND', message: 'Account no longer exists' });
+      }
+      if (state.status === 'blocked') {
+        return res.status(403).json({ success: false, code: 'ACCOUNT_BLOCKED', message: 'Your account has been blocked by an administrator.' });
+      }
+      if (state.status === 'suspended') {
+        const stillSuspended = !state.suspendedUntil || state.suspendedUntil.getTime() > Date.now();
+        if (stillSuspended) {
+          return res.status(403).json({ success: false, code: 'ACCOUNT_SUSPENDED', message: 'Your account is currently suspended.' });
+        }
+      }
+      if (typeof decoded.tokenVersion === 'number' && decoded.tokenVersion !== state.tokenVersion) {
+        return res.status(401).json({ success: false, code: 'SESSION_REVOKED', message: 'Session was revoked. Please log in again.' });
+      }
+    } catch {
+      // Fail open on transient cache/DB error only if JWT is valid
+    }
+
     req.userId = decoded.userId;
     req.user = decoded;
     next();

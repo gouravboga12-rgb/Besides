@@ -24,6 +24,7 @@ import { backfillMissingUsernames } from './utils/backfillUsernames';
 import { ensureDemoCreators } from './utils/ensureDemoCreators';
 import { initDatabasePragmas } from './prisma';
 import { syncAllFollowCounters } from './services/follow.service';
+import { ensureDefaultPlatformConfigs, getCachedAppConfig } from './services/configCache';
 
 dotenv.config();
 
@@ -77,6 +78,16 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// Public cached app config (Maps 100m-12km radius options, platform limits, maintenance mode)
+app.get('/api/app/config', async (_req, res) => {
+  try {
+    const cfg = await getCachedAppConfig();
+    return res.json({ success: true, maps: cfg.maps, platform: cfg.platform });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 // Mount Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
@@ -106,6 +117,9 @@ const PORT = process.env.PORT || 5000;
 
 server.listen(PORT, async () => {
   await initDatabasePragmas();
+  await ensureDefaultPlatformConfigs().catch((err) =>
+    console.warn('Config seed warning:', err?.message || err)
+  );
   console.log(`🚀 Besides Backend Server running on http://localhost:${PORT}`);
   console.log(`📡 Socket.IO Real-time service active on port ${PORT}`);
   void backfillMissingUsernames().then(() => {

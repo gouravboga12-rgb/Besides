@@ -14,9 +14,14 @@ model User {
   email           String
   phone           String?
   passwordHash    String
-  role            String           @default("user") // "user" | "admin"
-  status          String           @default("active") // "active" | "suspended" | "blocked"
-  isVerified      Boolean          @default(false)
+  role                String           @default("user") // "user" | "admin"
+  status              String           @default("active") // "active" | "suspended" | "blocked"
+  tokenVersion        Int              @default(1)
+  suspendedUntil      DateTime?
+  chatRestrictedUntil DateTime?
+  deletionRequestedAt DateTime?
+  warningCount        Int              @default(0)
+  isVerified          Boolean          @default(false)
   accountType     String           @default("public") // "public" | "private"
   followerCount   Int              @default(0)
   followingCount  Int              @default(0)
@@ -529,11 +534,174 @@ model Notification {
 }
 
 model Report {
-  id          String   @id @default(uuid())
-  reporterId  String
-  targetType  String   // "video" | "user" | "comment"
-  targetId    String
-  reason      String
-  status      String   @default("open") // "open" | "reviewed" | "resolved"
-  createdAt   DateTime @default(now())
+  id              String   @id @default(uuid())
+  reporterId      String
+  targetType      String   // "video" | "user" | "comment" | "reply" | "voice_bio" | "message"
+  targetId        String
+  category        String   @default("inappropriate") // "spam" | "harassment" | "fake_profile" | "inappropriate"
+  reason          String
+  evidenceUrl     String?
+  status          String   @default("open") // "open" | "reviewed" | "dismissed" | "resolved"
+  assignedAdminId String?
+  resolutionNote  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+}
+
+model AdminUser {
+  id                 String    @id @default(uuid())
+  email              String    @unique
+  fullName           String
+  passwordHash       String
+  role               String    @default("CONTENT_MODERATOR") // SUPER_ADMIN | CONTENT_MODERATOR | USER_MANAGER | TECHNICAL_ADMIN | SUPPORT_EXECUTIVE | ANALYTICS_MANAGER
+  totpSecret         String?
+  isTwoFactorEnabled Boolean   @default(false)
+  isActive           Boolean   @default(true)
+  lastLoginAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid())
+  adminId    String?
+  actorEmail String
+  actorRole  String
+  action     String
+  targetType String
+  targetId   String?
+  details    String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([adminId])
+}
+
+model MapsConfig {
+  id                  String   @id @default("default")
+  isEnabled           Boolean  @default(true)
+  defaultRadiusMeters Int      @default(100)
+  minRadiusMeters     Int      @default(100)
+  maxRadiusMeters     Int      @default(12000)
+  updatedAt           DateTime @updatedAt
+}
+
+model MapsRadiusOption {
+  id           String   @id @default(uuid())
+  label        String
+  radiusMeters Int      @unique
+  mapboxZoom   Float    @default(15.6)
+  sortOrder    Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  @@index([isActive, sortOrder])
+}
+
+model AlgorithmConfig {
+  id                  String   @id @default(uuid())
+  name                String   @default("Production Ranking")
+  likeWeight          Float    @default(1.5)
+  replyWeight         Float    @default(2.5)
+  shareWeight         Float    @default(3.0)
+  viewWeight          Float    @default(0.2)
+  recencyDecayHours   Int      @default(48)
+  locationBoostWeight Float    @default(1.2)
+  diversityPenalty    Float    @default(0.3)
+  preventDuplicates   Boolean  @default(true)
+  isActive            Boolean  @default(true)
+  savedByAdminId      String?
+  createdAt           DateTime @default(now())
+
+  @@index([isActive, createdAt])
+}
+
+model PlatformSetting {
+  id                   String   @id @default("default")
+  maintenanceMode      Boolean  @default(false)
+  maintenanceMessage   String   @default("Besides is undergoing scheduled maintenance. Please check back shortly.")
+  minAppVersionIos     String   @default("1.0.0")
+  minAppVersionAndroid String   @default("1.0.0")
+  maxVideoSizeMb       Int      @default(100)
+  maxVideoDurationSec  Int      @default(180)
+  maxReplyDurationSec  Int      @default(10)
+  updatedAt            DateTime @updatedAt
+}
+
+model ModerationAction {
+  id           String   @id @default(uuid())
+  reportId     String?
+  adminId      String?
+  actionType   String   // "WARN" | "REMOVE" | "SUSPEND" | "BAN" | "RESTORE" | "DISMISS"
+  targetUserId String?
+  targetType   String
+  targetId     String
+  notes        String?
+  createdAt    DateTime @default(now())
+
+  @@index([targetUserId, createdAt])
+}
+
+model BannedKeyword {
+  id        String   @id @default(uuid())
+  keyword   String   @unique
+  severity  String   @default("medium") // "low" | "medium" | "high"
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model VideoFilter {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  category  String   @default("Cinematic")
+  presetKey String   @unique
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  usesCount Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
+model AdminNotificationCampaign {
+  id               String    @id @default(uuid())
+  title            String
+  message          String
+  audienceType     String    @default("ALL") // "ALL" | "CREATORS" | "WARNED" | "SELECTED"
+  notificationType String    @default("Announcement") // "Announcement" | "Warning" | "Feature Update"
+  status           String    @default("SENT") // "DRAFT" | "SCHEDULED" | "SENT"
+  scheduledAt      DateTime?
+  sentAt           DateTime?
+  recipientCount   Int       @default(0)
+  createdByAdminId String?
+  createdAt        DateTime  @default(now())
+
+  @@index([status, scheduledAt])
+}
+
+model WebsiteSection {
+  id         String   @id @default(uuid())
+  sectionKey String   @unique // "hero" | "features" | "about" | "stores" | "privacy" | "terms" | "guidelines"
+  title      String
+  subtitle   String?
+  bodyText   String
+  ctaLabel   String?
+  ctaUrl     String?
+  imageUrl   String?
+  isActive   Boolean  @default(true)
+  updatedAt  DateTime @updatedAt
+}
+
+model ContactEnquiry {
+  id        String   @id @default(uuid())
+  name      String
+  email     String
+  subject   String
+  message   String
+  status    String   @default("open") // "open" | "in_progress" | "resolved"
+  adminNote String?
+  createdAt DateTime @default(now())
+
+  @@index([status, createdAt])
 }

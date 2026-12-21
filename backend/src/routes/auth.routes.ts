@@ -27,9 +27,9 @@ const getRefreshSecret = () => {
   return secret;
 };
 
-export const generateTokens = (userId: string, username: string, email: string) => {
-  const accessToken = jwt.sign({ userId, username, email }, getAccessSecret(), { expiresIn: '7d' });
-  const refreshToken = jwt.sign({ userId }, getRefreshSecret(), { expiresIn: '30d' });
+export const generateTokens = (userId: string, username: string, email: string, tokenVersion = 1) => {
+  const accessToken = jwt.sign({ userId, username, email, tokenVersion }, getAccessSecret(), { expiresIn: '7d' });
+  const refreshToken = jwt.sign({ userId, tokenVersion }, getRefreshSecret(), { expiresIn: '30d' });
   return { accessToken, refreshToken };
 };
 
@@ -395,7 +395,13 @@ router.post('/login', async (req: Request, res: Response) => {
     }
 
     const user = matchedUsers[0];
-    const tokens = generateTokens(user.id, user.username, user.email);
+    if (user.status === 'blocked') {
+      return res.status(403).json({ success: false, code: 'ACCOUNT_BLOCKED', message: 'Your account has been blocked by an administrator.' });
+    }
+    if (user.status === 'suspended' && (!user.suspendedUntil || new Date(user.suspendedUntil).getTime() > Date.now())) {
+      return res.status(403).json({ success: false, code: 'ACCOUNT_SUSPENDED', message: 'Your account is currently suspended.' });
+    }
+    const tokens = generateTokens(user.id, user.username, user.email, user.tokenVersion ?? 1);
 
     return res.json({
       success: true,
