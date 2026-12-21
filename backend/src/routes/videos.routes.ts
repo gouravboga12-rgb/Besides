@@ -1079,7 +1079,7 @@ router.patch(
   }
 );
 
-// Delete a video reply (owner-only)
+// Delete a video reply (reply author OR reel owner)
 router.delete(
   '/:videoId/replies/:replyId',
   authenticateToken,
@@ -1090,13 +1090,23 @@ router.delete(
 
       const reply = await prisma.videoReply.findUnique({
         where: { id: replyId },
-        include: { comment: { select: { id: true, videoId: true } } },
+        include: {
+          comment: {
+            select: {
+              id: true,
+              videoId: true,
+              video: { select: { userId: true } },
+            },
+          },
+        },
       });
       if (!reply || reply.comment.videoId !== videoId) {
         return res.status(404).json({ success: false, message: 'Video reply not found' });
       }
-      if (reply.userId !== userId) {
-        return res.status(403).json({ success: false, message: 'You can only delete your own video reply' });
+      const isReplyAuthor = reply.userId === userId;
+      const isReelOwner = reply.comment.video?.userId === userId;
+      if (!isReplyAuthor && !isReelOwner) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to delete this video reply' });
       }
 
       const result = await prisma.$transaction(async (tx) => {

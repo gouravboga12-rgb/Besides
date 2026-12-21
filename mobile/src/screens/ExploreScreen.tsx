@@ -113,6 +113,13 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [exploreToast, setExploreToast] = useState<string | null>(null);
   const exploreToastTimerRef = useRef<any>(null);
   const mapIframeRef = useRef<any>(null);
+  const hasFetchedLiveGpsRef = useRef<boolean>(false);
+  const initialMapConfigRef = useRef({
+    lat: authUser?.userLocation?.latitude ?? 17.4435,
+    lng: authUser?.userLocation?.longitude ?? 78.3772,
+    zoom: 16.2,
+    radiusMeters: 100,
+  });
   // Session-stable randomized offsets & approximate distances so exact user locations are never shown
   const randomOffsetsRef = useRef<Record<string, { angleRad: number; ratio: number }>>({});
   const randomDistancesRef = useRef<Record<string, number>>({});
@@ -205,16 +212,16 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           }
         },
         () => {},
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
     }
   };
 
   useEffect(() => {
-    if (!authUser?.userLocation?.latitude || !authUser?.userLocation?.longitude) {
-      requestLiveLocation();
-    }
-  }, []);
+    if (!isVisible || hasFetchedLiveGpsRef.current) return;
+    hasFetchedLiveGpsRef.current = true;
+    requestLiveLocation();
+  }, [isVisible]);
 
   useEffect(() => {
     if (!isVisible) return;
@@ -1252,9 +1259,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       style: '${mapLayer}' === 'satellite'
         ? 'mapbox://styles/mapbox/satellite-streets-v12'
         : 'mapbox://styles/mapbox/dark-v11',
-      center: [${userCoords.lng}, ${userCoords.lat}],
-      zoom: ${radiusToMapboxZoom(distanceFilter)},
-      pitch: 25,
+      center: [${initialMapConfigRef.current.lng}, ${initialMapConfigRef.current.lat}],
+      zoom: ${initialMapConfigRef.current.zoom},
+      pitch: 0,
+      bearing: 0,
       touchZoomRotate: true,
       touchPitch: false,
       attributionControl: false
@@ -1262,7 +1270,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     var centerEl = document.createElement('div');
     centerEl.className = 'center-pin';
     centerEl.innerHTML = '<div class="center-pin-core"></div>';
-    var centerMarker = new mapboxgl.Marker({ element: centerEl }).setLngLat([${userCoords.lng}, ${userCoords.lat}]).addTo(map);
+    var centerMarker = new mapboxgl.Marker({ element: centerEl, anchor: 'center' }).setLngLat([${initialMapConfigRef.current.lng}, ${initialMapConfigRef.current.lat}]).addTo(map);
     var userMarkers = [];
     function renderUsers(list) {
       userMarkers.forEach(function(m) { m.remove(); });
@@ -1295,7 +1303,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         userMarkers.push(mk);
       });
     }
-    var currentRadiusMeters = ${parseRadiusMeters(distanceFilter)};
+    var currentRadiusMeters = ${initialMapConfigRef.current.radiusMeters};
     function makeCircleGeoJSON(lng, lat, radiusMeters) {
       var pts = 64;
       var coords = [];
@@ -1317,7 +1325,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       map.resize();
       map.addSource('proximity-circle', {
         type: 'geojson',
-        data: makeCircleGeoJSON(${userCoords.lng}, ${userCoords.lat}, currentRadiusMeters)
+        data: makeCircleGeoJSON(${initialMapConfigRef.current.lng}, ${initialMapConfigRef.current.lat}, currentRadiusMeters)
       });
       map.addLayer({
         id: 'proximity-circle-fill',
@@ -1347,6 +1355,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         if (d.center && typeof d.center.lat === 'number' && typeof d.center.lng === 'number') {
           centerMarker.setLngLat([d.center.lng, d.center.lat]);
           updateCircle(d.center.lng, d.center.lat, d.radiusMeters);
+          map.setCenter([d.center.lng, d.center.lat]);
         }
         renderUsers(d.users || []);
       }

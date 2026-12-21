@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   AppState,
   View,
   Text,
@@ -2072,6 +2073,64 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </View>
 
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                {/* Delete Video Comment (available to reply author AND parent reel owner) */}
+                {deckSource === 'comments' &&
+                  authUser?.id &&
+                  ((item.user?.id && item.user.id === authUser.id) ||
+                    (videos[currentIndex]?.user?.id && videos[currentIndex].user.id === authUser.id)) && (
+                    <TouchableOpacity
+                      style={[
+                        styles.deckCardMuteBtn,
+                        {
+                          marginRight: 8,
+                          backgroundColor: 'rgba(239, 68, 68, 0.82)',
+                          borderColor: 'rgba(255, 255, 255, 0.25)',
+                        },
+                      ]}
+                      onPress={() => {
+                        const vidId = videos[currentIndex]?.id;
+                        if (!vidId) return;
+                        const runDelete = async () => {
+                          const res = await deleteVideoReply(vidId, item.id);
+                          if (res?.success) {
+                            const remaining = (repliesByVideoId[vidId] || []).filter((r) => r.id !== item.id);
+                            setRepliesByVideoId((prev) => ({ ...prev, [vidId]: remaining }));
+                            setVideos((prev) =>
+                              prev.map((v) =>
+                                v.id === vidId
+                                  ? { ...v, commentCount: res.commentCount ?? Math.max(0, (v.commentCount || 1) - 1) }
+                                  : v
+                              )
+                            );
+                            if (remaining.length === 0) {
+                              setIsDeckMode(false);
+                            } else {
+                              const nextIdx = Math.min(deckActiveIndex, remaining.length - 1);
+                              setDeckActiveIndex(nextIdx);
+                              setMiniDeckIndex(nextIdx);
+                            }
+                            showToastNotice('Deleted video reply');
+                          } else {
+                            showToastNotice(res?.message || 'Failed to delete video reply');
+                          }
+                        };
+                        if (Platform.OS === 'web') {
+                          if (typeof window !== 'undefined' && window.confirm('Delete this video comment?')) {
+                            runDelete();
+                          }
+                        } else {
+                          Alert.alert('Delete Video Comment', 'Are you sure you want to delete this video comment?', [
+                            { text: 'Cancel', style: 'cancel' },
+                            { text: 'Delete', style: 'destructive', onPress: runDelete },
+                          ]);
+                        }
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <Trash2 size={14} color="#FFFFFF" />
+                    </TouchableOpacity>
+                  )}
+
                 {/* 2x2 Grid Button -> Opens all Video Replies Grid */}
                 <TouchableOpacity
                   style={[styles.deckCardMuteBtn, { marginRight: 8 }]}

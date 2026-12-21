@@ -111,8 +111,8 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
           <Play size={10} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 1 }} />
         </View>
 
-        {/* Owner-only Edit & Delete controls */}
-        {currentUserId && item.user?.id === currentUserId && (
+        {/* Edit (reply author) & Delete (reply author or reel owner) controls */}
+        {currentUserId && (item.user?.id === currentUserId || parentVideo?.user?.id === currentUserId) && (
           <View
             style={{
               position: 'absolute',
@@ -123,22 +123,24 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
               zIndex: 10,
             }}
           >
-            <TouchableOpacity
-              onPress={() => {
-                setEditingReplyId(item.id);
-                setEditCaption(item.caption || '');
-              }}
-              style={{
-                width: 22,
-                height: 22,
-                borderRadius: 11,
-                backgroundColor: 'rgba(15, 11, 30, 0.82)',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Pencil size={11} color="#FFFFFF" />
-            </TouchableOpacity>
+            {item.user?.id === currentUserId && (
+              <TouchableOpacity
+                onPress={() => {
+                  setEditingReplyId(item.id);
+                  setEditCaption(item.caption || '');
+                }}
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 11,
+                  backgroundColor: 'rgba(15, 11, 30, 0.82)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Pencil size={11} color="#FFFFFF" />
+              </TouchableOpacity>
+            )}
             <TouchableOpacity
               onPress={() => onDeleteReply?.(item.id)}
               style={{
