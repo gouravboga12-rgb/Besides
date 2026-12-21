@@ -260,7 +260,31 @@ export const AdminStaffView: React.FC<{
 }> = ({ staff, auditLogs, onAddStaff, onToggleStaff }) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [role, setRole] = useState<AdminStaffMember['role']>('Moderator');
+  const [liveStaff, setLiveStaff] = useState<any[] | null>(null);
+  const [liveAuditLogs, setLiveAuditLogs] = useState<any[] | null>(null);
+
+  const loadStaffAndLogs = async () => {
+    try {
+      const [sRows, lRows] = await Promise.all([
+        adminApi.getStaff(),
+        adminApi.getAuditLogs(40),
+      ]);
+      if (Array.isArray(sRows)) setLiveStaff(sRows);
+      if (Array.isArray(lRows)) setLiveAuditLogs(lRows);
+    } catch {}
+  };
+
+  useEffect(() => {
+    loadStaffAndLogs();
+  }, []);
+
+  const roleMap: Record<string, string> = {
+    'Sub-Admin': 'TECHNICAL_ADMIN',
+    Moderator: 'CONTENT_MODERATOR',
+    'Support Staff': 'SUPPORT_EXECUTIVE',
+  };
 
   return (
     <View>
@@ -291,13 +315,31 @@ export const AdminStaffView: React.FC<{
             onChangeText={setEmail}
             autoCapitalize="none"
           />
+          <TextInput
+            style={[adminStyles.textInputBox, { flex: 1, minWidth: 140 }]}
+            placeholder="Temp password"
+            placeholderTextColor={darkPalette.textMuted}
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+          />
           <TouchableOpacity
             style={adminStyles.primarySmallBtn}
-            onPress={() => {
+            onPress={async () => {
               if (!name.trim() || !email.trim()) return;
+              try {
+                await adminApi.createStaff({
+                  fullName: name.trim(),
+                  email: email.trim().toLowerCase(),
+                  password: password.trim() || 'Beside@2026',
+                  role: roleMap[role] || 'CONTENT_MODERATOR',
+                });
+                await loadStaffAndLogs();
+              } catch {}
               onAddStaff(name.trim(), email.trim().toLowerCase(), role);
               setName('');
               setEmail('');
+              setPassword('');
             }}
           >
             <UserPlus size={14} color="#FFFFFF" />
@@ -320,31 +362,42 @@ export const AdminStaffView: React.FC<{
 
       <View style={adminStyles.panelCard}>
         <Text style={adminStyles.panelTitle}>Active Admin & Moderation Team</Text>
-        {staff.map((m) => {
-          const st = statusColors[m.status] || statusColors.active;
+        {(liveStaff !== null ? liveStaff : staff).map((m: any) => {
+          const displayRole = m.role || 'Moderator';
+          const isActive = m.isActive !== undefined ? Boolean(m.isActive) : m.status === 'active';
+          const statusKey = isActive ? 'active' : 'suspended';
+          const st = statusColors[statusKey] || statusColors.active;
           return (
             <View key={m.id} style={adminStyles.rowItem}>
               <View style={{ flex: 1, minWidth: 180, maxWidth: '100%' }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Shield size={14} color={darkPalette.primaryLight} />
-                  <Text style={adminStyles.itemTitle}>{m.name}</Text>
-                  <Text style={{ color: darkPalette.accentCyan, fontSize: 11.5, fontWeight: '700' }}>{m.role}</Text>
+                  <Text style={adminStyles.itemTitle}>{m.fullName || m.name}</Text>
+                  <Text style={{ color: darkPalette.accentCyan, fontSize: 11.5, fontWeight: '700' }}>{displayRole}</Text>
                 </View>
                 <Text style={adminStyles.itemSub}>
-                  {m.email} • Last login: {m.lastLogin}
+                  {m.email} • Last login: {m.lastLoginAt ? new Date(m.lastLoginAt).toLocaleDateString() : (m.lastLogin || 'Never')}
                 </Text>
-                <Text style={{ color: darkPalette.textMuted, fontSize: 11, marginTop: 2 }}>
-                  Permissions: {m.permissions.join(', ')}
-                </Text>
+                {Array.isArray(m.permissions) && (
+                  <Text style={{ color: darkPalette.textMuted, fontSize: 11, marginTop: 2 }}>
+                    Permissions: {m.permissions.join(', ')}
+                  </Text>
+                )}
               </View>
               <View style={adminStyles.actionRow}>
                 <View style={[adminStyles.badge, { backgroundColor: st.bg }]}>
-                  <Text style={[adminStyles.badgeText, { color: st.text }]}>{m.status}</Text>
+                  <Text style={[adminStyles.badgeText, { color: st.text }]}>{statusKey}</Text>
                 </View>
-                {m.role !== 'Super Admin' && (
+                {displayRole !== 'SUPER_ADMIN' && displayRole !== 'Super Admin' && (
                   <Switch
-                    value={m.status === 'active'}
-                    onValueChange={() => onToggleStaff(m.id)}
+                    value={isActive}
+                    onValueChange={async () => {
+                      try {
+                        await adminApi.updateStaff(m.id, { isActive: !isActive });
+                        await loadStaffAndLogs();
+                      } catch {}
+                      onToggleStaff(m.id);
+                    }}
                     trackColor={{ true: darkPalette.primary, false: '#334155' }}
                   />
                 )}
@@ -356,13 +409,14 @@ export const AdminStaffView: React.FC<{
 
       <View style={adminStyles.panelCard}>
         <Text style={adminStyles.panelTitle}>Admin Activity & Audit Logs</Text>
-        {auditLogs.map((log) => (
+        {(liveAuditLogs !== null ? liveAuditLogs : auditLogs).map((log: any) => (
           <View key={log.id} style={adminStyles.rowItem}>
             <Text style={adminStyles.itemTitle}>
-              {log.actor} ({log.role}) — {log.action}
+              {log.actorEmail || log.actor} ({log.actorRole || log.role}) — {log.action}
             </Text>
             <Text style={adminStyles.itemSub}>
-              Target: {log.target} • {log.timestamp}
+              Target: {log.targetType ? `${log.targetType}${log.targetId ? ` (${log.targetId})` : ''}` : log.target} •{' '}
+              {log.createdAt ? new Date(log.createdAt).toLocaleString() : log.timestamp}
             </Text>
           </View>
         ))}

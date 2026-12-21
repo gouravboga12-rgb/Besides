@@ -423,6 +423,32 @@ export const MusicFiltersView: React.FC<{
   const [newGenre, setNewGenre] = useState('Pop');
   const [maxDuration, setMaxDuration] = useState<'15s' | '60s' | '10m'>('60s');
   const [maxUploadMb, setMaxUploadMb] = useState('150');
+  const [liveTracks, setLiveTracks] = useState<any[] | null>(null);
+
+  const loadMusicTracks = async () => {
+    try {
+      const rows = await adminApi.getAdminMusicTracks();
+      if (Array.isArray(rows)) {
+        setLiveTracks(
+          rows.map((t: any) => ({
+            id: t.id,
+            title: t.title,
+            artist: t.artist,
+            genre: t.id?.startsWith('audius_') ? 'Audius' : 'Custom',
+            duration: t.duration ? `${Math.round(t.duration)}s` : '0:30',
+            uses: 0,
+            active: t.isActive !== false,
+          }))
+        );
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    loadMusicTracks();
+  }, []);
+
+  const displayTracks = liveTracks !== null ? liveTracks : tracks;
 
   return (
     <View>
@@ -513,16 +539,26 @@ export const MusicFiltersView: React.FC<{
           </TouchableOpacity>
         </View>
 
-        {tracks.map((tr) => (
+        {displayTracks.map((tr: any) => (
           <View key={tr.id} style={adminStyles.rowItem}>
             <View style={{ flex: 1 }}>
               <Text style={adminStyles.itemTitle}>{tr.title}</Text>
               <Text style={adminStyles.itemSub}>
-                {tr.artist} • {tr.genre} • {tr.duration} • {tr.uses.toLocaleString()} uses
+                {tr.artist} • {tr.genre} • {tr.duration}
               </Text>
             </View>
             <View style={adminStyles.actionRow}>
-              <Switch value={tr.active} onValueChange={() => onToggleTrack(tr.id)} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
+              <Switch
+                value={tr.active}
+                onValueChange={async () => {
+                  try {
+                    await adminApi.toggleAdminMusicTrack(tr.id, !tr.active);
+                    await loadMusicTracks();
+                  } catch {}
+                  onToggleTrack(tr.id);
+                }}
+                trackColor={{ true: darkPalette.primary, false: '#334155' }}
+              />
               <TouchableOpacity style={adminStyles.smallBtn} onPress={() => onDeleteTrack(tr.id)}>
                 <Trash2 size={13} color="#F87171" />
               </TouchableOpacity>
@@ -797,17 +833,22 @@ export const NotificationsView: React.FC<{
 
       <View style={adminStyles.panelCard}>
         <Text style={adminStyles.panelTitle}>Notification History</Text>
-        {logs.map((n) => (
+        {(liveCampaigns !== null ? liveCampaigns : logs).map((n: any) => (
           <View key={n.id} style={adminStyles.rowItem}>
             <View style={{ flex: 1 }}>
               <Text style={adminStyles.itemTitle}>{n.title}</Text>
               <Text style={adminStyles.itemSub}>{n.message}</Text>
               <Text style={{ color: darkPalette.textMuted, fontSize: 11, marginTop: 3 }}>
-                {n.type} • {n.audience} • Delivered to {n.deliveredCount.toLocaleString()} • {n.sentAt}
+                {n.notificationType || n.type} • {n.audienceType || n.audience} • Delivered to{' '}
+                {(n.recipientCount ?? n.deliveredCount ?? 0).toLocaleString()} •{' '}
+                {n.sentAt ? (liveCampaigns !== null ? new Date(n.sentAt).toLocaleString() : n.sentAt) : 'Recent'}
               </Text>
             </View>
           </View>
         ))}
+        {liveCampaigns !== null && liveCampaigns.length === 0 && (
+          <Text style={adminStyles.itemSub}>No notifications sent yet.</Text>
+        )}
       </View>
     </View>
   );

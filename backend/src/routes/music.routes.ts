@@ -82,8 +82,12 @@ router.get('/', async (req: Request, res: Response) => {
     const genre = String(req.query.genre || '').trim();
     const limit = Math.min(Math.max(parseInt(String(req.query.limit || '20'), 10) || 20, 1), 50);
 
-    // 1. Always load local Prisma tracks so existing DB tracks stay available
-    const allLocalTracks = await prisma.musicTrack.findMany({ take: 50 });
+    // 1. Load active local Prisma tracks + disabled track IDs (so admin can block Audius or local tracks)
+    const [allLocalTracks, disabledRows] = await Promise.all([
+      prisma.musicTrack.findMany({ where: { isActive: true }, take: 50 }),
+      prisma.musicTrack.findMany({ where: { isActive: false }, select: { id: true } }),
+    ]);
+    const disabledIds = new Set(disabledRows.map((d) => d.id));
     const qLower = q.toLowerCase();
     const localTracks = qLower
       ? allLocalTracks.filter(
@@ -127,13 +131,14 @@ router.get('/', async (req: Request, res: Response) => {
       }
     }
 
-    // Merge without duplicates (prefer Audius fresh metadata, keep local custom tracks)
-    const seenIds = new Set(audiusTracks.map((t) => t.id));
+    // Merge without duplicates (prefer Audius fresh metadata, keep local custom tracks, exclude disabled)
+    const activeAudiusTracks = audiusTracks.filter((t) => !disabledIds.has(t.id));
+    const seenIds = new Set(activeAudiusTracks.map((t) => t.id));
     const mergedLocal = localTracks
       .filter((t) => !seenIds.has(t.id) && !t.id.startsWith('audius_'))
       .map((t) => ({ ...t, source: 'local' }));
 
-    const tracks = [...mergedLocal, ...audiusTracks];
+    const tracks = [...mergedLocal, ...activeAudiusTracks];
     return res.json({ success: true, tracks });
   } catch (error) {
     console.error('Fetch music tracks error:', error);
