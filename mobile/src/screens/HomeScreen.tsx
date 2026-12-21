@@ -1052,7 +1052,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         : Math.abs(index - currentIndex) <= 2
         ? 'metadata'
         : 'none';
-    const cardHeight = containerHeight > 0 ? containerHeight : 660;
+    const cardHeight = Math.max(400, (containerHeight > 0 ? containerHeight : 660) - 78);
 
     return (
       <View style={[styles.videoContainer, { height: cardHeight }]}>
@@ -2389,16 +2389,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           pagingEnabled
           showsVerticalScrollIndicator={false}
           getItemLayout={(_, index) => {
-            const h = containerHeight > 0 ? containerHeight : 660;
+            const h = Math.max(400, (containerHeight > 0 ? containerHeight : 660) - 78);
             return { length: h, offset: h * index, index };
           }}
           onScrollToIndexFailed={({ index }) => {
-            const h = containerHeight > 0 ? containerHeight : 660;
+            const h = Math.max(400, (containerHeight > 0 ? containerHeight : 660) - 78);
             setTimeout(() => {
               flatListRef.current?.scrollToOffset({ offset: h * index, animated: false });
             }, 100);
           }}
-          snapToInterval={containerHeight > 0 ? containerHeight : 660}
+          snapToInterval={Math.max(400, (containerHeight > 0 ? containerHeight : 660) - 78)}
           snapToAlignment="start"
           decelerationRate="fast"
           viewabilityConfig={viewabilityConfig}
@@ -3185,6 +3185,7 @@ const styles = StyleSheet.create({
   headerLogoImg: {
     width: 32,
     height: 32,
+    borderRadius: 16,
   },
   segmentedSwitcher: {
     flexDirection: 'row',
