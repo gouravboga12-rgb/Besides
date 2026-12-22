@@ -1190,11 +1190,11 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet" />
   <style>
     html,body,#map{margin:0;padding:0;width:100%;height:100%;background:#0A0718;overflow:hidden;touch-action:none;font-family:-apple-system,BlinkMacSystemFont,sans-serif;}
-    .center-pin{display:flex;flex-direction:column;align-items:center;z-index:20;}
-    .center-avatar-ring{width:46px;height:46px;border-radius:50%;background:#161028;border:2.5px solid #00F2FE;overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:0 0 20px rgba(0,242,254,0.75);}
+    .center-pin{position:relative;display:flex;align-items:center;justify-content:center;z-index:20;}
+    .center-avatar-ring{width:48px;height:48px;border-radius:50%;background:#161028;border:2.5px solid #E0287D;overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:0 0 20px rgba(224,40,125,0.75);}
     .center-avatar-ring img{width:100%;height:100%;object-fit:cover;}
-    .center-initial{color:#00F2FE;font-weight:900;font-size:17px;}
-    .center-you-tag{margin-top:3px;background:#00F2FE;color:#0A0718;padding:1.5px 8px;border-radius:10px;font-size:10px;font-weight:800;letter-spacing:0.2px;box-shadow:0 2px 8px rgba(0,0,0,0.5);}
+    .center-initial{color:#FFFFFF;font-weight:900;font-size:18px;}
+    .center-dot-badge{position:absolute;bottom:-4px;width:11px;height:11px;border-radius:50%;background:#E0287D;border:2px solid #0A0718;box-shadow:0 0 8px rgba(224,40,125,0.9);}
     .user-marker{cursor:pointer;display:flex;flex-direction:column;align-items:center;}
     .user-ring{width:38px;height:38px;border-radius:50%;border:2px solid #E0287D;background:#161028;overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,0.6);}
     .user-ring img{width:100%;height:100%;object-fit:cover;}
@@ -1236,11 +1236,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         sp.textContent = initial || 'Y';
         ring.appendChild(sp);
       }
-      var tag = document.createElement('div');
-      tag.className = 'center-you-tag';
-      tag.textContent = 'You';
+      var dot = document.createElement('div');
+      dot.className = 'center-dot-badge';
       centerEl.appendChild(ring);
-      centerEl.appendChild(tag);
+      centerEl.appendChild(dot);
     }
     renderCenterPin('${(authUser?.profile?.avatarUrl || '').replace(/'/g, '')}', '${(authUser?.fullName || authUser?.username || 'Y').charAt(0).toUpperCase()}');
     var centerMarker = new mapboxgl.Marker({ element: centerEl, anchor: 'center' }).setLngLat([${initialMapConfigRef.current.lng}, ${initialMapConfigRef.current.lat}]).addTo(map);
