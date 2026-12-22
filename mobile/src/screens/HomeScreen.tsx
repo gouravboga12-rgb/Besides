@@ -1228,7 +1228,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* Right Side: Action Column (Shifted upward above bottom-right Video Replies card) */}
         {!isDeckMode && (
-          <View style={[styles.rightActionsColumn, containerHeight < 680 && { gap: 6, bottom: 204 }]}>
+          <View style={[styles.rightActionsColumn, containerHeight < 680 && { gap: 6, bottom: 224 }]}>
             {/* 1. Three Dots Menu (Moved upward per layout) */}
             <TouchableOpacity
               style={styles.actionItem}
@@ -3355,7 +3355,7 @@ const styles = StyleSheet.create({
   rightActionsColumn: {
     position: 'absolute',
     right: 14,
-    bottom: 214,
+    bottom: 234,
     alignItems: 'center',
     zIndex: 20,
     gap: 11,
