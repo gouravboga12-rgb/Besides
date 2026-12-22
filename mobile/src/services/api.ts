@@ -144,8 +144,10 @@ export const fetchVideoReplies = async (videoId: string) => {
   return res.data?.replies || [];
 };
 
-export const postVideoReply = async (videoId: string, formData: FormData) => {
-  const res = await api.post(`/videos/${encodeURIComponent(videoId)}/replies`, formData);
+export const postVideoReply = async (videoId: string, payload: FormData | Record<string, any>) => {
+  const res = await api.post(`/videos/${encodeURIComponent(videoId)}/replies`, payload, {
+    timeout: 120000,
+  });
   return res.data;
 };
 

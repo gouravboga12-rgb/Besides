@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { postVideoReply } from '../services/api';
+import { postVideoReply, presignReelUpload } from '../services/api';
 import { MobileModal } from '../components/MobileModal';
 
 interface NewReplyModalProps {
@@ -297,12 +297,12 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         }
         const picked = await ImagePicker.launchCameraAsync({
           mediaTypes: ImagePicker.MediaTypeOptions.Videos,
-          videoMaxDuration: 15,
+          videoMaxDuration: 60,
           quality: 0.8,
         });
         if (!picked.canceled && picked.assets?.[0]) {
           const asset = picked.assets[0];
-          const dur = asset.duration ? Math.min(15, Math.max(1, Math.round(asset.duration / 1000))) : 5;
+          const dur = asset.duration ? Math.min(60, Math.max(1, Math.round(asset.duration / 1000))) : 5;
           setRecordedVideoUri(asset.uri);
           setVideoDurationSec(dur);
           setHasRecordedMedia(true);
@@ -379,7 +379,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         const blobUrl = URL.createObjectURL(blob);
         setSelectedVideoFile(blob);
         setRecordedVideoUri(blobUrl);
-        setVideoDurationSec(Math.max(1, Math.min(15, secondsRef.current || 3)));
+        setVideoDurationSec(Math.max(1, Math.min(60, secondsRef.current || 3)));
         setHasRecordedMedia(true);
         if (!latestThumbRef.current) {
           const meta = await captureCanvasFrameFromUrl(blobUrl);
@@ -391,7 +391,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
 
       Animated.timing(progressAnim, {
         toValue: 1,
-        duration: 15000,
+        duration: 60000,
         useNativeDriver: false,
       }).start();
 
@@ -399,9 +399,9 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         setRecordSeconds((prev) => {
           const next = prev + 1;
           secondsRef.current = next;
-          if (next >= 15) {
+          if (next >= 60) {
             stopRecording();
-            return 15;
+            return 60;
           }
           return next;
         });
@@ -424,14 +424,14 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         if (!file) return;
         const objectUrl = URL.createObjectURL(file);
         const meta = await captureCanvasFrameFromUrl(objectUrl);
-        if (meta.duration > 15.5) {
+        if (meta.duration > 60.5) {
           URL.revokeObjectURL(objectUrl);
-          setErrorMessage('Video replies can be up to 15 seconds long.');
+          setErrorMessage('Video replies can be up to 60 seconds long.');
           return;
         }
         setSelectedVideoFile(file);
         setSelectedThumbBlob(meta.blob);
-        setVideoDurationSec(Math.max(1, Math.min(15, Math.round(meta.duration))));
+        setVideoDurationSec(Math.max(1, Math.min(60, Math.round(meta.duration))));
         setRecordedVideoUri(objectUrl);
         setHasRecordedMedia(true);
       };
@@ -442,12 +442,12 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
     try {
       const picked = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Videos,
-        videoMaxDuration: 15,
+        videoMaxDuration: 60,
         quality: 0.8,
       });
       if (!picked.canceled && picked.assets?.[0]) {
         const asset = picked.assets[0];
-        const dur = asset.duration ? Math.min(15, Math.max(1, Math.round(asset.duration / 1000))) : 5;
+        const dur = asset.duration ? Math.min(60, Math.max(1, Math.round(asset.duration / 1000))) : 5;
         setRecordedVideoUri(asset.uri);
         setVideoDurationSec(dur);
         setHasRecordedMedia(true);
@@ -482,35 +482,83 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
       return;
     }
     if (!hasRecordedMedia || !recordedVideoUri) {
-      setErrorMessage('Please record a 15s reply or upload a video first.');
+      setErrorMessage('Please record a reply or upload a video first.');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const formData = new FormData();
-      if (Platform.OS === 'web') {
-        const blobToUpload =
-          selectedVideoFile || (await (await fetch(recordedVideoUri)).blob());
-        const mime = blobToUpload.type || 'video/webm';
-        const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-        formData.append('video', blobToUpload as any, `reply_${Date.now()}.${ext}`);
-        const thumbToUpload = selectedThumbBlob || latestThumbRef.current;
-        if (thumbToUpload) {
-          formData.append('thumbnail', thumbToUpload as any, `reply_thumb_${Date.now()}.jpg`);
+      const safeDuration = Math.max(1, Math.min(60, videoDurationSec || 5));
+      const safeCaption = caption.trim() || 'Video Reply';
+
+      let res: any = null;
+      let uploadedViaPresign = false;
+
+      // Fast direct-to-S3 presigned upload (bypasses proxy size limits & speeds up 60s uploads)
+      try {
+        const videoBlob =
+          Platform.OS === 'web' && selectedVideoFile
+            ? selectedVideoFile
+            : await (await fetch(recordedVideoUri)).blob();
+        const mime = videoBlob.type || (Platform.OS === 'web' ? 'video/webm' : 'video/mp4');
+        const presign = await presignReelUpload(mime, 'image/jpeg');
+
+        if (presign?.videoUploadUrl && presign?.videoPublicUrl) {
+          const putVideo = await fetch(presign.videoUploadUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': mime },
+            body: videoBlob,
+          });
+          if (putVideo.ok) {
+            let uploadedThumbUrl: string | null = null;
+            const thumbBlob = selectedThumbBlob || latestThumbRef.current;
+            if (thumbBlob && presign.thumbnailUploadUrl && presign.thumbnailPublicUrl) {
+              const putThumb = await fetch(presign.thumbnailUploadUrl, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'image/jpeg' },
+                body: thumbBlob,
+              }).catch(() => null);
+              if (putThumb && putThumb.ok) {
+                uploadedThumbUrl = presign.thumbnailPublicUrl;
+              }
+            }
+            res = await postVideoReply(video.id, {
+              videoUrl: presign.videoPublicUrl,
+              thumbnailUrl: uploadedThumbUrl,
+              caption: safeCaption,
+              duration: safeDuration,
+            });
+            uploadedViaPresign = true;
+          }
         }
-      } else {
-        formData.append('video', {
-          uri: recordedVideoUri,
-          name: `reply_${Date.now()}.mp4`,
-          type: 'video/mp4',
-        } as any);
+      } catch {
+        // Fall back to multipart FormData upload below
       }
 
-      formData.append('caption', caption.trim() || 'Video Reply');
-      formData.append('duration', String(Math.max(1, Math.min(15, videoDurationSec || 5))));
+      if (!uploadedViaPresign) {
+        const formData = new FormData();
+        if (Platform.OS === 'web') {
+          const blobToUpload =
+            selectedVideoFile || (await (await fetch(recordedVideoUri)).blob());
+          const mime = blobToUpload.type || 'video/webm';
+          const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+          formData.append('video', blobToUpload as any, `reply_${Date.now()}.${ext}`);
+          const thumbToUpload = selectedThumbBlob || latestThumbRef.current;
+          if (thumbToUpload) {
+            formData.append('thumbnail', thumbToUpload as any, `reply_thumb_${Date.now()}.jpg`);
+          }
+        } else {
+          formData.append('video', {
+            uri: recordedVideoUri,
+            name: `reply_${Date.now()}.mp4`,
+            type: 'video/mp4',
+          } as any);
+        }
 
-      const res = await postVideoReply(video.id, formData);
+        formData.append('caption', safeCaption);
+        formData.append('duration', String(safeDuration));
+        res = await postVideoReply(video.id, formData);
+      }
       if (res?.success && res?.reply) {
         setIsSuccess(true);
         onReplyPosted?.(res.reply, res.commentCount);
@@ -732,7 +780,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
           <View style={styles.replyStudioBottom}>
             <View style={styles.replyDurationRow}>
               <View style={styles.replyDurationPillActive}>
-                <Text style={styles.replyDurationTextActive}>15s</Text>
+                <Text style={styles.replyDurationTextActive}>60s</Text>
               </View>
             </View>
 
@@ -910,7 +958,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                   <View style={styles.recordingHeader}>
                     <View style={styles.redDot} />
                     <Text style={styles.recordingTimerText}>
-                      0:{recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds} / 0:15
+                      0:{recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds} / 0:60
                     </Text>
                   </View>
                   <TouchableOpacity style={styles.stopRecordingBtn} onPress={stopRecording} activeOpacity={0.85}>
@@ -959,7 +1007,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                     <Camera size={40} color="rgba(255, 255, 255, 0.5)" strokeWidth={1.8} />
                   </View>
                   <Text style={styles.placeholderSubtext}>
-                    Record a 15-second camera reply or upload a real video from your device
+                    Record up to 60s with camera or upload a video from your device
                   </Text>
                 </View>
               )}
@@ -991,12 +1039,12 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                   {isRecording ? (
                     <>
                       <Square size={15} color="#FFFFFF" fill="#FFFFFF" style={{ marginRight: 6 }} />
-                      <Text style={styles.recordBtnText}>Stop • {15 - recordSeconds}s</Text>
+                      <Text style={styles.recordBtnText}>Stop • {60 - recordSeconds}s</Text>
                     </>
                   ) : (
                     <>
                       <VideoIcon size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
-                      <Text style={styles.recordBtnText}>Record • 15 s</Text>
+                      <Text style={styles.recordBtnText}>Record • 60s</Text>
                     </>
                   )}
                 </LinearGradient>

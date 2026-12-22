@@ -954,7 +954,7 @@ router.post(
       const userId = req.userId!;
       const { videoId } = req.params;
       const caption = String(req.body?.caption || '').trim() || 'Video Reply';
-      const duration = Math.max(1, Math.min(15.5, parseFloat(req.body?.duration || '5') || 5));
+      const duration = Math.max(1, Math.min(60.5, parseFloat(req.body?.duration || '5') || 5));
 
       const targetVideo = await prisma.video.findUnique({ where: { id: videoId }, select: { id: true } });
       if (!targetVideo) {
