@@ -1495,35 +1495,79 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         const shouldPlayMini = !isDeckMode && isVisible && appState === 'active' && !hasOverlayModalOpen;
         if (Platform.OS === 'web') {
           return (
-            // @ts-ignore web muted autoplay mini video comment
-            <video
-              key={replyItem.id || replyItem.videoUrl}
-              src={replyItem.videoUrl}
-              poster={replyItem.thumbnailUrl || undefined}
-              autoPlay={shouldPlayMini}
-              loop
-              muted
-              playsInline
-              preload="auto"
-              style={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                pointerEvents: 'none',
-                backgroundColor: '#130E24',
-              }}
-            />
+            <View style={{ width: '100%', height: '100%', backgroundColor: '#130E24', position: 'relative' }}>
+              {replyItem?.thumbnailUrl ? (
+                <Image
+                  source={{ uri: replyItem.thumbnailUrl }}
+                  style={StyleSheet.absoluteFillObject}
+                  resizeMode="cover"
+                />
+              ) : null}
+              {/* @ts-ignore web muted autoplay mini video comment */}
+              <video
+                key={replyItem.id || replyItem.videoUrl}
+                src={replyItem.thumbnailUrl ? replyItem.videoUrl : `${replyItem.videoUrl}#t=0.1`}
+                poster={replyItem.thumbnailUrl || undefined}
+                autoPlay={shouldPlayMini}
+                loop
+                muted
+                playsInline
+                preload="metadata"
+                ref={(el: any) => {
+                  if (el) {
+                    el.muted = true;
+                    el.defaultMuted = true;
+                    el.playsInline = true;
+                    if (shouldPlayMini && el.paused) {
+                      el.play().catch(() => {});
+                    }
+                  }
+                }}
+                onLoadedData={(e: any) => {
+                  const el = e?.currentTarget;
+                  if (el && shouldPlayMini && el.paused) {
+                    el.muted = true;
+                    el.play().catch(() => {});
+                  }
+                }}
+                onCanPlay={(e: any) => {
+                  const el = e?.currentTarget;
+                  if (el && shouldPlayMini && el.paused) {
+                    el.muted = true;
+                    el.play().catch(() => {});
+                  }
+                }}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  pointerEvents: 'none',
+                  backgroundColor: 'transparent',
+                }}
+              />
+            </View>
           );
         }
         return (
-          <Video
-            source={{ uri: replyItem.videoUrl }}
-            style={imgStyle}
-            resizeMode={ResizeMode.COVER}
-            shouldPlay={shouldPlayMini}
-            isLooping
-            isMuted
-          />
+          <View style={{ width: '100%', height: '100%', backgroundColor: '#130E24', position: 'relative' }}>
+            {replyItem?.thumbnailUrl ? (
+              <Image
+                source={{ uri: replyItem.thumbnailUrl }}
+                style={StyleSheet.absoluteFillObject}
+                resizeMode="cover"
+              />
+            ) : null}
+            <Video
+              source={{ uri: replyItem.videoUrl }}
+              style={StyleSheet.absoluteFillObject}
+              resizeMode={ResizeMode.COVER}
+              shouldPlay={shouldPlayMini}
+              isLooping
+              isMuted
+            />
+          </View>
         );
       }
       if (replyItem?.thumbnailUrl) {

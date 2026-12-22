@@ -10,6 +10,7 @@ import { uploadFileToStorage, createPresignedUploadUrl, deleteFromS3ByUrl } from
 import { getBatchRelationshipMap, getBlockedUserIds } from '../services/follow.service';
 import { getCachedAppConfig } from '../services/configCache';
 import { mixVideoWithMusic } from '../utils/mediaMixer';
+import { enqueueVideoOptimization } from '../utils/videoOptimizer';
 
 const router = Router();
 
@@ -465,6 +466,15 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
             }
           })
           .catch((e) => console.error('Background mix update failed:', e));
+      });
+    } else if (video.mediaType === 'video') {
+      setImmediate(() => {
+        enqueueVideoOptimization({
+          targetType: 'video',
+          targetId: video.id,
+          sourceUrl: resolvedVideoUrl,
+          needsThumbnail: !video.thumbnailUrl,
+        });
       });
     }
 
@@ -1012,6 +1022,15 @@ router.post(
           select: { commentCount: true },
         });
         return { comment, videoReply, commentCount: updatedVideo.commentCount };
+      });
+
+      setImmediate(() => {
+        enqueueVideoOptimization({
+          targetType: 'reply',
+          targetId: created.videoReply.id,
+          sourceUrl: videoUrl,
+          needsThumbnail: !thumbnailUrl,
+        });
       });
 
       return res.status(201).json({
