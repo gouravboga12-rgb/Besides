@@ -562,9 +562,11 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         lat: userCoords.lat,
         lng: userCoords.lng,
         label: selectedLocationMeta?.city || selectedLocationMeta?.address || 'You',
+        avatarUrl: authUser?.profile?.avatarUrl || '',
+        initial: (authUser?.fullName || authUser?.username || 'Y').charAt(0).toUpperCase(),
       },
     });
-  }, [nearbyPeople, isLocationEnabled, isDiscoverable, userCoords.lat, userCoords.lng, distanceFilter]);
+  }, [nearbyPeople, isLocationEnabled, isDiscoverable, userCoords.lat, userCoords.lng, distanceFilter, authUser?.profile?.avatarUrl]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -578,7 +580,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           lat: userCoords.lat,
           lng: userCoords.lng,
           zoom: radiusToMapboxZoom(distanceFilter),
+          radiusMeters: parseRadiusMeters(distanceFilter),
           label: selectedLocationMeta?.city || 'Selected Location',
+          avatarUrl: authUser?.profile?.avatarUrl || '',
+          initial: (authUser?.fullName || authUser?.username || 'Y').charAt(0).toUpperCase(),
         });
       }
     };
@@ -1185,8 +1190,11 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet" />
   <style>
     html,body,#map{margin:0;padding:0;width:100%;height:100%;background:#0A0718;overflow:hidden;touch-action:none;font-family:-apple-system,BlinkMacSystemFont,sans-serif;}
-    .center-pin{width:24px;height:24px;border-radius:50%;background:rgba(224,40,125,0.28);border:2px solid #E0287D;display:flex;align-items:center;justify-content:center;box-shadow:0 0 18px rgba(224,40,125,0.8);}
-    .center-pin-core{width:10px;height:10px;border-radius:50%;background:#00F2FE;border:2px solid #fff;}
+    .center-pin{display:flex;flex-direction:column;align-items:center;z-index:20;}
+    .center-avatar-ring{width:46px;height:46px;border-radius:50%;background:#161028;border:2.5px solid #00F2FE;overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:0 0 20px rgba(0,242,254,0.75);}
+    .center-avatar-ring img{width:100%;height:100%;object-fit:cover;}
+    .center-initial{color:#00F2FE;font-weight:900;font-size:17px;}
+    .center-you-tag{margin-top:3px;background:#00F2FE;color:#0A0718;padding:1.5px 8px;border-radius:10px;font-size:10px;font-weight:800;letter-spacing:0.2px;box-shadow:0 2px 8px rgba(0,0,0,0.5);}
     .user-marker{cursor:pointer;display:flex;flex-direction:column;align-items:center;}
     .user-ring{width:38px;height:38px;border-radius:50%;border:2px solid #E0287D;background:#161028;overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,0.6);}
     .user-ring img{width:100%;height:100%;object-fit:cover;}
@@ -1214,7 +1222,27 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     });
     var centerEl = document.createElement('div');
     centerEl.className = 'center-pin';
-    centerEl.innerHTML = '<div class="center-pin-core"></div>';
+    function renderCenterPin(avatarUrl, initial) {
+      centerEl.innerHTML = '';
+      var ring = document.createElement('div');
+      ring.className = 'center-avatar-ring';
+      if (avatarUrl) {
+        var img = document.createElement('img');
+        img.src = avatarUrl;
+        ring.appendChild(img);
+      } else {
+        var sp = document.createElement('span');
+        sp.className = 'center-initial';
+        sp.textContent = initial || 'Y';
+        ring.appendChild(sp);
+      }
+      var tag = document.createElement('div');
+      tag.className = 'center-you-tag';
+      tag.textContent = 'You';
+      centerEl.appendChild(ring);
+      centerEl.appendChild(tag);
+    }
+    renderCenterPin('${(authUser?.profile?.avatarUrl || '').replace(/'/g, '')}', '${(authUser?.fullName || authUser?.username || 'Y').charAt(0).toUpperCase()}');
     var centerMarker = new mapboxgl.Marker({ element: centerEl, anchor: 'center' }).setLngLat([${initialMapConfigRef.current.lng}, ${initialMapConfigRef.current.lat}]).addTo(map);
     var userMarkers = [];
     function renderUsers(list) {
@@ -1266,8 +1294,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       var src = map.getSource('proximity-circle');
       if (src) src.setData(makeCircleGeoJSON(lng, lat, currentRadiusMeters));
     }
+    var mapPadding = { top: 96, bottom: 205, left: 0, right: 0 };
     map.on('load', function() {
       map.resize();
+      map.setPadding(mapPadding);
       map.addSource('proximity-circle', {
         type: 'geojson',
         data: makeCircleGeoJSON(${initialMapConfigRef.current.lng}, ${initialMapConfigRef.current.lat}, currentRadiusMeters)
@@ -1289,18 +1319,20 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     window.addEventListener('message', function(ev) {
       var d = ev.data || {};
       if (d.type === 'flyTo' && typeof d.lat === 'number' && typeof d.lng === 'number') {
+        if (d.avatarUrl !== undefined || d.initial) renderCenterPin(d.avatarUrl, d.initial);
         centerMarker.setLngLat([d.lng, d.lat]);
         updateCircle(d.lng, d.lat, d.radiusMeters);
-        map.flyTo({ center: [d.lng, d.lat], zoom: typeof d.zoom === 'number' ? d.zoom : map.getZoom(), essential: true, duration: 750 });
+        map.flyTo({ center: [d.lng, d.lat], zoom: typeof d.zoom === 'number' ? d.zoom : map.getZoom(), padding: mapPadding, essential: true, duration: 650 });
       } else if (d.type === 'zoomIn') {
         map.zoomIn({ duration: 250 });
       } else if (d.type === 'zoomOut') {
         map.zoomOut({ duration: 250 });
       } else if (d.type === 'setUsers') {
         if (d.center && typeof d.center.lat === 'number' && typeof d.center.lng === 'number') {
+          if (d.center.avatarUrl !== undefined || d.center.initial) renderCenterPin(d.center.avatarUrl, d.center.initial);
           centerMarker.setLngLat([d.center.lng, d.center.lat]);
           updateCircle(d.center.lng, d.center.lat, d.radiusMeters);
-          map.setCenter([d.center.lng, d.center.lat]);
+          map.easeTo({ center: [d.center.lng, d.center.lat], padding: mapPadding, duration: 0 });
         }
         renderUsers(d.users || []);
       }
