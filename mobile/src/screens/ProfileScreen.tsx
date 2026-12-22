@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   StyleSheet,
@@ -117,13 +118,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [followLoading, setFollowLoading] = useState(false);
   const [followError, setFollowError] = useState('');
   const [followModalTab, setFollowModalTab] = useState<FollowersModalTab | null>(null);
+  const [loadingProfile, setLoadingProfile] = useState<boolean>(isOtherUser);
   const [profileData, setProfileData] = useState<any>(() => resolveProfileData(userId || '', authUser));
 
   const fetchProfileMeta = async () => {
     const targetIdentifier = isOtherUser
       ? userId
       : authUser?.id || authUser?.username;
-    if (!targetIdentifier) return;
+    if (!targetIdentifier) {
+      setLoadingProfile(false);
+      return;
+    }
     try {
       const res = await api.get(`/users/${encodeURIComponent(targetIdentifier)}`, {
         params: { _t: Date.now() },
@@ -151,6 +156,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         });
       }
     } catch {}
+    setLoadingProfile(false);
     if (!isOtherUser && authUser?.id) {
       fetchFollowRequests(1, 5)
         .then((rq) => setPendingRequestCount(rq?.total || 0))
@@ -159,7 +165,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   useEffect(() => {
-    setProfileData(resolveProfileData(userId || '', authUser));
+    if (isOtherUser) {
+      setLoadingProfile(true);
+    } else {
+      setLoadingProfile(false);
+      setProfileData(resolveProfileData(userId || '', authUser));
+    }
     void fetchProfileMeta();
   }, [userId, authUser?.id, refreshKey]);
 
@@ -585,7 +596,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         ) : null}
 
         <View style={styles.headerCenter}>
-          <Text style={styles.headerUsername}>{profileData.username}</Text>
+          <Text style={styles.headerUsername}>
+            {isOtherUser && loadingProfile ? 'Profile' : profileData.username}
+          </Text>
         </View>
 
         <TouchableOpacity
@@ -597,6 +610,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </TouchableOpacity>
       </View>
 
+      {isOtherUser && loadingProfile ? (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      ) : (
       <ScrollView
         style={styles.scrollArea}
         showsVerticalScrollIndicator={false}
@@ -683,7 +701,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               )}
             </View>
             {profileData.userLocation?.city ? (
-              <Text style={{ color: '#94A3B8', fontSize: 11.5, marginTop: 2 }}>
+              <Text style={{ color: '#94A3B8', fontSize: 11.5, marginTop: 2, marginBottom: 8 }}>
                 {profileData.userLocation.city}
                 {profileData.userLocation.country ? `, ${profileData.userLocation.country}` : ''}
               </Text>
@@ -850,15 +868,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <Text style={styles.shareProfileText}>Share Profile</Text>
             </TouchableOpacity>
           )}
-
-          {/* C. Secondary Settings Icon Button */}
-          <TouchableOpacity
-            style={styles.gearIconButton}
-            onPress={onOpenSettings}
-            activeOpacity={0.8}
-          >
-            <Settings size={17} color="#FFFFFF" strokeWidth={2.2} />
-          </TouchableOpacity>
         </View>
 
         {/* 5. TABS BAR (Moments, Video Comments, Liked) */}
@@ -1293,6 +1302,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           )}
         </View>
       </ScrollView>
+      )}
 
       {/* 7. EDIT PROFILE MODAL */}
       <MobileModal

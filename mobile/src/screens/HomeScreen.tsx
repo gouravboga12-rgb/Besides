@@ -1490,7 +1490,42 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
     const safeIdx = miniDeckIndex % replyList.length;
     const activeReply = replyList[safeIdx];
-    const renderMiniReplyVisual = (replyItem: any, imgStyle: any, blurPx = 0) => {
+    const renderMiniReplyVisual = (replyItem: any, imgStyle: any, blurPx = 0, isActiveMini = false) => {
+      if (isActiveMini && replyItem?.videoUrl) {
+        const shouldPlayMini = !isDeckMode && isVisible && appState === 'active' && !hasOverlayModalOpen;
+        if (Platform.OS === 'web') {
+          return (
+            // @ts-ignore web muted autoplay mini video comment
+            <video
+              key={replyItem.id || replyItem.videoUrl}
+              src={replyItem.videoUrl}
+              poster={replyItem.thumbnailUrl || undefined}
+              autoPlay={shouldPlayMini}
+              loop
+              muted
+              playsInline
+              preload="auto"
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                pointerEvents: 'none',
+                backgroundColor: '#130E24',
+              }}
+            />
+          );
+        }
+        return (
+          <Video
+            source={{ uri: replyItem.videoUrl }}
+            style={imgStyle}
+            resizeMode={ResizeMode.COVER}
+            shouldPlay={shouldPlayMini}
+            isLooping
+            isMuted
+          />
+        );
+      }
       if (replyItem?.thumbnailUrl) {
         return (
           <Image
@@ -1663,7 +1698,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             }}
             activeOpacity={0.88}
           >
-            {renderMiniReplyVisual(activeReply, styles.deckThumbnail, 0)}
+            {renderMiniReplyVisual(activeReply, styles.deckThumbnail, 0, true)}
 
             <LinearGradient
               colors={['transparent', 'rgba(0,0,0,0.55)']}
@@ -2354,7 +2389,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onPress={onOpenSearch}
               activeOpacity={0.8}
             >
-              <Search size={14} color="#FFFFFF" strokeWidth={2.4} />
+              <Search size={18} color="#FFFFFF" strokeWidth={2.2} />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -2362,7 +2397,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onPress={onOpenNotifications || onOpenChat}
               activeOpacity={0.8}
             >
-              <Bell size={14} color="#FFFFFF" strokeWidth={2.2} />
+              <Bell size={18} color="#FFFFFF" strokeWidth={2.2} />
             </TouchableOpacity>
           </View>
         </View>
@@ -3289,9 +3324,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   topCircleIconBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -3372,9 +3407,9 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   threeDotsBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: 'rgba(15, 11, 26, 0.68)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.18)',
