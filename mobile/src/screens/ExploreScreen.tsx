@@ -713,103 +713,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             pointerEvents="none"
           />
         )}
-      {/* 1. TOP HEADER BAR (Identical to HomeScreen for 100% seamless tab transitions) */}
-      <View style={styles.topHeaderBar}>
-        {/* Left: Transparent Besides Logo */}
-        <TouchableOpacity style={styles.logoCircleWrapper} activeOpacity={0.8}>
-          <Image
-            source={require('../../assets/logo.png')}
-            style={styles.headerLogoImg}
-            resizeMode="contain"
-          />
-        </TouchableOpacity>
-
-        {/* Center: Following | For You Switcher */}
-        <View style={styles.segmentedSwitcher}>
-          <TouchableOpacity
-            style={[
-              styles.switchTab,
-              headerFeedTab === 'following' && styles.switchTabActive,
-            ]}
-            onPress={() => setHeaderFeedTab('following')}
-            activeOpacity={0.8}
-          >
-            {headerFeedTab === 'following' ? (
-              <LinearGradient
-                colors={[colors.gradientStart, colors.gradientEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.activeTabGradient}
-              >
-                <Text style={styles.activeTabText}>Following</Text>
-              </LinearGradient>
-            ) : (
-              <Text style={styles.inactiveTabText}>Following</Text>
-            )}
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.switchTab,
-              headerFeedTab === 'for_you' && styles.switchTabActive,
-            ]}
-            onPress={() => setHeaderFeedTab('for_you')}
-            activeOpacity={0.8}
-          >
-            {headerFeedTab === 'for_you' ? (
-              <LinearGradient
-                colors={[colors.gradientStart, colors.gradientEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.activeTabGradient}
-              >
-                <Text style={styles.activeTabText}>For You</Text>
-              </LinearGradient>
-            ) : (
-              <Text style={styles.inactiveTabText}>For You</Text>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        {/* Right: Location, Search & Bell Buttons */}
-        <View style={styles.rightTopButtons}>
-          <TouchableOpacity
-            style={[
-              styles.topCircleIconBtn,
-              {
-                width: 'auto',
-                paddingHorizontal: 7,
-                flexDirection: 'row',
-                gap: 3,
-                borderColor: selectedLocationMeta?.city ? 'rgba(0, 242, 254, 0.45)' : 'rgba(255,255,255,0.18)',
-              },
-            ]}
-            onPress={() => (onOpenLocationPicker ? onOpenLocationPicker() : setShowDiscoverySettings(true))}
-            activeOpacity={0.8}
-          >
-            <MapPin size={12} color="#00F2FE" strokeWidth={2.4} />
-            <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '700', maxWidth: 54 }} numberOfLines={1}>
-              {selectedLocationMeta?.city || 'Location'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.topCircleIconBtn}
-            onPress={() => (onOpenSearch ? onOpenSearch() : setShowSearchBar(!showSearchBar))}
-            activeOpacity={0.8}
-          >
-            <Search size={14} color="#FFFFFF" strokeWidth={2.4} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.topCircleIconBtn}
-            onPress={() => (onOpenNotifications ? onOpenNotifications() : onOpenChat && onOpenChat())}
-            activeOpacity={0.8}
-          >
-            <Bell size={14} color="#FFFFFF" strokeWidth={2.2} />
-          </TouchableOpacity>
-        </View>
-      </View>
+      {/* Top header removed on Explore/Maps page per UI update */}
 
       {/* Optional Search Bar Input */}
       {showSearchBar && (
@@ -2283,8 +2187,9 @@ const styles = StyleSheet.create({
 
   // 3-SEGMENT SWITCHER
   switcherContainer: {
+    paddingTop: Platform.OS === 'ios' ? 14 : 12,
     paddingHorizontal: 16,
-    marginTop: 6,
+    marginTop: 2,
     marginBottom: 8,
   },
   switcherTrack: {
