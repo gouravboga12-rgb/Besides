@@ -1495,7 +1495,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         const shouldPlayMini = !isDeckMode && isVisible && appState === 'active' && !hasOverlayModalOpen;
         if (Platform.OS === 'web') {
           return (
-            <View style={{ width: '100%', height: '100%', backgroundColor: '#130E24', position: 'relative' }}>
+            <View style={{ width: '100%', height: '100%', backgroundColor: '#130E24', position: 'relative', borderRadius: 14, overflow: 'hidden' }}>
               {replyItem?.thumbnailUrl ? (
                 <Image
                   source={{ uri: replyItem.thumbnailUrl }}
@@ -1543,6 +1543,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   width: '100%',
                   height: '100%',
                   objectFit: 'cover',
+                  borderRadius: 14,
                   pointerEvents: 'none',
                   backgroundColor: 'transparent',
                 }}
@@ -3554,14 +3555,14 @@ const styles = StyleSheet.create({
     marginTop: 18,
     borderRadius: 16,
     overflow: 'hidden',
-    borderWidth: 1.8,
-    borderColor: '#EC4899',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
     backgroundColor: '#1E1836',
     position: 'relative',
     zIndex: 15,
-    shadowColor: '#EC4899',
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
+    shadowOpacity: 0.45,
     shadowRadius: 8,
     elevation: 8,
   },
