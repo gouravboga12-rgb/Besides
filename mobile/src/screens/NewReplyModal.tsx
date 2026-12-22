@@ -475,7 +475,10 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
     progressAnim.setValue(0);
   };
 
+  const isSubmittingRef = useRef(false);
+
   const handlePostReply = async () => {
+    if (isSubmitting || isSubmittingRef.current) return;
     setErrorMessage('');
     if (!video?.id) {
       setErrorMessage('Cannot reply: reel reference missing.');
@@ -486,6 +489,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     try {
       const safeDuration = Math.max(1, Math.min(60, videoDurationSec || 5));
@@ -571,6 +575,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
     } catch (err: any) {
       setErrorMessage(err?.response?.data?.message || err?.message || 'Upload failed. Please try again.');
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };

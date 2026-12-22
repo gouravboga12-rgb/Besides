@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   View,
   Text,
   StyleSheet,
@@ -39,6 +40,7 @@ import { useAuth, UserLocationPayload } from '../context/AuthContext';
 import api, {
   cancelFollowRequestApi,
   deleteMyVideo,
+  deleteVideoReply,
   fetchFollowRequests,
   fetchMyDrafts,
   fetchUserLikedVideos,
@@ -1222,6 +1224,51 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                         </Text>
                       </View>
                     </View>
+
+                    {/* Delete Video Comment (available to Reel owner on their profile OR reply author) */}
+                    {(!isOtherUser || (authUser?.id && item.user?.id === authUser.id)) && (
+                      <TouchableOpacity
+                        style={{
+                          position: 'absolute',
+                          bottom: 8,
+                          right: 8,
+                          width: 26,
+                          height: 26,
+                          borderRadius: 13,
+                          backgroundColor: 'rgba(15, 11, 26, 0.84)',
+                          borderWidth: 1,
+                          borderColor: 'rgba(239, 68, 68, 0.5)',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          zIndex: 20,
+                        }}
+                        onPress={(e: any) => {
+                          e?.stopPropagation?.();
+                          const parentVidId = item.videoId || item.id;
+                          const runDelete = async () => {
+                            try {
+                              const res = await deleteVideoReply(parentVidId, item.id);
+                              if (res?.success) {
+                                setVideoComments((prev) => prev.filter((r) => r.id !== item.id));
+                              }
+                            } catch {}
+                          };
+                          if (Platform.OS === 'web') {
+                            if (typeof window !== 'undefined' && window.confirm('Delete this video comment?')) {
+                              runDelete();
+                            }
+                          } else {
+                            Alert.alert('Delete Video Comment', 'Are you sure you want to delete this video comment?', [
+                              { text: 'Cancel', style: 'cancel' },
+                              { text: 'Delete', style: 'destructive', onPress: runDelete },
+                            ]);
+                          }
+                        }}
+                        activeOpacity={0.8}
+                      >
+                        <Trash2 size={12} color="#FCA5A5" />
+                      </TouchableOpacity>
+                    )}
                   </TouchableOpacity>
                 );
               })}

@@ -51,9 +51,9 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 app.locals.io = io;
 
-// Prevent stale caching on dynamic feed, stories, explore, user, follow-request, and admin endpoints
+// Prevent stale caching on dynamic feed, replies, stories, explore, user, follow-request, and admin endpoints
 app.use(
-  ['/api/videos/feed', '/api/stories', '/api/admin', '/api/explore', '/api/users', '/api/follow-requests', '/api/notifications'],
+  ['/api/videos', '/api/stories', '/api/admin', '/api/explore', '/api/users', '/api/follow-requests', '/api/notifications'],
   (req, res, next) => {
     if (req.method === 'GET') {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
