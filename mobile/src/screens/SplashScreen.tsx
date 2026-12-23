@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, StyleSheet, Image, TouchableOpacity, Animated, Text } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Defs, LinearGradient as SvgLinearGradient, Stop, Text as SvgText } from 'react-native-svg';
 import { useTheme } from '../theme/ThemeContext';
 
 interface SplashScreenProps {
@@ -77,7 +78,29 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
             style={styles.logoImage}
             resizeMode="contain"
           />
-          <Text style={[styles.brandName, { color: colors.text }]}>Besides</Text>
+          <View style={styles.brandNameWrap}>
+            <Svg width={180} height={44} viewBox="0 0 180 44">
+              <Defs>
+                <SvgLinearGradient id="besidesLogoGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <Stop offset="0%" stopColor="#00D2FF" />
+                  <Stop offset="42%" stopColor="#2B8CFF" />
+                  <Stop offset="100%" stopColor="#FF007F" />
+                </SvgLinearGradient>
+              </Defs>
+              <SvgText
+                x="90"
+                y="33"
+                textAnchor="middle"
+                fontSize="34"
+                fontWeight="800"
+                letterSpacing="0.8"
+                fontFamily="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+                fill="url(#besidesLogoGrad)"
+              >
+                Besides
+              </SvgText>
+            </Svg>
+          </View>
         </Animated.View>
       </View>
 
@@ -143,11 +166,10 @@ const styles = StyleSheet.create({
     width: 115,
     height: 115,
   },
-  brandName: {
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    marginTop: 12,
+  brandNameWrap: {
+    marginTop: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   bottomPopupSection: {
     width: '100%',
