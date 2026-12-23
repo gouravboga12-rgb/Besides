@@ -29,9 +29,9 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
       getBlockedUserIds(currentUserId),
       currentUserId
         ? prisma.follow.findMany({
-            where: { followerId: currentUserId },
-            select: { followingId: true },
-          })
+          where: { followerId: currentUserId },
+          select: { followingId: true },
+        })
         : Promise.resolve([]),
     ]);
 
@@ -127,9 +127,9 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
     const musicRows =
       musicIds.length > 0
         ? await prisma.musicTrack.findMany({
-            where: { id: { in: musicIds } },
-            select: { id: true, title: true, artist: true },
-          })
+          where: { id: { in: musicIds } },
+          select: { id: true, title: true, artist: true },
+        })
         : [];
     const musicMap = new Map(musicRows.map((m) => [m.id, m]));
 
@@ -347,7 +347,7 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
               coverUrl: musicCoverUrl ? String(musicCoverUrl) : null,
             },
           })
-          .catch(() => {});
+          .catch(() => { });
       }
       if (!resolvedMusicStreamUrl) {
         const dbTrack = await prisma.musicTrack.findUnique({ where: { id: cleanMusicTrackId } }).catch(() => null);
@@ -410,7 +410,7 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
         update: { videoCount: { increment: 1 } },
         create: { name: tagName, videoCount: 1 },
       });
-      await prisma.videoHashtag.create({ data: { videoId: video.id, hashtagId: hashtag.id } }).catch(() => {});
+      await prisma.videoHashtag.create({ data: { videoId: video.id, hashtagId: hashtag.id } }).catch(() => { });
     }
 
     if (Array.isArray(taggedUserIds) && taggedUserIds.length > 0) {
@@ -418,7 +418,7 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
         (id) => id !== userId
       );
       for (const tid of cleanIds.slice(0, 15)) {
-        await prisma.videoTag.create({ data: { videoId: video.id, taggedUserId: tid } }).catch(() => {});
+        await prisma.videoTag.create({ data: { videoId: video.id, taggedUserId: tid } }).catch(() => { });
         if (finalStatus === 'published') {
           await prisma.notification
             .create({
@@ -431,7 +431,7 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
                 referenceId: video.id,
               },
             })
-            .catch(() => {});
+            .catch(() => { });
         }
       }
     }
@@ -461,7 +461,7 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
                 },
               });
               if (resolvedVideoUrl && resolvedVideoUrl !== mixed.videoUrl) {
-                await deleteFromS3ByUrl(resolvedVideoUrl).catch(() => {});
+                await deleteFromS3ByUrl(resolvedVideoUrl).catch(() => { });
               }
             }
           })
@@ -608,7 +608,7 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
               coverUrl: musicCoverUrl ? String(musicCoverUrl) : null,
             },
           })
-          .catch(() => {});
+          .catch(() => { });
       }
       if (!resolvedMusicStreamUrl) {
         resolvedMusicStreamUrl = `http://127.0.0.1:${process.env.PORT || 5000}/api/music/stream/${encodeURIComponent(cleanMusicTrackId)}`;
@@ -668,8 +668,8 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
       ? typeof rawHashtags === 'string'
         ? rawHashtags.split(/[,\s#]+/).filter(Boolean)
         : Array.isArray(rawHashtags)
-        ? rawHashtags
-        : []
+          ? rawHashtags
+          : []
       : [];
     const uniqueTags = Array.from(
       new Set([...extractedFromCaption, ...extraTags.map((t) => String(t).trim().replace(/^#/, '').toLowerCase())])
@@ -683,7 +683,7 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
       });
       await prisma.videoHashtag.create({
         data: { videoId: video.id, hashtagId: hashtagRecord.id },
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     let parsedTagIds: string[] = [];
@@ -691,12 +691,12 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
       try {
         const parsed = JSON.parse(rawTaggedUserIds);
         if (Array.isArray(parsed)) parsedTagIds = parsed.map(String);
-      } catch {}
+      } catch { }
     } else if (Array.isArray(rawTaggedUserIds)) {
       parsedTagIds = rawTaggedUserIds.map(String);
     }
     for (const tid of Array.from(new Set(parsedTagIds)).filter((id) => id !== userId).slice(0, 15)) {
-      await prisma.videoTag.create({ data: { videoId: video.id, taggedUserId: tid } }).catch(() => {});
+      await prisma.videoTag.create({ data: { videoId: video.id, taggedUserId: tid } }).catch(() => { });
     }
 
     req.app.locals.io?.emit('admin:content_updated', {
@@ -761,8 +761,8 @@ router.delete('/:id', authenticateToken, async (req: AuthenticatedRequest, res: 
     }
 
     await prisma.video.delete({ where: { id } });
-    if (video.videoUrl) deleteFromS3ByUrl(video.videoUrl).catch(() => {});
-    if (video.thumbnailUrl) deleteFromS3ByUrl(video.thumbnailUrl).catch(() => {});
+    if (video.videoUrl) deleteFromS3ByUrl(video.videoUrl).catch(() => { });
+    if (video.thumbnailUrl) deleteFromS3ByUrl(video.thumbnailUrl).catch(() => { });
     return res.json({ success: true, message: 'Video deleted successfully' });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: 'Internal server error' });
@@ -822,99 +822,69 @@ router.post('/:id/save', authenticateToken, async (req: AuthenticatedRequest, re
 router.get('/saved', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.userId!;
-    const saved = await prisma.savedVideo.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
+
+    orderBy: { createdAt: 'desc' },
+    take: 40,
       include: {
-        video: {
-          include: {
-            user: {
-              select: { id: true, username: true, fullName: true, isVerified: true, profile: true },
-            },
-          },
+      comment: { select: { id: true, content: true } },
+      user: {
+        select: {
+          id: true,
+            username: true,
+              fullName: true,
+                profile: { select: { avatarUrl: true } },
         },
       },
-    });
-    return res.json({ success: true, videos: saved.map((s) => s.video) });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, message: 'Failed to load saved videos' });
-  }
+    },
+  });
+
+const relMap = await getBatchRelationshipMap(
+  viewerId,
+  replies.map((r) => r.userId)
+);
+
+const replyIds = replies.map((r) => r.id);
+const allReplyLikes = replyIds.length > 0
+  ? await prisma.videoReplyLike.findMany({
+    where: { videoReplyId: { in: replyIds } },
+    select: { videoReplyId: true, userId: true },
+  })
+  : [];
+const likeCountMap = new Map<string, number>();
+const likedByViewer = new Set<string>();
+allReplyLikes.forEach((l) => {
+  likeCountMap.set(l.videoReplyId, (likeCountMap.get(l.videoReplyId) || 0) + 1);
+  if (viewerId && l.userId === viewerId) likedByViewer.add(l.videoReplyId);
 });
 
-// List video replies for a reel (sorted newest first)
-router.get('/:videoId/replies', optionalAuthenticateToken, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { videoId } = req.params;
-    const viewerId = req.userId || null;
-    const blockedIds = Array.from(await getBlockedUserIds(viewerId));
+const formatted = replies.map((r) => {
+  const rel = relMap.get(r.userId);
+  return {
+    id: r.id,
+    videoId,
+    commentId: r.commentId,
+    videoUrl: r.videoUrl,
+    thumbnailUrl: r.thumbnailUrl || null,
+    caption: r.comment?.content || 'Video Reply',
+    duration: r.duration,
+    createdAt: r.createdAt,
+    likeCount: likeCountMap.get(r.id) || 0,
+    isLiked: likedByViewer.has(r.id),
+    isFollowing: Boolean(rel?.isFollowing),
+    relationshipStatus: rel?.status || 'NOT_FOLLOWING',
+    user: {
+      id: r.user.id,
+      username: r.user.username,
+      fullName: r.user.fullName,
+      avatarUrl: r.user.profile?.avatarUrl || null,
+    },
+  };
+});
 
-    const replies = await prisma.videoReply.findMany({
-      where: {
-        comment: { videoId },
-        ...(blockedIds.length > 0 ? { userId: { notIn: blockedIds } } : {}),
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 40,
-      include: {
-        comment: { select: { id: true, content: true } },
-        user: {
-          select: {
-            id: true,
-            username: true,
-            fullName: true,
-            profile: { select: { avatarUrl: true } },
-          },
-        },
-      },
-    });
-
-    const relMap = await getBatchRelationshipMap(
-      viewerId,
-      replies.map((r) => r.userId)
-    );
-
-    const replyIds = replies.map((r) => r.id);
-    const allReplyLikes = replyIds.length > 0
-      ? await prisma.videoReplyLike.findMany({
-          where: { videoReplyId: { in: replyIds } },
-          select: { videoReplyId: true, userId: true },
-        })
-      : [];
-    const likeCountMap = new Map<string, number>();
-    const likedByViewer = new Set<string>();
-    allReplyLikes.forEach((l) => {
-      likeCountMap.set(l.videoReplyId, (likeCountMap.get(l.videoReplyId) || 0) + 1);
-      if (viewerId && l.userId === viewerId) likedByViewer.add(l.videoReplyId);
-    });
-
-    const formatted = replies.map((r) => {
-      const rel = relMap.get(r.userId);
-      return {
-        id: r.id,
-        videoId,
-        commentId: r.commentId,
-        videoUrl: r.videoUrl,
-        thumbnailUrl: r.thumbnailUrl || null,
-        caption: r.comment?.content || 'Video Reply',
-        duration: r.duration,
-        createdAt: r.createdAt,
-        likeCount: likeCountMap.get(r.id) || 0,
-        isLiked: likedByViewer.has(r.id),
-        isFollowing: Boolean(rel?.isFollowing),
-        relationshipStatus: rel?.status || 'NOT_FOLLOWING',
-        user: {
-          id: r.user.id,
-          username: r.user.username,
-          fullName: r.user.fullName,
-          avatarUrl: r.user.profile?.avatarUrl || null,
-        },
-      };
-    });
-
-    return res.json({ success: true, replies: formatted });
+return res.json({ success: true, replies: formatted });
   } catch (error: any) {
-    return res.status(500).json({ success: false, message: 'Failed to load video replies' });
-  }
+  return res.status(500).json({ success: false, message: 'Failed to load video replies' });
+}
 });
 
 // Toggle like on a video reply
@@ -1140,7 +1110,7 @@ router.delete(
         await tx.videoReply.delete({ where: { id: replyId } });
         const remaining = await tx.videoReply.count({ where: { commentId: reply.commentId } });
         if (remaining === 0) {
-          await tx.comment.delete({ where: { id: reply.commentId } }).catch(() => {});
+          await tx.comment.delete({ where: { id: reply.commentId } }).catch(() => { });
         }
         const vid = await tx.video.findUnique({ where: { id: videoId }, select: { commentCount: true } });
         const nextCount = Math.max(0, (vid?.commentCount || 1) - 1);

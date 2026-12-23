@@ -1278,7 +1278,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* Right Side: Action Column (Shifted upward above bottom-right Video Replies card) */}
         {!isDeckMode && (
-          <View style={[styles.rightActionsColumn, containerHeight < 680 && { gap: 6, bottom: 224 }]}>
+          <View style={[styles.rightActionsColumn, containerHeight < 620 && { gap: 6, bottom: 166 }]}>
             {/* 1. Three Dots Menu (Moved upward per layout) */}
             <TouchableOpacity
               style={styles.actionItem}
@@ -2397,8 +2397,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       style={styles.container}
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
-        if (height > 0 && height !== containerHeight) {
-          setContainerHeight(height);
+        const innerH = Math.max(400, height - 60);
+        if (innerH > 0 && innerH !== containerHeight) {
+          setContainerHeight(innerH);
         }
         if (width > 0 && width !== containerWidth) {
           setContainerWidth(width);
@@ -3339,6 +3340,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#000000',
+    paddingBottom: 60,
     position: 'relative',
     overflow: 'hidden',
   },
@@ -3450,7 +3452,7 @@ const styles = StyleSheet.create({
   rightActionsColumn: {
     position: 'absolute',
     right: 14,
-    bottom: 234,
+    bottom: 176,
     alignItems: 'center',
     zIndex: 20,
     gap: 11,
@@ -3578,7 +3580,7 @@ const styles = StyleSheet.create({
   // 3D STACKED PREVIEW DECK (Anchored at bottom-right above navigation bar)
   floatingMiniPreviewDeck: {
     position: 'absolute',
-    bottom: 72,
+    bottom: 14,
     right: 8,
     width: 134,
     height: 138,
@@ -3777,7 +3779,7 @@ const styles = StyleSheet.create({
   // BOTTOM CREATOR INFO
   bottomCreatorContainer: {
     position: 'absolute',
-    bottom: 72,
+    bottom: 14,
     left: 16,
     right: 148,
     zIndex: 25,
