@@ -109,17 +109,17 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
   const [activeNav, setActiveNav] = useState<AdminNavId>('dashboard');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  // Centralized Platform State
-  const [users, setUsers] = useState(INITIAL_USERS);
-  const [videos, setVideos] = useState(INITIAL_VIDEOS);
-  const [voiceBios, setVoiceBios] = useState(INITIAL_VOICE_BIOS);
-  const [chatReports, setChatReports] = useState(INITIAL_CHAT_REPORTS);
-  const [tracks, setTracks] = useState(INITIAL_MUSIC);
+  // Centralized Platform State (live backend only — zero dummy records)
+  const [users, setUsers] = useState<AdminUserRecord[]>([]);
+  const [videos, setVideos] = useState<AdminVideoRecord[]>([]);
+  const [voiceBios, setVoiceBios] = useState<AdminVoiceBioRecord[]>([]);
+  const [chatReports, setChatReports] = useState<AdminChatReport[]>([]);
+  const [tracks, setTracks] = useState<typeof INITIAL_MUSIC>([]);
   const [filters, setFilters] = useState(INITIAL_FILTERS);
-  const [complaints, setComplaints] = useState(INITIAL_COMPLAINTS);
-  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
-  const [staff, setStaff] = useState(INITIAL_STAFF);
-  const [auditLogs, setAuditLogs] = useState(INITIAL_AUDIT_LOGS);
+  const [complaints, setComplaints] = useState<AdminComplaint[]>([]);
+  const [notifications, setNotifications] = useState<AdminNotificationLog[]>([]);
+  const [staff, setStaff] = useState<AdminStaffMember[]>([]);
+  const [auditLogs, setAuditLogs] = useState<typeof INITIAL_AUDIT_LOGS>([]);
 
   useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {

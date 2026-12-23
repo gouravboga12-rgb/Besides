@@ -52,35 +52,44 @@ export const DashboardView: React.FC<{
   onNavigate: (tab: any) => void;
 }> = ({ users, videos, voiceBios, openComplaintsCount, onNavigate }) => {
   const [growthRange, setGrowthRange] = useState<'Daily' | 'Weekly' | 'Monthly'>('Weekly');
+  const [liveOverview, setLiveOverview] = useState<any>(null);
+  const [liveMetrics, setLiveMetrics] = useState<any>(null);
+  const [recentLogs, setRecentLogs] = useState<any[]>([]);
 
-  const chartData =
-    growthRange === 'Daily'
-      ? [
-          { label: '00:00', val: 42 },
-          { label: '04:00', val: 28 },
-          { label: '08:00', val: 65 },
-          { label: '12:00', val: 88 },
-          { label: '16:00', val: 94 },
-          { label: '20:00', val: 100 },
-        ]
-      : growthRange === 'Weekly'
-      ? [
-          { label: 'Mon', val: 58 },
-          { label: 'Tue', val: 66 },
-          { label: 'Wed', val: 74 },
-          { label: 'Thu', val: 71 },
-          { label: 'Fri', val: 89 },
-          { label: 'Sat', val: 97 },
-          { label: 'Sun', val: 92 },
-        ]
-      : [
-          { label: 'Jul', val: 45 },
-          { label: 'Aug', val: 56 },
-          { label: 'Sep', val: 68 },
-          { label: 'Oct', val: 79 },
-          { label: 'Nov', val: 91 },
-          { label: 'Dec', val: 100 },
-        ];
+  useEffect(() => {
+    const rangeParam = growthRange === 'Daily' ? 'today' : growthRange === 'Weekly' ? '7d' : '30d';
+    Promise.all([
+      adminApi.getOverview().catch(() => null),
+      adminApi.getAnalytics(rangeParam).catch(() => null),
+      adminApi.getAuditLogs().catch(() => []),
+    ]).then(([ov, an, logs]) => {
+      if (ov?.overview) setLiveOverview(ov.overview);
+      else if (ov) setLiveOverview(ov);
+      if (an?.metrics) setLiveMetrics(an.metrics);
+      if (Array.isArray(logs)) setRecentLogs(logs.slice(0, 5));
+    });
+  }, [growthRange]);
+
+  const totalUsersCount = liveMetrics?.totalUsers ?? liveOverview?.totalUsers ?? users.length;
+  const activeUsers24h = liveMetrics?.dau ?? liveOverview?.activeUsers ?? users.filter((u) => u.status === 'active').length;
+  const totalVideosCount = liveMetrics?.totalVideos ?? liveOverview?.totalVideos ?? videos.length;
+  const totalLikes = liveMetrics?.totalLikes ?? videos.reduce((acc, v) => acc + (v.likes || 0), 0);
+  const totalComments = liveOverview?.totalComments ?? videos.reduce((acc, v) => acc + (v.comments || 0), 0);
+  const totalReplies = liveMetrics?.totalReplies ?? liveOverview?.totalReplies ?? 0;
+  const totalShares = liveMetrics?.totalShares ?? videos.reduce((acc, v) => acc + (v.shares || 0), 0);
+  const totalEngagement = totalLikes + totalComments + totalReplies;
+  const totalVoiceBiosCount = liveOverview?.totalVoiceBios ?? voiceBios.length;
+  const reportedCount = liveMetrics?.openReports ?? openComplaintsCount;
+
+  const chartData = [
+    { label: 'Users', val: totalUsersCount },
+    { label: '24h Active', val: activeUsers24h },
+    { label: 'Reels', val: totalVideosCount },
+    { label: 'Replies', val: totalReplies },
+    { label: 'Likes', val: totalLikes },
+    { label: 'Voice Bios', val: totalVoiceBiosCount },
+  ];
+  const maxChartVal = Math.max(1, ...chartData.map((b) => b.val));
 
   return (
     <View>
@@ -88,7 +97,7 @@ export const DashboardView: React.FC<{
         <View>
           <Text style={adminStyles.sectionTitle}>Admin Dashboard</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Real-time overview of Beside users, Moments, Voice Bios & moderation
+            Live PostgreSQL overview of Besides users, Moments, Voice Bios &amp; moderation
           </Text>
         </View>
         <View style={adminStyles.actionRow}>
@@ -106,7 +115,7 @@ export const DashboardView: React.FC<{
         </View>
       </View>
 
-      {/* Primary KPI Grid */}
+      {/* Primary KPI Grid (100% live PostgreSQL counts) */}
       <View style={adminStyles.statsGrid}>
         <View style={adminStyles.statCard}>
           <View style={adminStyles.statTopRow}>
@@ -115,8 +124,8 @@ export const DashboardView: React.FC<{
               <Users size={17} color={darkPalette.primaryLight} />
             </View>
           </View>
-          <Text style={adminStyles.statValue}>{(48210 + users.length).toLocaleString()}</Text>
-          <Text style={adminStyles.statDelta}>+1,240 new registrations (7d)</Text>
+          <Text style={adminStyles.statValue}>{totalUsersCount.toLocaleString()}</Text>
+          <Text style={adminStyles.statDelta}>+{liveMetrics?.newUsers ?? 0} in selected range</Text>
         </View>
 
         <View style={adminStyles.statCard}>
@@ -126,30 +135,30 @@ export const DashboardView: React.FC<{
               <Activity size={17} color={darkPalette.accentCyan} />
             </View>
           </View>
-          <Text style={adminStyles.statValue}>19,482</Text>
-          <Text style={adminStyles.statDelta}>+14.2% vs yesterday</Text>
+          <Text style={adminStyles.statValue}>{activeUsers24h.toLocaleString()}</Text>
+          <Text style={adminStyles.statDelta}>MAU: {(liveMetrics?.mau ?? activeUsers24h).toLocaleString()}</Text>
         </View>
 
         <View style={adminStyles.statCard}>
           <View style={adminStyles.statTopRow}>
-            <Text style={adminStyles.statLabel}>Videos & Moments</Text>
+            <Text style={adminStyles.statLabel}>Videos &amp; Moments</Text>
             <View style={[adminStyles.statIconBox, { backgroundColor: 'rgba(138, 43, 226, 0.18)' }]}>
               <Video size={17} color="#C084FC" />
             </View>
           </View>
-          <Text style={adminStyles.statValue}>{(128940 + videos.length).toLocaleString()}</Text>
-          <Text style={adminStyles.statDelta}>+3,180 uploaded this week</Text>
+          <Text style={adminStyles.statValue}>{totalVideosCount.toLocaleString()}</Text>
+          <Text style={adminStyles.statDelta}>{(liveMetrics?.totalViews ?? 0).toLocaleString()} total views</Text>
         </View>
 
         <View style={adminStyles.statCard}>
           <View style={adminStyles.statTopRow}>
-            <Text style={adminStyles.statLabel}>Likes, Comments & Replies</Text>
+            <Text style={adminStyles.statLabel}>Likes, Comments &amp; Replies</Text>
             <View style={adminStyles.statIconBox}>
               <Heart size={17} color={darkPalette.primaryLight} />
             </View>
           </View>
-          <Text style={adminStyles.statValue}>2.41M</Text>
-          <Text style={adminStyles.statDelta}>312K video replies • 184K shares</Text>
+          <Text style={adminStyles.statValue}>{totalEngagement.toLocaleString()}</Text>
+          <Text style={adminStyles.statDelta}>{totalReplies} replies • {totalShares} shares</Text>
         </View>
 
         <View style={adminStyles.statCard}>
@@ -159,8 +168,8 @@ export const DashboardView: React.FC<{
               <Mic size={17} color={darkPalette.success} />
             </View>
           </View>
-          <Text style={adminStyles.statValue}>{(16420 + voiceBios.length).toLocaleString()}</Text>
-          <Text style={adminStyles.statDelta}>89% profile adoption rate</Text>
+          <Text style={adminStyles.statValue}>{totalVoiceBiosCount.toLocaleString()}</Text>
+          <Text style={adminStyles.statDelta}>Active audio bios</Text>
         </View>
 
         <TouchableOpacity
@@ -169,23 +178,23 @@ export const DashboardView: React.FC<{
           activeOpacity={0.85}
         >
           <View style={adminStyles.statTopRow}>
-            <Text style={adminStyles.statLabel}>Reported Content & Accounts</Text>
+            <Text style={adminStyles.statLabel}>Reported Content &amp; Accounts</Text>
             <View style={[adminStyles.statIconBox, { backgroundColor: 'rgba(239, 68, 68, 0.16)' }]}>
               <AlertTriangle size={17} color={darkPalette.danger} />
             </View>
           </View>
-          <Text style={[adminStyles.statValue, { color: '#F87171' }]}>{openComplaintsCount}</Text>
+          <Text style={[adminStyles.statValue, { color: '#F87171' }]}>{reportedCount}</Text>
           <Text style={[adminStyles.statDelta, { color: '#FBBF24' }]}>Click to review open queue</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Growth Chart + Real-time Activity */}
+      {/* Live Metrics Chart + Real-time Activity */}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
         <View style={[adminStyles.panelCard, { flex: 2, minWidth: 220, maxWidth: '100%' }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
             <View>
-              <Text style={adminStyles.panelTitle}>{growthRange} Growth Statistics</Text>
-              <Text style={adminStyles.panelSubtitle}>User registrations & Moment uploads</Text>
+              <Text style={adminStyles.panelTitle}>{growthRange} Platform Breakdown</Text>
+              <Text style={adminStyles.panelSubtitle}>Live PostgreSQL totals across core features</Text>
             </View>
             <TrendingUp size={18} color={darkPalette.primaryLight} />
           </View>
@@ -194,12 +203,12 @@ export const DashboardView: React.FC<{
             {chartData.map((bar) => (
               <View key={bar.label} style={{ alignItems: 'center', flex: 1 }}>
                 <Text style={{ color: darkPalette.textSecondary, fontSize: 10, marginBottom: 4 }}>
-                  {bar.val}%
+                  {bar.val}
                 </Text>
                 <View
                   style={{
                     width: 24,
-                    height: Math.max(16, (bar.val / 100) * 105),
+                    height: Math.max(12, (bar.val / maxChartVal) * 105),
                     borderRadius: 6,
                     backgroundColor: darkPalette.primary,
                   }}
@@ -213,24 +222,38 @@ export const DashboardView: React.FC<{
         </View>
 
         <View style={[adminStyles.panelCard, { flex: 1, minWidth: 220, maxWidth: '100%' }]}>
-          <Text style={adminStyles.panelTitle}>Real-Time Platform Activity</Text>
-          <Text style={adminStyles.panelSubtitle}>Live stream from centralized backend</Text>
+          <Text style={adminStyles.panelTitle}>Recent Admin &amp; Platform Activity</Text>
+          <Text style={adminStyles.panelSubtitle}>Live audit &amp; content stream</Text>
 
-          {[
-            { t: 'New Moment uploaded by @maya.films', time: '12s ago', color: darkPalette.primaryLight },
-            { t: '300m Discovery ping in Madrid', time: '38s ago', color: darkPalette.accentCyan },
-            { t: 'Voice Bio updated by @anusha', time: '2m ago', color: darkPalette.success },
-            { t: 'Spam report flagged on @free_airdrop_99', time: '5m ago', color: darkPalette.danger },
-            { t: '142 video replies posted in last 10m', time: '8m ago', color: '#C084FC' },
-          ].map((ev, idx) => (
-            <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' }}>
-              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: ev.color }} />
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: '#FFFFFF', fontSize: 12.5 }}>{ev.t}</Text>
-                <Text style={{ color: darkPalette.textMuted, fontSize: 11 }}>{ev.time}</Text>
+          {recentLogs.length > 0 ? (
+            recentLogs.map((log, idx) => (
+              <View key={log.id || idx} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' }}>
+                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: darkPalette.accentCyan }} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: '#FFFFFF', fontSize: 12.5 }}>{log.action} • {log.targetType}</Text>
+                  <Text style={{ color: darkPalette.textMuted, fontSize: 11 }}>
+                    {log.createdAt ? new Date(log.createdAt).toLocaleString() : 'Recent'}
+                  </Text>
+                </View>
               </View>
-            </View>
-          ))}
+            ))
+          ) : videos.length > 0 ? (
+            videos.slice(0, 5).map((v) => (
+              <View key={v.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' }}>
+                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: darkPalette.primaryLight }} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: '#FFFFFF', fontSize: 12.5 }} numberOfLines={1}>
+                    Reel by @{v.username}: {v.title}
+                  </Text>
+                  <Text style={{ color: darkPalette.textMuted, fontSize: 11 }}>{v.uploadedAt}</Text>
+                </View>
+              </View>
+            ))
+          ) : (
+            <Text style={{ color: darkPalette.textMuted, fontSize: 12.5, paddingVertical: 14 }}>
+              No recent activity recorded yet.
+            </Text>
+          )}
         </View>
       </View>
     </View>
