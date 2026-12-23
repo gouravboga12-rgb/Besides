@@ -930,4 +930,60 @@ router.delete('/:id/block', authenticateToken, async (req: AuthenticatedRequest,
   }
 });
 
+// Request / perform account deletion for current authenticated user
+router.delete('/me', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.userId!;
+    await prisma.$transaction([
+      prisma.userLocation.deleteMany({ where: { userId } }),
+      prisma.user.update({
+        where: { id: userId },
+        data: {
+          status: 'blocked',
+          deletionRequestedAt: new Date(),
+          tokenVersion: { increment: 1 },
+        },
+      }),
+    ]);
+    return res.json({
+      success: true,
+      message: 'Your account has been deactivated and scheduled for deletion.',
+    });
+  } catch (error: any) {
+    return res
+      .status(500)
+      .json({ success: false, message: error?.message || 'Failed to delete account' });
+  }
+});
+
+// Submit Help & Support enquiry (stored in ContactEnquiry for Admin Panel)
+router.post('/support', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.userId!;
+    const subject = String(req.body?.subject || '').trim();
+    const message = String(req.body?.message || '').trim();
+    if (!subject || !message) {
+      return res.status(400).json({ success: false, message: 'Subject and message are required' });
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { fullName: true, username: true, email: true },
+    });
+    const enquiry = await prisma.contactEnquiry.create({
+      data: {
+        name: user?.fullName || user?.username || 'Besides User',
+        email: user?.email || 'user@besides.app',
+        subject,
+        message,
+        status: 'open',
+      },
+    });
+    return res.status(201).json({ success: true, enquiry });
+  } catch (error: any) {
+    return res
+      .status(500)
+      .json({ success: false, message: error?.message || 'Failed to submit support request' });
+  }
+});
+
 export default router;

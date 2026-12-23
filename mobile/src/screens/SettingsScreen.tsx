@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
+  TextInput,
   StyleSheet,
   TouchableOpacity,
   Switch,
@@ -15,8 +17,6 @@ import {
   Shield,
   Bell,
   MapPin,
-  Moon,
-  Globe,
   HelpCircle,
   Info,
   LogOut,
@@ -25,6 +25,7 @@ import {
   Eye,
   CheckCheck,
   MessageSquare,
+  Trash2,
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
@@ -38,7 +39,7 @@ interface SettingsScreenProps {
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout }) => {
-  const { colors, mode, setMode } = useTheme();
+  const { colors } = useTheme();
   const { user, updateUser } = useAuth();
 
   const [isPrivateAccount, setIsPrivateAccount] = useState(
@@ -59,6 +60,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
   // Blocked Users Modal
   const [showBlockedModal, setShowBlockedModal] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState<any[]>([]);
+
+  // Account & Delete Account Modal
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [accountError, setAccountError] = useState('');
+
+  // Help & Support Modal
+  const [showSupportModal, setShowSupportModal] = useState(false);
+  const [supportSubject, setSupportSubject] = useState('');
+  const [supportMessage, setSupportMessage] = useState('');
+  const [sendingSupport, setSendingSupport] = useState(false);
+  const [supportFeedback, setSupportFeedback] = useState('');
+
+  // About Besides Modal
+  const [showAboutModal, setShowAboutModal] = useState(false);
 
   useEffect(() => {
     chatApi
@@ -111,10 +128,40 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
     }
   };
 
-  const handleThemeCycle = () => {
-    if (mode === 'dark') setMode('light');
-    else if (mode === 'light') setMode('system');
-    else setMode('dark');
+  const handleDeleteAccount = async () => {
+    setDeletingAccount(true);
+    setAccountError('');
+    try {
+      await api.delete('/users/me');
+      setShowAccountModal(false);
+      onLogout();
+    } catch (err: any) {
+      setAccountError(err?.response?.data?.message || 'Failed to delete account. Please try again.');
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
+  const handleSubmitSupport = async () => {
+    if (!supportSubject.trim() || !supportMessage.trim()) {
+      setSupportFeedback('Please enter both a subject and message.');
+      return;
+    }
+    setSendingSupport(true);
+    setSupportFeedback('');
+    try {
+      await api.post('/users/support', {
+        subject: supportSubject.trim(),
+        message: supportMessage.trim(),
+      });
+      setSupportSubject('');
+      setSupportMessage('');
+      setSupportFeedback('Support request sent! Our team will review it shortly.');
+    } catch (err: any) {
+      setSupportFeedback(err?.response?.data?.message || 'Failed to send request.');
+    } finally {
+      setSendingSupport(false);
+    }
   };
 
   return (
@@ -127,7 +174,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
       </View>
 
       <ScrollView style={styles.scrollList} showsVerticalScrollIndicator={false}>
-        <TouchableOpacity style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}>
+        <TouchableOpacity
+          style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}
+          onPress={() => {
+            setConfirmDeleteAccount(false);
+            setAccountError('');
+            setShowAccountModal(true);
+          }}
+        >
           <View style={styles.iconLabelRow}>
             <User size={18} color={colors.text} style={styles.rowIcon} />
             <Text style={[styles.rowLabel, { color: colors.text }]}>
@@ -290,29 +344,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
 
         <TouchableOpacity
           style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}
-          onPress={handleThemeCycle}
+          onPress={() => {
+            setSupportFeedback('');
+            setShowSupportModal(true);
+          }}
         >
-          <View style={styles.iconLabelRow}>
-            <Moon size={18} color={colors.text} style={styles.rowIcon} />
-            <Text style={[styles.rowLabel, { color: colors.text }]}>Theme</Text>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={[styles.themeValueText, { color: colors.primary }]}>
-              {mode.charAt(0).toUpperCase() + mode.slice(1)}
-            </Text>
-            <ChevronRight size={18} color={colors.textSecondary} />
-          </View>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}>
-          <View style={styles.iconLabelRow}>
-            <Globe size={18} color={colors.text} style={styles.rowIcon} />
-            <Text style={[styles.rowLabel, { color: colors.text }]}>Language</Text>
-          </View>
-          <ChevronRight size={18} color={colors.textSecondary} />
-        </TouchableOpacity>
-
-        <TouchableOpacity style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}>
           <View style={styles.iconLabelRow}>
             <HelpCircle size={18} color={colors.text} style={styles.rowIcon} />
             <Text style={[styles.rowLabel, { color: colors.text }]}>Help &amp; Support</Text>
@@ -320,12 +356,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
           <ChevronRight size={18} color={colors.textSecondary} />
         </TouchableOpacity>
 
-        <TouchableOpacity style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}>
+        <TouchableOpacity
+          style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}
+          onPress={() => setShowAboutModal(true)}
+        >
           <View style={styles.iconLabelRow}>
             <Info size={18} color={colors.text} style={styles.rowIcon} />
             <Text style={[styles.rowLabel, { color: colors.text }]}>About Besides</Text>
           </View>
-          <Text style={[styles.versionText, { color: colors.textMuted }]}>v1.0.0 (MVP)</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={[styles.versionText, { color: colors.textMuted, marginRight: 4 }]}>v1.0.0</Text>
+            <ChevronRight size={18} color={colors.textSecondary} />
+          </View>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -338,6 +380,216 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
           </View>
         </TouchableOpacity>
       </ScrollView>
+
+      {/* Account & Delete Account Modal */}
+      <MobileModal
+        visible={showAccountModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowAccountModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Account Details</Text>
+              <TouchableOpacity onPress={() => setShowAccountModal(false)}>
+                <X size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <View style={{ marginBottom: 16 }}>
+              <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Username</Text>
+              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700', marginBottom: 10 }}>
+                @{user?.username || 'user'}
+              </Text>
+              <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Email</Text>
+              <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600', marginBottom: 10 }}>
+                {user?.email || 'Not set'}
+              </Text>
+              <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Privacy</Text>
+              <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600' }}>
+                {isPrivateAccount ? 'Private Account' : 'Public Account'}
+              </Text>
+            </View>
+
+            {accountError ? (
+              <Text style={{ color: '#EF4444', fontSize: 12.5, marginBottom: 10 }}>{accountError}</Text>
+            ) : null}
+
+            {!confirmDeleteAccount ? (
+              <TouchableOpacity
+                onPress={() => setConfirmDeleteAccount(true)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingVertical: 12,
+                  borderRadius: 12,
+                  backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(239, 68, 68, 0.4)',
+                }}
+              >
+                <Trash2 size={16} color="#EF4444" style={{ marginRight: 8 }} />
+                <Text style={{ color: '#EF4444', fontSize: 14, fontWeight: '700' }}>Delete Account</Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', borderRadius: 12, padding: 12 }}>
+                <Text style={{ color: '#FCA5A5', fontSize: 12.5, marginBottom: 10, lineHeight: 18 }}>
+                  Are you sure? Your account will be deactivated immediately, active sessions will be logged out, and your profile will be scheduled for deletion.
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <TouchableOpacity
+                    onPress={() => setConfirmDeleteAccount(false)}
+                    disabled={deletingAccount}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 10,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      backgroundColor: 'rgba(255,255,255,0.08)',
+                    }}
+                  >
+                    <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={handleDeleteAccount}
+                    disabled={deletingAccount}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 10,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      backgroundColor: '#EF4444',
+                    }}
+                  >
+                    {deletingAccount ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>Confirm Delete</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
+        </View>
+      </MobileModal>
+
+      {/* Help & Support Modal */}
+      <MobileModal
+        visible={showSupportModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowSupportModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Help &amp; Support</Text>
+              <TouchableOpacity onPress={() => setShowSupportModal(false)}>
+                <X size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              value={supportSubject}
+              onChangeText={setSupportSubject}
+              placeholder="Subject (e.g., Video upload issue, Account help)"
+              placeholderTextColor={colors.textMuted}
+              style={{
+                backgroundColor: colors.background,
+                color: colors.text,
+                borderWidth: 1,
+                borderColor: colors.cardBorder,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                fontSize: 13.5,
+                marginBottom: 10,
+              }}
+            />
+            <TextInput
+              value={supportMessage}
+              onChangeText={setSupportMessage}
+              placeholder="Describe how we can help..."
+              placeholderTextColor={colors.textMuted}
+              multiline
+              numberOfLines={4}
+              style={{
+                backgroundColor: colors.background,
+                color: colors.text,
+                borderWidth: 1,
+                borderColor: colors.cardBorder,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                fontSize: 13.5,
+                minHeight: 96,
+                textAlignVertical: 'top',
+                marginBottom: 10,
+              }}
+            />
+            {supportFeedback ? (
+              <Text
+                style={{
+                  color: supportFeedback.startsWith('Support request sent') ? '#10B981' : '#FCA5A5',
+                  fontSize: 12.5,
+                  marginBottom: 10,
+                }}
+              >
+                {supportFeedback}
+              </Text>
+            ) : null}
+            <TouchableOpacity
+              onPress={handleSubmitSupport}
+              disabled={sendingSupport}
+              style={{
+                backgroundColor: colors.primary,
+                paddingVertical: 12,
+                borderRadius: 12,
+                alignItems: 'center',
+              }}
+            >
+              {sendingSupport ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>Send Support Request</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </MobileModal>
+
+      {/* About Besides Modal */}
+      <MobileModal
+        visible={showAboutModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowAboutModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>About Besides</Text>
+              <TouchableOpacity onPress={() => setShowAboutModal(false)}>
+                <X size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: colors.text, fontSize: 15, fontWeight: '800', marginBottom: 4 }}>
+              Besides — Social Video &amp; Nearby Discovery
+            </Text>
+            <Text style={{ color: colors.textMuted, fontSize: 12.5, marginBottom: 12 }}>
+              Version 1.0.0
+            </Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 10 }}>
+              Share Moments, react with 60-second Video Replies, connect via real-time Chat, and discover creators nearby with privacy-first randomized locations.
+            </Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 12.5, lineHeight: 18 }}>
+              • Privacy: Your exact GPS is only shown to you; others see a randomized nearby offset when Location Visibility is enabled.{'\n'}
+              • Community Guidelines: Respect creators, zero harassment, spam, or harmful content.
+            </Text>
+          </View>
+        </View>
+      </MobileModal>
 
       {/* Blocked Users Modal */}
       <MobileModal
