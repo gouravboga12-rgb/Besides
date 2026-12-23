@@ -213,6 +213,11 @@ router.patch('/users/:id', requireAdmin, async (req: Request, res: Response) => 
       include: { profile: true },
     });
     invalidateUserAuthCache(id);
+    try {
+      req.app.locals.io?.to(`user:${id}`)?.emit('auth:session_revoked', {
+        reason: 'SESSION_REVOKED',
+      });
+    } catch {}
     await logAdminAction(
       req,
       `USER_UPDATED (${status || 'profile'})`,
@@ -236,6 +241,11 @@ router.post('/users/:id/revoke-sessions', requireAdmin, async (req: Request, res
       select: { id: true, username: true, tokenVersion: true },
     });
     invalidateUserAuthCache(id);
+    try {
+      req.app.locals.io?.to(`user:${id}`)?.emit('auth:session_revoked', {
+        reason: 'SESSION_REVOKED',
+      });
+    } catch {}
     await logAdminAction(
       req,
       'SESSION_REVOKED',

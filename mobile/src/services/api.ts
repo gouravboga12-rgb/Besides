@@ -49,6 +49,28 @@ api.interceptors.request.use((config) => {
 
 let storedToken: string | null = null;
 let storedAdminKey: string = '';
+let sessionRevokedHandler: (() => void) | null = null;
+
+export const setSessionRevokedHandler = (handler: (() => void) | null) => {
+  sessionRevokedHandler = handler;
+};
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const code = error?.response?.data?.code;
+    if (
+      sessionRevokedHandler &&
+      storedToken &&
+      ((status === 401 && (code === 'SESSION_REVOKED' || code === 'ACCOUNT_NOT_FOUND')) ||
+        (status === 403 && (code === 'ACCOUNT_BLOCKED' || code === 'ACCOUNT_SUSPENDED')))
+    ) {
+      sessionRevokedHandler();
+    }
+    return Promise.reject(error);
+  }
+);
 
 export const setAuthToken = (token: string | null) => {
   storedToken = token;

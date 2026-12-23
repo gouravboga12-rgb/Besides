@@ -44,7 +44,7 @@ export const authenticateToken = (req: AuthenticatedRequest, res: Response, next
           return res.status(403).json({ success: false, code: 'ACCOUNT_SUSPENDED', message: 'Your account is currently suspended.' });
         }
       }
-      if (typeof decoded.tokenVersion === 'number' && decoded.tokenVersion !== state.tokenVersion) {
+      if ((decoded.tokenVersion ?? 1) !== state.tokenVersion) {
         return res.status(401).json({ success: false, code: 'SESSION_REVOKED', message: 'Session was revoked. Please log in again.' });
       }
     } catch {

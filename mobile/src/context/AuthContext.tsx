@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Platform } from 'react-native';
-import api, { setAuthToken } from '../services/api';
+import api, { getSyncSocket, setAuthToken, setSessionRevokedHandler } from '../services/api';
 import { AccountChoiceItem } from '../components/AccountChooserModal';
 
 export interface UserLocationPayload {
@@ -512,6 +512,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPendingAccountChoice(null);
     clearStoredSession();
   };
+
+  useEffect(() => {
+    setSessionRevokedHandler(() => {
+      logout();
+    });
+    return () => setSessionRevokedHandler(null);
+  }, []);
+
+  useEffect(() => {
+    if (!user?.id || !token) return;
+    const socket = getSyncSocket();
+    const onRevoked = () => {
+      logout();
+    };
+    socket.on('auth:session_revoked', onRevoked);
+    return () => {
+      socket.off('auth:session_revoked', onRevoked);
+    };
+  }, [user?.id, token]);
 
   const updateUser = (updated: Partial<User>) => {
     setUser((prev) => {
