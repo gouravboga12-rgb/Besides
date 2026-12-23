@@ -11,6 +11,11 @@ import { getBatchRelationshipMap, getBlockedUserIds } from '../services/follow.s
 import { getCachedAppConfig } from '../services/configCache';
 import { mixVideoWithMusic } from '../utils/mediaMixer';
 import { enqueueVideoOptimization } from '../utils/videoOptimizer';
+import {
+  getUserAffinityProfile,
+  rankForYouFeed,
+  rankVideoReplies,
+} from '../services/recommendation.service';
 
 const router = Router();
 
@@ -105,7 +110,7 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
       new Set(videos.map((v) => v.musicTrackId).filter((id): id is string => Boolean(id)))
     );
 
-    const [userLikes, userSaves, musicRows, relationshipMap, appConfig] = await Promise.all([
+    const [userLikes, userSaves, musicRows, relationshipMap, appConfig, affinityProfile] = await Promise.all([
       currentUserId && videoIds.length > 0
         ? prisma.videoLike.findMany({
             where: { userId: currentUserId, videoId: { in: videoIds } },
@@ -129,6 +134,7 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
         videos.map((v) => v.userId)
       ),
       getCachedAppConfig(),
+      feedType === 'following' ? Promise.resolve(null) : getUserAffinityProfile(currentUserId),
     ]);
 
     const likedVideoIds = new Set(userLikes.map((l) => l.videoId));
@@ -136,9 +142,13 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
     const followingUserIds = followingSet;
     const musicMap = new Map(musicRows.map((m) => [m.id, m]));
     const algo = appConfig.algorithm;
+    const rankedRawVideos =
+      feedType === 'following' || !affinityProfile
+        ? videos
+        : rankForYouFeed(videos, affinityProfile, algo, followingUserIds, randomize);
     const decayRate = 100 / Math.max(1, algo.recencyDecayHours || 48);
 
-    const formatted = videos.map((v) => {
+    const formatted = rankedRawVideos.map((v) => {
       const ageHours = Math.max(0, (Date.now() - new Date(v.createdAt).getTime()) / (1000 * 60 * 60));
       const freshnessBoost = Math.max(0, 100 - ageHours * decayRate);
       const followBoost = followingUserIds.has(v.userId) ? 25 * (algo.locationBoostWeight || 1) : 0;
@@ -178,8 +188,8 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
         shareCount: v.shareCount,
         createdAt: v.createdAt,
         user: v.user,
-        hashtags: v.hashtags.map((h) => h.hashtag.name),
-        taggedUsers: (v.tags || []).map((t) => t.taggedUser),
+        hashtags: v.hashtags.map((h: any) => h.hashtag.name),
+        taggedUsers: (v.tags || []).map((t: any) => t.taggedUser),
         isLiked: likedVideoIds.has(v.id),
         isSaved: savedVideoIds.has(v.id),
         isFollowing: rel?.isFollowing ?? followingUserIds.has(v.userId),
@@ -864,8 +874,9 @@ router.get('/:videoId/replies', optionalAuthenticateToken, async (req: Authentic
       },
     });
 
+    const sortMode = String(req.query.sort || 'recommended');
     const replyIds = replies.map((r) => r.id);
-    const [relMap, allReplyLikes] = await Promise.all([
+    const [relMap, allReplyLikes, parentVideo, appConfig] = await Promise.all([
       getBatchRelationshipMap(
         viewerId,
         replies.map((r) => r.userId)
@@ -876,6 +887,11 @@ router.get('/:videoId/replies', optionalAuthenticateToken, async (req: Authentic
             select: { videoReplyId: true, userId: true },
           })
         : Promise.resolve([]),
+      prisma.video.findUnique({
+        where: { id: videoId },
+        select: { title: true, caption: true, category: true },
+      }),
+      getCachedAppConfig(),
     ]);
 const likeCountMap = new Map<string, number>();
 const likedByViewer = new Set<string>();
@@ -908,7 +924,10 @@ const formatted = replies.map((r) => {
   };
 });
 
-return res.json({ success: true, replies: formatted });
+const parentText = `${parentVideo?.title || ''} ${parentVideo?.caption || ''} ${parentVideo?.category || ''}`;
+const rankedReplies = rankVideoReplies(formatted, parentText, appConfig.algorithm, sortMode);
+
+return res.json({ success: true, replies: rankedReplies, sort: sortMode });
   } catch (error: any) {
   return res.status(500).json({ success: false, message: 'Failed to load video replies' });
 }

@@ -25,12 +25,13 @@ import {
   Eye,
   CheckCheck,
   MessageSquare,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import api, { updateAccountPrivacy } from '../services/api';
+import api, { fetchMyInterests, updateAccountPrivacy, updateMyInterests } from '../services/api';
 import { chatApi } from '../services/chatApi';
 
 interface SettingsScreenProps {
@@ -77,6 +78,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
   // About Besides Modal
   const [showAboutModal, setShowAboutModal] = useState(false);
 
+  // Interests & Categories Modal
+  const INTEREST_OPTIONS = [
+    'Travel', 'Food', 'Fashion', 'Fitness', 'Music', 'Comedy',
+    'Tech', 'Gaming', 'Art', 'Lifestyle', 'Sports', 'News',
+  ];
+  const [showInterestsModal, setShowInterestsModal] = useState(false);
+  const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
+  const [savingInterests, setSavingInterests] = useState(false);
+  const [interestsFeedback, setInterestsFeedback] = useState('');
+
   useEffect(() => {
     chatApi
       .getSettings()
@@ -99,6 +110,32 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
   const openBlockedUsers = () => {
     setShowBlockedModal(true);
     chatApi.getBlockedUsers().then(setBlockedUsers).catch(() => {});
+  };
+
+  const openInterestsModal = () => {
+    setInterestsFeedback('');
+    setShowInterestsModal(true);
+    fetchMyInterests().then(setSelectedInterests).catch(() => {});
+  };
+
+  const toggleInterestChip = (cat: string) => {
+    setSelectedInterests((prev) =>
+      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+    );
+  };
+
+  const handleSaveInterests = async () => {
+    setSavingInterests(true);
+    setInterestsFeedback('');
+    try {
+      const saved = await updateMyInterests(selectedInterests);
+      setSelectedInterests(saved);
+      setInterestsFeedback('Saved! Your For You feed will use these categories.');
+    } catch {
+      setInterestsFeedback('Failed to save interests.');
+    } finally {
+      setSavingInterests(false);
+    }
   };
 
   const handleUnblock = async (targetId: string) => {
@@ -187,6 +224,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
             <Text style={[styles.rowLabel, { color: colors.text }]}>
               Account (@{user?.username || 'user'})
             </Text>
+          </View>
+          <ChevronRight size={18} color={colors.textSecondary} />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}
+          onPress={openInterestsModal}
+        >
+          <View style={styles.iconLabelRow}>
+            <Sparkles size={18} color="#EC4899" style={styles.rowIcon} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.rowLabel, { color: colors.text }]}>Interests &amp; Categories</Text>
+              <Text style={[styles.subLabel, { color: colors.textSecondary }]}>
+                Customize topics shown on your For You Reels feed
+              </Text>
+            </View>
           </View>
           <ChevronRight size={18} color={colors.textSecondary} />
         </TouchableOpacity>
@@ -380,6 +433,78 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
           </View>
         </TouchableOpacity>
       </ScrollView>
+
+      {/* Interests & Categories Modal */}
+      <MobileModal
+        visible={showInterestsModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowInterestsModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Interests &amp; Categories</Text>
+              <TouchableOpacity onPress={() => setShowInterestsModal(false)}>
+                <X size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: colors.textSecondary, fontSize: 12.5, marginBottom: 12 }}>
+              Select topics you want to see more of on your For You feed:
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+              {INTEREST_OPTIONS.map((cat) => {
+                const active = selectedInterests.includes(cat);
+                return (
+                  <TouchableOpacity
+                    key={cat}
+                    onPress={() => toggleInterestChip(cat)}
+                    style={{
+                      paddingHorizontal: 13,
+                      paddingVertical: 8,
+                      borderRadius: 18,
+                      borderWidth: 1,
+                      borderColor: active ? colors.primary : colors.cardBorder,
+                      backgroundColor: active ? 'rgba(224, 40, 125, 0.22)' : colors.background,
+                    }}
+                  >
+                    <Text style={{ color: active ? '#FFFFFF' : colors.textSecondary, fontSize: 13, fontWeight: '700' }}>
+                      {cat}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {interestsFeedback ? (
+              <Text
+                style={{
+                  color: interestsFeedback.startsWith('Saved') ? '#10B981' : '#FCA5A5',
+                  fontSize: 12.5,
+                  marginBottom: 10,
+                }}
+              >
+                {interestsFeedback}
+              </Text>
+            ) : null}
+            <TouchableOpacity
+              onPress={handleSaveInterests}
+              disabled={savingInterests}
+              style={{
+                backgroundColor: colors.primary,
+                paddingVertical: 12,
+                borderRadius: 12,
+                alignItems: 'center',
+              }}
+            >
+              {savingInterests ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>Save Interests</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </MobileModal>
 
       {/* Account & Delete Account Modal */}
       <MobileModal

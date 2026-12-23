@@ -70,6 +70,7 @@ import {
   toggleLikeVideo,
   toggleLikeVideoReply,
   toggleSaveVideo,
+  trackInteractionEvent,
   trackVideoView,
   unfollowUser,
   updateReelMetadata,
@@ -512,6 +513,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 85 }).current;
+  const activeReelStartRef = useRef<number>(Date.now());
+  const prevTrackedReelIdRef = useRef<string | null>(null);
+  const progressRef = useRef<number>(0);
+
+  useEffect(() => {
+    const activeReel = videos[currentIndex];
+    const prevId = prevTrackedReelIdRef.current;
+    if (prevId && prevId !== activeReel?.id) {
+      const elapsedSec = Math.max(0, (Date.now() - activeReelStartRef.current) / 1000);
+      if (elapsedSec < 2.5 && progressRef.current < 0.25) {
+        trackInteractionEvent({ targetType: 'video', targetId: prevId, eventType: 'skip', watchDuration: elapsedSec });
+      } else {
+        trackInteractionEvent({ targetType: 'video', targetId: prevId, eventType: 'watch_duration', watchDuration: elapsedSec });
+        if (progressRef.current >= 0.85) {
+          trackInteractionEvent({ targetType: 'video', targetId: prevId, eventType: 'complete', watchDuration: elapsedSec });
+        }
+      }
+    }
+    if (activeReel?.id && activeReel.id !== prevId && isVisible) {
+      prevTrackedReelIdRef.current = activeReel.id;
+      activeReelStartRef.current = Date.now();
+      progressRef.current = 0;
+      trackInteractionEvent({ targetType: 'video', targetId: activeReel.id, eventType: 'impression' });
+      trackInteractionEvent({ targetType: 'video', targetId: activeReel.id, eventType: 'start' });
+    }
+  }, [currentIndex, videos[currentIndex]?.id, isVisible]);
+
   const viewabilityTimerRef = useRef<any>(null);
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: any[] }) => {
     if (viewableItems && viewableItems.length > 0 && typeof viewableItems[0].index === 'number') {
@@ -1169,7 +1197,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               setBufferingById((prev) => (prev[item.id] ? { ...prev, [item.id]: false } : prev));
               const el = e?.currentTarget;
               if (el && el.duration > 0 && Number.isFinite(el.duration)) {
-                setPlaybackProgress(Math.min(1, Math.max(0, el.currentTime / el.duration)));
+                const p = Math.min(1, Math.max(0, el.currentTime / el.duration));
+                progressRef.current = Math.max(progressRef.current, p);
+                setPlaybackProgress(p);
               }
             }}
             style={{

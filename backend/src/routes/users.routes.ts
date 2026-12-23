@@ -986,4 +986,50 @@ router.post('/support', authenticateToken, async (req: AuthenticatedRequest, res
   }
 });
 
+// Get current user's saved interests / categories
+router.get('/me/interests', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.userId!;
+    const rows = await prisma.userInterest.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'asc' },
+      select: { category: true, weight: true },
+    });
+    return res.json({ success: true, interests: rows.map((r) => r.category) });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error?.message || 'Failed to load interests' });
+  }
+});
+
+// Replace current user's interests / categories (synced from Settings)
+router.put('/me/interests', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.userId!;
+    const raw = Array.isArray(req.body?.interests) ? req.body.interests : [];
+    const clean = Array.from(
+      new Set(
+        raw
+          .map((item: any) => String(item || '').trim())
+          .filter((item: string) => item.length > 0 && item.length <= 40)
+      )
+    ).slice(0, 15) as string[];
+
+    await prisma.$transaction([
+      prisma.userInterest.deleteMany({ where: { userId } }),
+      ...(clean.length > 0
+        ? [
+            prisma.userInterest.createMany({
+              data: clean.map((category) => ({ userId, category, weight: 1.0 })),
+              skipDuplicates: true,
+            }),
+          ]
+        : []),
+    ]);
+
+    return res.json({ success: true, interests: clean });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error?.message || 'Failed to update interests' });
+  }
+});
+
 export default router;

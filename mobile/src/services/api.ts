@@ -676,4 +676,43 @@ export const uploadToPresignedUrlWithRetry = async (
   throw lastError || new Error('Direct S3 upload failed');
 };
 
+export const trackInteractionEvent = (event: {
+  targetType?: 'video' | 'reply' | 'comment' | 'user' | 'search' | 'hashtag';
+  targetId: string;
+  eventType:
+    | 'impression'
+    | 'start'
+    | 'watch_duration'
+    | 'skip'
+    | 'complete'
+    | 'rewatch'
+    | 'like'
+    | 'save'
+    | 'share'
+    | 'follow'
+    | 'reply_open'
+    | 'reply_watch'
+    | 'reply_create'
+    | 'search_query'
+    | 'search_click'
+    | 'not_interested'
+    | 'report';
+  watchDuration?: number;
+  videoDuration?: number;
+  metadata?: any;
+}) => {
+  if (!event?.targetId) return;
+  api.post('/events/track', event).catch(() => {});
+};
+
+export const fetchMyInterests = async (): Promise<string[]> => {
+  const res = await api.get('/users/me/interests');
+  return Array.isArray(res.data?.interests) ? res.data.interests : [];
+};
+
+export const updateMyInterests = async (interests: string[]): Promise<string[]> => {
+  const res = await api.put('/users/me/interests', { interests });
+  return Array.isArray(res.data?.interests) ? res.data.interests : interests;
+};
+
 export default api;

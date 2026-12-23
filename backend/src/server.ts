@@ -19,10 +19,12 @@ import storiesRoutes from './routes/stories.routes';
 import adminRoutes from './routes/admin.routes';
 import notificationsRoutes from './routes/notifications.routes';
 import followRequestsRoutes from './routes/followRequests.routes';
+import eventsRoutes from './routes/events.routes';
 import { setupSocketHandlers } from './sockets/chat.socket';
 import { backfillMissingUsernames } from './utils/backfillUsernames';
 import { ensureDemoCreators } from './utils/ensureDemoCreators';
 import { initDatabasePragmas } from './prisma';
+import { initRecommendationIndexes } from './services/recommendation.service';
 import { syncAllFollowCounters } from './services/follow.service';
 import { ensureDefaultPlatformConfigs, getCachedAppConfig } from './services/configCache';
 
@@ -102,6 +104,7 @@ app.use('/api/stories', storiesRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/follow-requests', followRequestsRoutes);
+app.use('/api/events', eventsRoutes);
 
 // Setup WebSockets & expose online user set to REST routes
 const { onlineUserIds } = setupSocketHandlers(io);
@@ -117,6 +120,7 @@ const PORT = process.env.PORT || 5000;
 
 server.listen(PORT, async () => {
   await initDatabasePragmas();
+  await initRecommendationIndexes();
   await ensureDefaultPlatformConfigs().catch((err) =>
     console.warn('Config seed warning:', err?.message || err)
   );

@@ -584,6 +584,13 @@ router.put('/algorithm', requireAdmin, async (req: Request, res: Response) => {
       locationBoostWeight = 1.2,
       diversityPenalty = 0.3,
       preventDuplicates = true,
+      replyLikeWeight = 2.0,
+      replyFreshnessHours = 72,
+      replyRelevanceWeight = 1.8,
+      searchKeywordWeight = 2.0,
+      searchExactMatchBoost = 5.0,
+      searchFreshnessWeight = 0.8,
+      explorationBoost = 1.4,
     } = req.body;
 
     const created = await prisma.$transaction(async (tx) => {
@@ -599,6 +606,13 @@ router.put('/algorithm', requireAdmin, async (req: Request, res: Response) => {
           locationBoostWeight: Number(locationBoostWeight),
           diversityPenalty: Number(diversityPenalty),
           preventDuplicates: Boolean(preventDuplicates),
+          replyLikeWeight: Number(replyLikeWeight),
+          replyFreshnessHours: Number(replyFreshnessHours),
+          replyRelevanceWeight: Number(replyRelevanceWeight),
+          searchKeywordWeight: Number(searchKeywordWeight),
+          searchExactMatchBoost: Number(searchExactMatchBoost),
+          searchFreshnessWeight: Number(searchFreshnessWeight),
+          explorationBoost: Number(explorationBoost),
           isActive: true,
         },
       });
@@ -1172,6 +1186,10 @@ router.get('/analytics', requireAdmin, async (req: Request, res: Response) => {
       videoAgg,
       topCreators,
       chatMediaCount,
+      impressions,
+      completions,
+      skips,
+      modelRuns,
     ] = await Promise.all([
       prisma.user.count(),
       prisma.user.count({ where: createdFilter ? { createdAt: createdFilter } : undefined }),
@@ -1193,13 +1211,23 @@ router.get('/analytics', requireAdmin, async (req: Request, res: Response) => {
         select: { id: true, username: true, fullName: true, followerCount: true, _count: { select: { videos: true } } },
       }),
       prisma.chatMedia.count(),
+      prisma.interactionEvent.count({ where: { eventType: 'impression', ...(createdFilter ? { createdAt: createdFilter } : {}) } }),
+      prisma.interactionEvent.count({ where: { eventType: 'complete', ...(createdFilter ? { createdAt: createdFilter } : {}) } }),
+      prisma.interactionEvent.count({ where: { eventType: 'skip', ...(createdFilter ? { createdAt: createdFilter } : {}) } }),
+      prisma.recommendationModelRun.findMany({ orderBy: { trainedAt: 'desc' }, take: 6 }),
     ]);
+
+    const [
+      totalUsersFinal,
+    ] = [totalUsers];
+    const completionRate = impressions > 0 ? Math.round((completions / impressions) * 1000) / 10 : 0;
+    const skipRate = impressions > 0 ? Math.round((skips / impressions) * 1000) / 10 : 0;
 
     return res.json({
       success: true,
       range,
       metrics: {
-        totalUsers,
+        totalUsers: totalUsersFinal,
         newUsers,
         suspendedUsers,
         blockedUsers,
@@ -1213,7 +1241,13 @@ router.get('/analytics', requireAdmin, async (req: Request, res: Response) => {
         totalLikes: videoAgg._sum.likeCount || 0,
         totalShares: videoAgg._sum.shareCount || 0,
         chatMediaCount,
+        impressions,
+        completions,
+        skips,
+        completionRate,
+        skipRate,
       },
+      modelRuns,
       topCreators,
     });
   } catch (error: any) {

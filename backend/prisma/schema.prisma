@@ -59,6 +59,8 @@ model User {
   searchHistories   SearchHistory[]
   userLocation      UserLocation?
   taggedInVideos    VideoTag[]           @relation("TaggedUserInVideo")
+  interests         UserInterest[]
+  interactionEvents InteractionEvent[]
 
   @@index([email])
   @@index([phone])
@@ -604,21 +606,73 @@ model MapsRadiusOption {
 }
 
 model AlgorithmConfig {
-  id                  String   @id @default(uuid())
-  name                String   @default("Production Ranking")
-  likeWeight          Float    @default(1.5)
-  replyWeight         Float    @default(2.5)
-  shareWeight         Float    @default(3.0)
-  viewWeight          Float    @default(0.2)
-  recencyDecayHours   Int      @default(48)
-  locationBoostWeight Float    @default(1.2)
-  diversityPenalty    Float    @default(0.3)
-  preventDuplicates   Boolean  @default(true)
-  isActive            Boolean  @default(true)
-  savedByAdminId      String?
-  createdAt           DateTime @default(now())
+  id                    String   @id @default(uuid())
+  name                  String   @default("Production Ranking")
+  likeWeight            Float    @default(1.5)
+  replyWeight           Float    @default(2.5)
+  shareWeight           Float    @default(3.0)
+  viewWeight            Float    @default(0.2)
+  recencyDecayHours     Int      @default(48)
+  locationBoostWeight   Float    @default(1.2)
+  diversityPenalty      Float    @default(0.3)
+  preventDuplicates     Boolean  @default(true)
+  replyLikeWeight       Float    @default(2.0)
+  replyFreshnessHours   Int      @default(72)
+  replyRelevanceWeight  Float    @default(1.8)
+  searchKeywordWeight   Float    @default(2.0)
+  searchExactMatchBoost Float    @default(5.0)
+  searchFreshnessWeight Float    @default(0.8)
+  explorationBoost      Float    @default(1.4)
+  modelVersion          String   @default("rule-v2-pg")
+  isActive              Boolean  @default(true)
+  savedByAdminId        String?
+  createdAt             DateTime @default(now())
 
   @@index([isActive, createdAt])
+}
+
+model UserInterest {
+  id        String   @id @default(uuid())
+  userId    String
+  category  String
+  weight    Float    @default(1.0)
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category])
+  @@index([category])
+}
+
+model InteractionEvent {
+  id            String   @id @default(uuid())
+  userId        String?
+  sessionId     String?
+  targetType    String   // "video" | "reply" | "comment" | "user" | "search" | "hashtag"
+  targetId      String
+  eventType     String   // "impression" | "start" | "watch_duration" | "skip" | "complete" | "rewatch" | "like" | "save" | "share" | "follow" | "reply_open" | "reply_watch" | "reply_create" | "search_query" | "search_click" | "not_interested" | "report"
+  watchDuration Float?
+  videoDuration Float?
+  metadata      String?
+  createdAt     DateTime @default(now())
+
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([targetType, targetId, eventType])
+  @@index([eventType, createdAt])
+}
+
+model RecommendationModelRun {
+  id           String   @id @default(uuid())
+  modelName    String   // "for_you" | "reply_ranking" | "search_ranking"
+  modelVersion String
+  status       String   @default("active") // "active" | "training" | "failed"
+  metricsJson  String?
+  errorMessage String?
+  trainedAt    DateTime @default(now())
+
+  @@index([modelName, trainedAt])
 }
 
 model PlatformSetting {

@@ -316,6 +316,22 @@ router.post('/register', async (req: Request, res: Response) => {
       },
     });
 
+    // Save signup interests in PostgreSQL for cold-start For You recommendations
+    const rawInterests = Array.isArray(req.body?.interests) ? req.body.interests : [];
+    const cleanInterests = Array.from(
+      new Set(
+        rawInterests
+          .map((item: any) => String(item || '').trim())
+          .filter((item: string) => item.length > 0 && item.length <= 40)
+      )
+    ).slice(0, 15) as string[];
+    if (cleanInterests.length > 0) {
+      await prisma.userInterest.createMany({
+        data: cleanInterests.map((category) => ({ userId: user.id, category, weight: 1.0 })),
+        skipDuplicates: true,
+      });
+    }
+
     const tokens = generateTokens(user.id, user.username, user.email);
 
     return res.status(201).json({

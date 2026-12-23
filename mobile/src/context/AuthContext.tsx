@@ -87,6 +87,7 @@ interface AuthContextType {
     password: string;
     otpCode?: string;
     location?: UserLocationPayload | null;
+    interests?: string[];
   }) => Promise<AuthResult>;
   startGoogleAuth: (flow: 'login' | 'signup') => Promise<AuthResult>;
   completeGoogleSignup: (payload: {
@@ -363,6 +364,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     password: string;
     otpCode?: string;
     location?: UserLocationPayload | null;
+    interests?: string[];
   }): Promise<AuthResult> => {
     setIsLoading(true);
     try {

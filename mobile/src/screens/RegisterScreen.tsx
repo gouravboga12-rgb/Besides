@@ -206,6 +206,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
       password,
       otpCode: otpCode.trim(),
       location: locationValue,
+      interests: selectedInterests,
     });
     if (res.success) {
       onRegisterSuccess();
