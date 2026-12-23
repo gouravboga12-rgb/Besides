@@ -230,11 +230,20 @@ export const adminStyles = StyleSheet.create({
   },
   modalOverlay: {
     ...StyleSheet.absoluteFillObject,
+    ...(Platform.OS === 'web'
+      ? {
+          position: 'fixed' as any,
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+        }
+      : {}),
     backgroundColor: 'rgba(6, 4, 11, 0.82)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
-    zIndex: 200,
+    zIndex: 9999,
   },
   modalBox: {
     width: '100%',
