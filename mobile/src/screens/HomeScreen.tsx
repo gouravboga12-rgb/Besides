@@ -12,6 +12,7 @@ import {
   FlatList,
   Platform,
   PanResponder,
+  RefreshControl,
   Animated,
   TextInput,
   Switch,
@@ -131,6 +132,64 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   // Dedicated real Reels feed (zero dummy images/reels)
   const [videos, setVideos] = useState<any[]>([]);
   const [loadingFeed, setLoadingFeed] = useState<boolean>(true);
+  const [refreshingFeed, setRefreshingFeed] = useState<boolean>(false);
+
+  const mapLiveVideos = (live: any[]) =>
+    live
+      .filter((v: any) => Boolean(v.videoUrl))
+      .map((v: any, idx: number) => ({
+        id: v.id,
+        user: {
+          id: v.user?.id || 'official',
+          username: v.user?.username || 'besides',
+          fullName: v.user?.fullName || 'Besides Official',
+          avatarUrl: v.user?.profile?.avatarUrl || null,
+        },
+        videoUrl: v.videoUrl,
+        thumbnailUrl: v.thumbnailUrl || null,
+        mediaType: v.mediaType || 'video',
+        title: v.title || null,
+        caption: v.caption || '',
+        category: v.category || 'General',
+        audience: v.audience || 'public',
+        music: v.music || { title: 'Original Audio', artist: v.user?.username || 'besides' },
+        viewCount: v.viewCount || 0,
+        likeCount: v.likeCount || 0,
+        commentCount: v.commentCount || 0,
+        shareCount: v.shareCount || 0,
+        countLabel: `${idx + 1}/${Math.max(1, live.length)}`,
+        locationName: v.locationName || null,
+        hashtags: Array.isArray(v.hashtags) ? v.hashtags : [],
+        taggedUsers: Array.isArray(v.taggedUsers) ? v.taggedUsers : [],
+        commentsEnabled: v.commentsEnabled !== false,
+        sharingEnabled: v.sharingEnabled !== false,
+        isLiked: Boolean(v.isLiked),
+        isSaved: Boolean(v.isSaved),
+        isFollowing: Boolean(v.isFollowing),
+        relationshipStatus: v.relationshipStatus || (v.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
+        requestId: v.requestId ?? null,
+        isDemo: false,
+      }));
+
+  const handleRefreshFeed = async () => {
+    if (refreshingFeed) return;
+    setRefreshingFeed(true);
+    try {
+      const live = await fetchLiveFeed(activeTab, selectedTopic, true);
+      if (Array.isArray(live)) {
+        const mapped = mapLiveVideos(live);
+        setVideos(mapped);
+        setCurrentIndex(0);
+        setTimeout(() => {
+          flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+        }, 20);
+      }
+    } catch {
+      // ignore transient refresh failure
+    } finally {
+      setRefreshingFeed(false);
+    }
+  };
 
   useEffect(() => {
     if (focusedVideoId) {
@@ -146,41 +205,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       try {
         const live = await fetchLiveFeed(activeTab, selectedTopic, selectedTopic !== 'All');
         if (Array.isArray(live)) {
-          const mapped = live
-            .filter((v: any) => Boolean(v.videoUrl))
-            .map((v: any, idx: number) => ({
-              id: v.id,
-              user: {
-                id: v.user?.id || 'official',
-                username: v.user?.username || 'besides',
-                fullName: v.user?.fullName || 'Besides Official',
-                avatarUrl: v.user?.profile?.avatarUrl || null,
-              },
-              videoUrl: v.videoUrl,
-              thumbnailUrl: v.thumbnailUrl || null,
-              mediaType: v.mediaType || 'video',
-              title: v.title || null,
-              caption: v.caption || '',
-              category: v.category || 'General',
-              audience: v.audience || 'public',
-              music: v.music || { title: 'Original Audio', artist: v.user?.username || 'besides' },
-              viewCount: v.viewCount || 0,
-              likeCount: v.likeCount || 0,
-              commentCount: v.commentCount || 0,
-              shareCount: v.shareCount || 0,
-              countLabel: `${idx + 1}/${Math.max(1, live.length)}`,
-              locationName: v.locationName || null,
-              hashtags: Array.isArray(v.hashtags) ? v.hashtags : [],
-              taggedUsers: Array.isArray(v.taggedUsers) ? v.taggedUsers : [],
-              commentsEnabled: v.commentsEnabled !== false,
-              sharingEnabled: v.sharingEnabled !== false,
-              isLiked: Boolean(v.isLiked),
-              isSaved: Boolean(v.isSaved),
-              isFollowing: Boolean(v.isFollowing),
-              relationshipStatus: v.relationshipStatus || (v.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
-              requestId: v.requestId ?? null,
-              isDemo: false,
-            }));
+          const mapped = mapLiveVideos(live);
           setVideos(mapped);
           if (focusedVideoId) {
             const matchIdx = mapped.findIndex((m) => m.id === focusedVideoId);
@@ -1053,9 +1078,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       appState === 'active' &&
       !hasOverlayModalOpen;
     const webPreload =
-      index === currentIndex || index === currentIndex + 1
+      index >= currentIndex && index <= currentIndex + 2
         ? 'auto'
-        : Math.abs(index - currentIndex) <= 2
+        : Math.abs(index - currentIndex) <= 3
         ? 'metadata'
         : 'none';
     const cardHeight = containerHeight > 0 ? containerHeight : 660;
@@ -2592,9 +2617,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           decelerationRate="fast"
           viewabilityConfig={viewabilityConfig}
           onViewableItemsChanged={onViewableItemsChanged}
-          windowSize={3}
-          initialNumToRender={2}
-          maxToRenderPerBatch={2}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshingFeed}
+              onRefresh={handleRefreshFeed}
+              tintColor={colors.primary}
+              colors={[colors.primary, '#00D2FF']}
+              progressBackgroundColor="#14111D"
+            />
+          }
+          windowSize={5}
+          initialNumToRender={3}
+          maxToRenderPerBatch={3}
           removeClippedSubviews={Platform.OS !== 'web'}
           style={styles.flatList}
         />

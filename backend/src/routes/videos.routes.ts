@@ -100,45 +100,41 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
       },
     });
 
-    // Check if current user liked or saved each video
-    let likedVideoIds = new Set<string>();
-    let savedVideoIds = new Set<string>();
-    const followingUserIds = followingSet;
-
-    if (currentUserId && videos.length > 0) {
-      const videoIds = videos.map((v) => v.id);
-      const [userLikes, userSaves] = await Promise.all([
-        prisma.videoLike.findMany({
-          where: { userId: currentUserId, videoId: { in: videoIds } },
-          select: { videoId: true },
-        }),
-        prisma.savedVideo.findMany({
-          where: { userId: currentUserId, videoId: { in: videoIds } },
-          select: { videoId: true },
-        }),
-      ]);
-      likedVideoIds = new Set(userLikes.map((l) => l.videoId));
-      savedVideoIds = new Set(userSaves.map((s) => s.videoId));
-    }
-
+    const videoIds = videos.map((v) => v.id);
     const musicIds = Array.from(
       new Set(videos.map((v) => v.musicTrackId).filter((id): id is string => Boolean(id)))
     );
-    const musicRows =
+
+    const [userLikes, userSaves, musicRows, relationshipMap, appConfig] = await Promise.all([
+      currentUserId && videoIds.length > 0
+        ? prisma.videoLike.findMany({
+            where: { userId: currentUserId, videoId: { in: videoIds } },
+            select: { videoId: true },
+          })
+        : Promise.resolve([]),
+      currentUserId && videoIds.length > 0
+        ? prisma.savedVideo.findMany({
+            where: { userId: currentUserId, videoId: { in: videoIds } },
+            select: { videoId: true },
+          })
+        : Promise.resolve([]),
       musicIds.length > 0
-        ? await prisma.musicTrack.findMany({
-          where: { id: { in: musicIds } },
-          select: { id: true, title: true, artist: true },
-        })
-        : [];
+        ? prisma.musicTrack.findMany({
+            where: { id: { in: musicIds } },
+            select: { id: true, title: true, artist: true },
+          })
+        : Promise.resolve([]),
+      getBatchRelationshipMap(
+        currentUserId,
+        videos.map((v) => v.userId)
+      ),
+      getCachedAppConfig(),
+    ]);
+
+    const likedVideoIds = new Set(userLikes.map((l) => l.videoId));
+    const savedVideoIds = new Set(userSaves.map((s) => s.videoId));
+    const followingUserIds = followingSet;
     const musicMap = new Map(musicRows.map((m) => [m.id, m]));
-
-    const relationshipMap = await getBatchRelationshipMap(
-      currentUserId,
-      videos.map((v) => v.userId)
-    );
-
-    const appConfig = await getCachedAppConfig();
     const algo = appConfig.algorithm;
     const decayRate = 100 / Math.max(1, algo.recencyDecayHours || 48);
 
@@ -822,34 +818,65 @@ router.post('/:id/save', authenticateToken, async (req: AuthenticatedRequest, re
 router.get('/saved', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.userId!;
-
-    orderBy: { createdAt: 'desc' },
-    take: 40,
+    const saved = await prisma.savedVideo.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
       include: {
-      comment: { select: { id: true, content: true } },
-      user: {
-        select: {
-          id: true,
-            username: true,
-              fullName: true,
-                profile: { select: { avatarUrl: true } },
+        video: {
+          include: {
+            user: {
+              select: { id: true, username: true, fullName: true, isVerified: true, profile: true },
+            },
+          },
         },
       },
-    },
-  });
+    });
+    return res.json({ success: true, videos: saved.map((s) => s.video) });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: 'Failed to load saved videos' });
+  }
+});
 
-const relMap = await getBatchRelationshipMap(
-  viewerId,
-  replies.map((r) => r.userId)
-);
+// List video replies for a reel (sorted newest first)
+router.get('/:videoId/replies', optionalAuthenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { videoId } = req.params;
+    const viewerId = req.userId || null;
+    const blockedIds = Array.from(await getBlockedUserIds(viewerId));
 
-const replyIds = replies.map((r) => r.id);
-const allReplyLikes = replyIds.length > 0
-  ? await prisma.videoReplyLike.findMany({
-    where: { videoReplyId: { in: replyIds } },
-    select: { videoReplyId: true, userId: true },
-  })
-  : [];
+    const replies = await prisma.videoReply.findMany({
+      where: {
+        comment: { videoId },
+        ...(blockedIds.length > 0 ? { userId: { notIn: blockedIds } } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+      include: {
+        comment: { select: { id: true, content: true } },
+        user: {
+          select: {
+            id: true,
+            username: true,
+            fullName: true,
+            profile: { select: { avatarUrl: true } },
+          },
+        },
+      },
+    });
+
+    const replyIds = replies.map((r) => r.id);
+    const [relMap, allReplyLikes] = await Promise.all([
+      getBatchRelationshipMap(
+        viewerId,
+        replies.map((r) => r.userId)
+      ),
+      replyIds.length > 0
+        ? prisma.videoReplyLike.findMany({
+            where: { videoReplyId: { in: replyIds } },
+            select: { videoReplyId: true, userId: true },
+          })
+        : Promise.resolve([]),
+    ]);
 const likeCountMap = new Map<string, number>();
 const likedByViewer = new Set<string>();
 allReplyLikes.forEach((l) => {
