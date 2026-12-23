@@ -30,9 +30,10 @@ import { AdminStaffMember, AdminAuditLog } from './adminData';
 // ============================================================================
 export const AnalyticsView: React.FC = () => {
   const [range, setRange] = useState<'today' | '7d' | '30d' | '90d'>('30d');
-  const [reportType, setReportType] = useState<'User Growth' | 'Video Engagement' | 'Creator Performance' | 'Moderation'>('User Growth');
+  const [reportType, setReportType] = useState<'User Growth' | 'Video Engagement' | 'Recommendations' | 'Creator Performance' | 'Moderation'>('User Growth');
   const [metrics, setMetrics] = useState<any>(null);
   const [topCreators, setTopCreators] = useState<any[]>([]);
+  const [modelRuns, setModelRuns] = useState<any[]>([]);
   const [exportNotice, setExportNotice] = useState('');
 
   useEffect(() => {
@@ -41,6 +42,7 @@ export const AnalyticsView: React.FC = () => {
       .then((res) => {
         if (res?.metrics) setMetrics(res.metrics);
         if (Array.isArray(res?.topCreators)) setTopCreators(res.topCreators);
+        if (Array.isArray(res?.modelRuns)) setModelRuns(res.modelRuns);
       })
       .catch(() => {});
   }, [range]);
@@ -54,9 +56,19 @@ export const AnalyticsView: React.FC = () => {
     ],
     'Video Engagement': [
       { metric: `Reels Uploaded (${range})`, value: String(metrics?.totalVideos ?? 0), change: 'Published' },
-      { metric: `Video Replies (${range})`, value: String(metrics?.totalReplies ?? 0), change: '10s replies' },
+      { metric: `Video Replies (${range})`, value: String(metrics?.totalReplies ?? 0), change: '60s replies' },
       { metric: 'Total Views', value: String(metrics?.totalViews ?? 0), change: 'All Reels' },
       { metric: 'Total Likes / Shares', value: `${metrics?.totalLikes ?? 0} / ${metrics?.totalShares ?? 0}`, change: 'Engagement' },
+    ],
+    Recommendations: [
+      { metric: `Feed Impressions (${range})`, value: String(metrics?.impressions ?? 0), change: 'Tracked' },
+      { metric: `Watch Completions (${range})`, value: `${metrics?.completions ?? 0} (${metrics?.completionRate ?? 0}%)`, change: 'Completion %' },
+      { metric: `Quick Skips <2.5s (${range})`, value: `${metrics?.skips ?? 0} (${metrics?.skipRate ?? 0}%)`, change: 'Skip %' },
+      ...modelRuns.map((mr) => ({
+        metric: `Model: ${mr.modelName}`,
+        value: mr.modelVersion,
+        change: String(mr.status || 'active').toUpperCase(),
+      })),
     ],
     'Creator Performance': topCreators.length > 0
       ? topCreators.map((c) => ({
@@ -137,7 +149,7 @@ export const AnalyticsView: React.FC = () => {
       ) : null}
 
       <View style={adminStyles.filterBar}>
-        {(['User Growth', 'Video Engagement', 'Creator Performance', 'Moderation'] as const).map((rt) => (
+        {(['User Growth', 'Video Engagement', 'Recommendations', 'Creator Performance', 'Moderation'] as const).map((rt) => (
           <TouchableOpacity
             key={rt}
             onPress={() => setReportType(rt)}

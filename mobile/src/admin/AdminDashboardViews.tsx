@@ -872,11 +872,24 @@ export const FeedAlgoView: React.FC = () => {
   const [forYouEnabled, setForYouEnabled] = useState(true);
   const [followingBoost, setFollowingBoost] = useState(true);
   const [weights, setWeights] = useState({
-    watchTime: 35,
-    completionRate: 25,
-    videoReplies: 20,
-    likesShares: 12,
-    recency: 8,
+    watchTime: 20,
+    completionRate: 30,
+    videoReplies: 25,
+    likesShares: 15,
+    recency: 48,
+    explorationBoost: 14,
+    replyLikeWeight: 20,
+    replyRelevanceWeight: 18,
+    replyFreshnessHours: 72,
+    searchKeywordWeight: 20,
+    searchExactMatchBoost: 50,
+    searchFreshnessWeight: 8,
+  });
+  const [livePerf, setLivePerf] = useState({
+    impressions: 0,
+    completionRate: 0,
+    skipRate: 0,
+    modelVersion: 'rule-v2-pg',
   });
   const [trendingTags, setTrendingTags] = useState(['#BesideMoments', '#Madrid', '#Filmmaking', '#NightLife', '#FoodTour']);
   const [newTag, setNewTag] = useState('');
@@ -894,7 +907,29 @@ export const FeedAlgoView: React.FC = () => {
             videoReplies: Math.round((a.replyWeight ?? 2.5) * 10),
             likesShares: Math.round((a.likeWeight ?? 1.5) * 10),
             recency: Math.max(1, Math.round(96 - (a.recencyDecayHours ?? 48))),
+            explorationBoost: Math.round((a.explorationBoost ?? 1.4) * 10),
+            replyLikeWeight: Math.round((a.replyLikeWeight ?? 2.0) * 10),
+            replyRelevanceWeight: Math.round((a.replyRelevanceWeight ?? 1.8) * 10),
+            replyFreshnessHours: Math.round(a.replyFreshnessHours ?? 72),
+            searchKeywordWeight: Math.round((a.searchKeywordWeight ?? 2.0) * 10),
+            searchExactMatchBoost: Math.round((a.searchExactMatchBoost ?? 5.0) * 10),
+            searchFreshnessWeight: Math.round((a.searchFreshnessWeight ?? 0.8) * 10),
           });
+          setLivePerf((prev) => ({ ...prev, modelVersion: a.modelVersion || 'rule-v2-pg' }));
+        }
+      })
+      .catch(() => {});
+
+    adminApi
+      .getAnalytics('30d')
+      .then((res) => {
+        if (res?.metrics) {
+          setLivePerf((prev) => ({
+            ...prev,
+            impressions: res.metrics.impressions ?? 0,
+            completionRate: res.metrics.completionRate ?? 0,
+            skipRate: res.metrics.skipRate ?? 0,
+          }));
         }
       })
       .catch(() => {});
@@ -903,7 +938,7 @@ export const FeedAlgoView: React.FC = () => {
   const adjustWeight = (key: keyof typeof weights, delta: number) => {
     setWeights((prev) => ({
       ...prev,
-      [key]: Math.max(0, Math.min(100, prev[key] + delta)),
+      [key]: Math.max(0, Math.min(200, prev[key] + delta)),
     }));
   };
 
@@ -916,6 +951,13 @@ export const FeedAlgoView: React.FC = () => {
         replyWeight: Number((weights.videoReplies / 10).toFixed(2)),
         likeWeight: Number((weights.likesShares / 10).toFixed(2)),
         recencyDecayHours: Math.max(6, Math.round(96 - weights.recency)),
+        explorationBoost: Number((weights.explorationBoost / 10).toFixed(2)),
+        replyLikeWeight: Number((weights.replyLikeWeight / 10).toFixed(2)),
+        replyRelevanceWeight: Number((weights.replyRelevanceWeight / 10).toFixed(2)),
+        replyFreshnessHours: Math.max(6, weights.replyFreshnessHours),
+        searchKeywordWeight: Number((weights.searchKeywordWeight / 10).toFixed(2)),
+        searchExactMatchBoost: Number((weights.searchExactMatchBoost / 10).toFixed(2)),
+        searchFreshnessWeight: Number((weights.searchFreshnessWeight / 10).toFixed(2)),
         preventDuplicates: true,
       });
       setSavedNotice(true);
@@ -944,19 +986,19 @@ export const FeedAlgoView: React.FC = () => {
 
       <View style={adminStyles.statsGrid}>
         <View style={adminStyles.statCard}>
-          <Text style={adminStyles.statLabel}>Avg Watch Time</Text>
-          <Text style={adminStyles.statValue}>38.4s</Text>
-          <Text style={adminStyles.statDelta}>+4.1s this week</Text>
+          <Text style={adminStyles.statLabel}>Active Engine</Text>
+          <Text style={adminStyles.statValue}>{livePerf.modelVersion}</Text>
+          <Text style={adminStyles.statDelta}>{livePerf.impressions.toLocaleString()} impressions (30d)</Text>
         </View>
         <View style={adminStyles.statCard}>
           <Text style={adminStyles.statLabel}>Completion Rate</Text>
-          <Text style={adminStyles.statValue}>76.8%</Text>
-          <Text style={adminStyles.statDelta}>Top 10% creators: 89%</Text>
+          <Text style={adminStyles.statValue}>{livePerf.completionRate}%</Text>
+          <Text style={adminStyles.statDelta}>Live PostgreSQL events</Text>
         </View>
         <View style={adminStyles.statCard}>
-          <Text style={adminStyles.statLabel}>Skip Rate (&lt;3s)</Text>
-          <Text style={adminStyles.statValue}>11.2%</Text>
-          <Text style={[adminStyles.statDelta, { color: darkPalette.accentCyan }]}>Healthy threshold</Text>
+          <Text style={adminStyles.statLabel}>Skip Rate (&lt;2.5s)</Text>
+          <Text style={adminStyles.statValue}>{livePerf.skipRate}%</Text>
+          <Text style={[adminStyles.statDelta, { color: darkPalette.accentCyan }]}>Live skip tracking</Text>
         </View>
       </View>
 
@@ -987,19 +1029,50 @@ export const FeedAlgoView: React.FC = () => {
             { key: 'videoReplies', label: 'Video Replies Weight' },
             { key: 'likesShares', label: 'Likes & Shares Weight' },
             { key: 'recency', label: 'Recency / Freshness Weight' },
+            { key: 'explorationBoost', label: 'New Creator Exploration Boost' },
           ] as const
         ).map((item) => (
           <View key={item.key} style={adminStyles.rowItem}>
             <Text style={adminStyles.itemTitle}>{item.label}</Text>
             <View style={adminStyles.actionRow}>
               <TouchableOpacity style={adminStyles.smallBtn} onPress={() => adjustWeight(item.key, -5)}>
-                <Text style={adminStyles.smallBtnText}>-5%</Text>
+                <Text style={adminStyles.smallBtnText}>-5</Text>
               </TouchableOpacity>
               <Text style={{ color: darkPalette.primaryLight, fontWeight: '800', minWidth: 46, textAlign: 'center' }}>
-                {weights[item.key]}%
+                {weights[item.key]}
               </Text>
               <TouchableOpacity style={adminStyles.smallBtn} onPress={() => adjustWeight(item.key, 5)}>
-                <Text style={adminStyles.smallBtnText}>+5%</Text>
+                <Text style={adminStyles.smallBtnText}>+5</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ))}
+      </View>
+
+      <View style={adminStyles.panelCard}>
+        <Text style={adminStyles.panelTitle}>Reply &amp; Search Ranking Weights</Text>
+        <Text style={adminStyles.panelSubtitle}>Tune Video Reply Card Deck sorting and PostgreSQL Full-Text Search</Text>
+        {(
+          [
+            { key: 'replyLikeWeight', label: 'Reply Likes Weight' },
+            { key: 'replyRelevanceWeight', label: 'Reply Topic Relevance Weight' },
+            { key: 'replyFreshnessHours', label: 'Reply Freshness Window (Hours)' },
+            { key: 'searchKeywordWeight', label: 'Search Full-Text Keyword Weight' },
+            { key: 'searchExactMatchBoost', label: 'Search Exact @User / #Tag Boost' },
+            { key: 'searchFreshnessWeight', label: 'Search Freshness Weight' },
+          ] as const
+        ).map((item) => (
+          <View key={item.key} style={adminStyles.rowItem}>
+            <Text style={adminStyles.itemTitle}>{item.label}</Text>
+            <View style={adminStyles.actionRow}>
+              <TouchableOpacity style={adminStyles.smallBtn} onPress={() => adjustWeight(item.key, -5)}>
+                <Text style={adminStyles.smallBtnText}>-5</Text>
+              </TouchableOpacity>
+              <Text style={{ color: darkPalette.primaryLight, fontWeight: '800', minWidth: 46, textAlign: 'center' }}>
+                {weights[item.key]}
+              </Text>
+              <TouchableOpacity style={adminStyles.smallBtn} onPress={() => adjustWeight(item.key, 5)}>
+                <Text style={adminStyles.smallBtnText}>+5</Text>
               </TouchableOpacity>
             </View>
           </View>
