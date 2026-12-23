@@ -42,7 +42,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import api, { ensureMusicTrack, fetchChallenges, fetchMusicTracks, presignReelUpload, publishReel, resolveMusicStreamUrl } from '../services/api';
+import api, { ensureMusicTrack, fetchChallenges, fetchMusicTracks, presignReelUpload, publishReel, resolveMusicStreamUrl, uploadToPresignedUrlWithRetry } from '../services/api';
 import { LocationAutocompleteField, SelectedLocationValue } from '../components/LocationAutocompleteField';
 import { MusicPickerModal, MusicTrackItem } from '../components/MusicPickerModal';
 
@@ -750,17 +750,18 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         const rawContentType = blobToUpload.type || 'video/mp4';
         contentType = rawContentType.split(';')[0].trim().toLowerCase() || 'video/mp4';
 
-        // 1. Try direct S3 pre-signed PUT upload first
+        // 1. Try direct S3 pre-signed PUT upload first (XHR with live progress + auto-retry)
         try {
           const presign = await presignReelUpload(contentType, 'image/jpeg');
           if (presign?.video?.uploadUrl && presign?.video?.publicUrl) {
             setUploadProgress(40);
             const putContentType = presign.video.signedContentType || contentType;
-            const putVid = await fetch(presign.video.uploadUrl, {
-              method: 'PUT',
-              headers: { 'Content-Type': putContentType },
-              body: blobToUpload,
-            });
+            const putVid = await uploadToPresignedUrlWithRetry(
+              presign.video.uploadUrl,
+              blobToUpload,
+              putContentType,
+              (fraction) => setUploadProgress(40 + Math.round(fraction * 34))
+            );
             if (putVid.ok) {
               finalVideoUrl = presign.video.publicUrl;
               originalS3Key = presign.video.key;
@@ -768,11 +769,13 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               s3UploadError = `S3 video upload failed (HTTP ${putVid.status})`;
             }
             if (thumbBlob && presign?.thumbnail?.uploadUrl && presign?.thumbnail?.publicUrl) {
-              const putThumb = await fetch(presign.thumbnail.uploadUrl, {
-                method: 'PUT',
-                headers: { 'Content-Type': presign.thumbnail.signedContentType || 'image/jpeg' },
-                body: thumbBlob,
-              });
+              const putThumb = await uploadToPresignedUrlWithRetry(
+                presign.thumbnail.uploadUrl,
+                thumbBlob,
+                presign.thumbnail.signedContentType || 'image/jpeg',
+                undefined,
+                1
+              ).catch(() => ({ ok: false, status: 0 }));
               if (putThumb.ok) {
                 finalThumbUrl = presign.thumbnail.publicUrl;
                 thumbnailS3Key = presign.thumbnail.key;

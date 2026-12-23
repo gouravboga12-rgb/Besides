@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { postVideoReply, presignReelUpload } from '../services/api';
+import { postVideoReply, presignReelUpload, uploadToPresignedUrlWithRetry } from '../services/api';
 import { MobileModal } from '../components/MobileModal';
 
 interface NewReplyModalProps {
@@ -515,27 +515,31 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         const mime = videoBlob.type || (Platform.OS === 'web' ? 'video/webm' : 'video/mp4');
         const presign = await presignReelUpload(mime, 'image/jpeg');
 
-        if (presign?.videoUploadUrl && presign?.videoPublicUrl) {
-          const putVideo = await fetch(presign.videoUploadUrl, {
-            method: 'PUT',
-            headers: { 'Content-Type': mime },
-            body: videoBlob,
-          });
+        const vidUploadUrl = presign?.video?.uploadUrl || presign?.videoUploadUrl;
+        const vidPublicUrl = presign?.video?.publicUrl || presign?.videoPublicUrl;
+        const vidMime = presign?.video?.signedContentType || mime;
+        const thumbUploadUrl = presign?.thumbnail?.uploadUrl || presign?.thumbnailUploadUrl;
+        const thumbPublicUrl = presign?.thumbnail?.publicUrl || presign?.thumbnailPublicUrl;
+
+        if (vidUploadUrl && vidPublicUrl) {
+          const putVideo = await uploadToPresignedUrlWithRetry(vidUploadUrl, videoBlob, vidMime);
           if (putVideo.ok) {
             let uploadedThumbUrl: string | null = null;
             const thumbBlob = selectedThumbBlob || latestThumbRef.current;
-            if (thumbBlob && presign.thumbnailUploadUrl && presign.thumbnailPublicUrl) {
-              const putThumb = await fetch(presign.thumbnailUploadUrl, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'image/jpeg' },
-                body: thumbBlob,
-              }).catch(() => null);
-              if (putThumb && putThumb.ok) {
-                uploadedThumbUrl = presign.thumbnailPublicUrl;
+            if (thumbBlob && thumbUploadUrl && thumbPublicUrl) {
+              const putThumb = await uploadToPresignedUrlWithRetry(
+                thumbUploadUrl,
+                thumbBlob,
+                presign?.thumbnail?.signedContentType || 'image/jpeg',
+                undefined,
+                1
+              ).catch(() => ({ ok: false, status: 0 }));
+              if (putThumb.ok) {
+                uploadedThumbUrl = thumbPublicUrl;
               }
             }
             res = await postVideoReply(video.id, {
-              videoUrl: presign.videoPublicUrl,
+              videoUrl: vidPublicUrl,
               thumbnailUrl: uploadedThumbUrl,
               caption: safeCaption,
               duration: safeDuration,

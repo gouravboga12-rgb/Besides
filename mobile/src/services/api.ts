@@ -619,4 +619,61 @@ export const fetchAppConfig = async () => {
   return res.data;
 };
 
+/**
+ * Direct-to-S3 PUT upload using XMLHttpRequest with real-time progress (0..1)
+ * and automatic retry on transient 4G/5G mobile network drops.
+ */
+export const uploadToPresignedUrlWithRetry = async (
+  uploadUrl: string,
+  body: Blob | File,
+  contentType: string,
+  onProgress?: (fraction: number) => void,
+  maxRetries = 2
+): Promise<{ ok: boolean; status: number }> => {
+  let lastError: any = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const result = await new Promise<{ ok: boolean; status: number }>((resolve, reject) => {
+        if (typeof XMLHttpRequest === 'undefined') {
+          fetch(uploadUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': contentType },
+            body,
+          })
+            .then((r) => resolve({ ok: r.ok, status: r.status }))
+            .catch(reject);
+          return;
+        }
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', uploadUrl, true);
+        xhr.timeout = 180000;
+        xhr.setRequestHeader('Content-Type', contentType);
+        if (xhr.upload && onProgress) {
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable && ev.total > 0) {
+              onProgress(Math.min(1, Math.max(0, ev.loaded / ev.total)));
+            }
+          };
+        }
+        xhr.onload = () => {
+          resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status });
+        };
+        xhr.onerror = () => reject(new Error('Network connection lost during upload'));
+        xhr.ontimeout = () => reject(new Error('Upload timed out on slow network'));
+        xhr.send(body);
+      });
+      if (result.ok || (result.status >= 400 && result.status < 500)) {
+        return result;
+      }
+      lastError = new Error(`S3 upload failed (HTTP ${result.status})`);
+    } catch (err: any) {
+      lastError = err;
+    }
+    if (attempt < maxRetries) {
+      await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+    }
+  }
+  throw lastError || new Error('Direct S3 upload failed');
+};
+
 export default api;
