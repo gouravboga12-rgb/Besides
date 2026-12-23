@@ -175,7 +175,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       setProfileData(resolveProfileData(userId || '', authUser));
     }
     void fetchProfileMeta();
-  }, [userId, authUser?.id, refreshKey]);
+  }, [userId, authUser?.id, authUser?.fullName, authUser?.username, refreshKey]);
 
   // Tabs: 'moments' | 'video_comments' | 'liked'
   const PROFILE_TABS: ('moments' | 'video_comments' | 'liked')[] = [
