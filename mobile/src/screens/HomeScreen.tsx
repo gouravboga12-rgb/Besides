@@ -506,6 +506,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   // Play/pause states & brief auto-hiding tap flash
   const [isPaused, setIsPaused] = useState(false);
+  const [isFastForward, setIsFastForward] = useState(false);
+  const wasLongPressRef = useRef(false);
   const [isDeckPaused, setIsDeckPaused] = useState(false);
   const [deckElapsedSec, setDeckElapsedSec] = useState(0);
   const [playPauseFlash, setPlayPauseFlash] = useState<'play' | 'pause' | null>(null);
@@ -582,7 +584,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     Boolean(confirmDeleteReel);
 
   const webVideoRefs = useRef<Record<string, any>>({});
+  const nativeVideoRefs = useRef<Record<string, any>>({});
   const deckVideoRef = useRef<any>(null);
+
+  const setReelPlaybackSpeed = (videoId: string, fast: boolean) => {
+    setIsFastForward(fast);
+    const rate = fast ? 2.0 : 1.0;
+    const webEl = webVideoRefs.current[videoId];
+    if (webEl) {
+      try {
+        webEl.playbackRate = rate;
+        if (fast && webEl.paused) {
+          safePlayWebVideo(webEl);
+        }
+      } catch {}
+    }
+    const nativeEl = nativeVideoRefs.current[videoId];
+    if (nativeEl?.setRateAsync) {
+      nativeEl.setRateAsync(rate, true).catch(() => {});
+    }
+  };
 
   const imageMusicAudioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -650,6 +671,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   useEffect(() => {
     setMiniDeckIndex(0);
     miniCardPanX.setValue(0);
+    setIsFastForward(false);
+    Object.values(webVideoRefs.current).forEach((el: any) => {
+      try {
+        if (el) el.playbackRate = 1.0;
+      } catch {}
+    });
   }, [currentIndex, videos]);
 
   useEffect(() => {
@@ -1114,11 +1141,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         ) : (
           <Video
             key={`${item.id}-${retryKeyById[item.id] || 0}`}
+            ref={(el: any) => {
+              if (el) nativeVideoRefs.current[item.id] = el;
+              else delete nativeVideoRefs.current[item.id];
+            }}
             source={{ uri: item.videoUrl }}
             style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
             videoStyle={{ width: '100%', height: '100%', objectFit: 'cover' } as any}
             resizeMode={ResizeMode.COVER}
-            shouldPlay={isFocused && !isPaused}
+            shouldPlay={isFocused && (!isPaused || isFastForward)}
+            rate={isFocused && isFastForward ? 2.0 : 1.0}
+            shouldCorrectPitch
             isLooping
             isMuted={isMuted || isDeckMode || !isVisible || hasOverlayModalOpen}
             useNativeControls={false}
@@ -1171,18 +1204,57 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           pointerEvents="none"
         />
 
-        {/* Tap video to Pause / Resume (Full-screen Reel) */}
+        {/* Tap video to Pause / Resume, or Press & Hold for 2x Speed */}
         {!isDeckMode && (
           <TouchableOpacity
             style={StyleSheet.absoluteFillObject}
             activeOpacity={1}
-            onPress={togglePlayPause}
+            delayLongPress={250}
+            onLongPress={() => {
+              wasLongPressRef.current = true;
+              setReelPlaybackSpeed(item.id, true);
+            }}
+            onPressOut={() => {
+              if (wasLongPressRef.current || isFastForward) {
+                setReelPlaybackSpeed(item.id, false);
+              }
+            }}
+            onPress={() => {
+              if (wasLongPressRef.current) {
+                wasLongPressRef.current = false;
+                return;
+              }
+              togglePlayPause();
+            }}
           >
-            {/* Center Frosted Play Badge when paused (instant, no 650ms icon swap) */}
-            {isFocused && isPaused ? (
+            {/* 2x Speed Indicator Pill while holding */}
+            {isFocused && isFastForward ? (
+              <View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  top: 72,
+                  alignSelf: 'center',
+                  backgroundColor: 'rgba(15, 11, 26, 0.78)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(255, 255, 255, 0.22)',
+                  paddingHorizontal: 14,
+                  paddingVertical: 6,
+                  borderRadius: 18,
+                  zIndex: 40,
+                }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800', letterSpacing: 0.3 }}>
+                  2x Speed ››
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Center Frosted Play Badge when paused (compact & clean) */}
+            {isFocused && isPaused && !isFastForward ? (
               <View style={styles.centerPlayPauseOverlay} pointerEvents="none">
                 <View style={styles.centerPlayPauseCircle}>
-                  <Play size={34} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 4 }} />
+                  <Play size={20} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
                 </View>
               </View>
             ) : null}
@@ -2090,7 +2162,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {isActive && isDeckPaused && (
             <View style={styles.centerPlayPauseOverlay} pointerEvents="none">
               <View style={styles.centerPlayPauseCircle}>
-                <Play size={34} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 4 }} />
+                <Play size={20} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
               </View>
             </View>
           )}
@@ -3952,18 +4024,18 @@ const styles = StyleSheet.create({
     zIndex: 15,
   },
   centerPlayPauseCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: 'rgba(0, 0, 0, 0.58)',
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(0, 0, 0, 0.48)',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.5,
-    shadowRadius: 14,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.45,
+    shadowRadius: 10,
+    elevation: 6,
   },
 });
