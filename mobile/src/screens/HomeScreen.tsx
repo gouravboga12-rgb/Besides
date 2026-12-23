@@ -276,35 +276,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   // Active index when browsing in 3D Card Deck mode
   const [deckActiveIndex, setDeckActiveIndex] = useState(0);
 
-  // Mini Preview Deck scrub index (0 to 14) - starts at 1 so Reel 1 (index 0) previews Reel 2 (index 1)
-  const [miniDeckIndex, setMiniDeckIndex] = useState(1);
-  const miniDeckIndexRef = useRef(1);
+  // Mini Preview Deck scrub index (0 = first video comment 1/N)
+  const [miniDeckIndex, setMiniDeckIndex] = useState(0);
+  const miniDeckIndexRef = useRef(0);
   miniDeckIndexRef.current = miniDeckIndex;
   const currentIndexRef = useRef(currentIndex);
   currentIndexRef.current = currentIndex;
   const lastScrubX = useRef(0);
-
-  // Helper to ensure small card is NEVER identical to the active big card (in both normal & deck mode)
-  const getNextDifferentMiniIndex = (currentMini: number, dir: 1 | -1) => {
-    if (videos.length <= 1) return currentMini;
-    const activeBigCardIndex = isDeckMode ? deckActiveIndex : currentIndex;
-    let next = (currentMini + dir + videos.length) % videos.length;
-    // If the next card matches the active big card, skip past it!
-    if (next === activeBigCardIndex) {
-      next = (next + dir + videos.length) % videos.length;
-    }
-    return next;
-  };
-
-  // Small preview card must ALWAYS preview a different video from the active big card
-  useEffect(() => {
-    const activeBigCardIndex = isDeckMode ? deckActiveIndex : currentIndex;
-    if (videos.length > 1) {
-      if (miniDeckIndex === activeBigCardIndex) {
-        setMiniDeckIndex((activeBigCardIndex + 1) % videos.length);
-      }
-    }
-  }, [currentIndex, deckActiveIndex, isDeckMode, videos.length]);
 
   const handleOpenDeckFromMini = () => {
     if (isDeckMode) {
@@ -672,7 +650,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   useEffect(() => {
     setMiniDeckIndex(0);
     miniCardPanX.setValue(0);
-  }, [currentIndex]);
+  }, [currentIndex, videos]);
 
   useEffect(() => {
     if (isDeckMode && deckSource === 'comments') {
