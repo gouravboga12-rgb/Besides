@@ -77,6 +77,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
             style={styles.logoImage}
             resizeMode="contain"
           />
+          <Text style={[styles.brandName, { color: colors.text }]}>Besides</Text>
         </Animated.View>
       </View>
 
@@ -141,6 +142,12 @@ const styles = StyleSheet.create({
   logoImage: {
     width: 115,
     height: 115,
+  },
+  brandName: {
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    marginTop: 12,
   },
   bottomPopupSection: {
     width: '100%',
