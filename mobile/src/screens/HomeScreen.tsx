@@ -811,59 +811,60 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     deckSource === 'comments' && currentVideoReplies.length > 0 ? currentVideoReplies : videos;
   const activeDeckLenRef = useRef(0);
   activeDeckLenRef.current = activeDeckList.length;
+  const isDeckAnimatingRef = useRef(false);
 
   const nextCard = () => {
     const maxLen = activeDeckLenRef.current;
-    if (deckActiveIndexRef.current < maxLen - 1) {
-      Animated.timing(deckPanX, {
-        toValue: -120,
-        duration: 110,
-        useNativeDriver: false,
-      }).start(() => {
-        setDeckActiveIndex((prev) => {
-          const next = Math.min(maxLen - 1, prev + 1);
-          deckActiveIndexRef.current = next;
-          return next;
-        });
-        deckPanX.setValue(28);
-        Animated.spring(deckPanX, {
-          toValue: 0,
-          friction: 8,
-          tension: 85,
-          useNativeDriver: false,
-        }).start();
-      });
-    }
+    if (isDeckAnimatingRef.current || deckActiveIndexRef.current >= maxLen - 1) return;
+    isDeckAnimatingRef.current = true;
+    Animated.timing(deckPanX, {
+      toValue: -260,
+      duration: 145,
+      useNativeDriver: false,
+    }).start(() => {
+      const next = Math.min(maxLen - 1, deckActiveIndexRef.current + 1);
+      deckActiveIndexRef.current = next;
+      setDeckActiveIndex(next);
+      deckPanX.setValue(0);
+      isDeckAnimatingRef.current = false;
+    });
   };
 
   // Return to previous card in the deck
   const prevCard = () => {
-    if (deckActiveIndexRef.current > 0) {
-      Animated.timing(deckPanX, {
-        toValue: 120,
-        duration: 110,
-        useNativeDriver: false,
-      }).start(() => {
-        setDeckActiveIndex((prev) => {
-          const next = Math.max(0, prev - 1);
-          deckActiveIndexRef.current = next;
-          return next;
-        });
-        deckPanX.setValue(-28);
-        Animated.spring(deckPanX, {
-          toValue: 0,
-          friction: 8,
-          tension: 85,
-          useNativeDriver: false,
-        }).start();
-      });
-    }
+    if (isDeckAnimatingRef.current || deckActiveIndexRef.current <= 0) return;
+    isDeckAnimatingRef.current = true;
+    Animated.timing(deckPanX, {
+      toValue: 260,
+      duration: 145,
+      useNativeDriver: false,
+    }).start(() => {
+      const next = Math.max(0, deckActiveIndexRef.current - 1);
+      deckActiveIndexRef.current = next;
+      setDeckActiveIndex(next);
+      deckPanX.setValue(0);
+      isDeckAnimatingRef.current = false;
+    });
   };
 
   const nextCardRef = useRef(nextCard);
   nextCardRef.current = nextCard;
   const prevCardRef = useRef(prevCard);
   prevCardRef.current = prevCard;
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const el = deckVideoRef.current;
+    if (!el) return;
+    const shouldPlay =
+      isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen;
+    el.muted = isMuted || !shouldPlay;
+    if (shouldPlay) {
+      if (el.paused) safePlayWebVideo(el);
+    } else if (!el.paused) {
+      el.pause?.();
+    }
+  }, [isDeckMode, deckActiveIndex, isDeckPaused, isVisible, appState, hasOverlayModalOpen, isMuted]);
 
   // Keyboard navigation for web
   useEffect(() => {
@@ -882,36 +883,49 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   }, [isDeckMode]);
 
-  // PanResponder to enable smooth horizontal swipe AND vertical touch scroll on web & mobile
+  // PanResponder for smooth horizontal deck card swiping without getting stuck
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponderCapture: (_, gestureState) =>
-        Math.abs(gestureState.dx) > 10 || Math.abs(gestureState.dy) > 12,
+        !isDeckAnimatingRef.current &&
+        Math.abs(gestureState.dx) > 8 &&
+        Math.abs(gestureState.dx) >= Math.abs(gestureState.dy),
       onMoveShouldSetPanResponder: (_, gestureState) =>
-        Math.abs(gestureState.dx) > 10 || Math.abs(gestureState.dy) > 12,
+        !isDeckAnimatingRef.current &&
+        Math.abs(gestureState.dx) > 8 &&
+        Math.abs(gestureState.dx) >= Math.abs(gestureState.dy),
       onPanResponderTerminationRequest: () => false,
       onPanResponderMove: (_, gestureState) => {
-        if (Math.abs(gestureState.dx) >= Math.abs(gestureState.dy)) {
+        if (!isDeckAnimatingRef.current) {
           deckPanX.setValue(gestureState.dx);
         }
       },
       onPanResponderRelease: (_, gestureState) => {
         const maxLen = activeDeckLenRef.current;
-        const isHorizontal = Math.abs(gestureState.dx) >= Math.abs(gestureState.dy);
-        const delta = isHorizontal ? gestureState.dx : gestureState.dy;
-        if (delta < -38 && deckActiveIndexRef.current < maxLen - 1) {
+        const dx = gestureState.dx;
+        const vx = gestureState.vx;
+        if ((dx < -35 || vx < -0.35) && deckActiveIndexRef.current < maxLen - 1) {
           nextCardRef.current();
-        } else if (delta > 38 && deckActiveIndexRef.current > 0) {
+        } else if ((dx > 35 || vx > 0.35) && deckActiveIndexRef.current > 0) {
           prevCardRef.current();
         } else {
           Animated.spring(deckPanX, {
             toValue: 0,
-            friction: 6,
-            tension: 50,
+            friction: 7,
+            tension: 70,
             useNativeDriver: false,
           }).start();
         }
+      },
+      onPanResponderTerminate: () => {
+        isDeckAnimatingRef.current = false;
+        Animated.spring(deckPanX, {
+          toValue: 0,
+          friction: 7,
+          tension: 70,
+          useNativeDriver: false,
+        }).start();
       },
     })
   ).current;
@@ -1087,12 +1101,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
     return (
       <View style={[styles.videoContainer, { height: cardHeight }]}>
-        {/* Poster / Fallback preview (native only; web uses native <video poster=...>) */}
-        {Platform.OS !== 'web' && item.thumbnailUrl ? (
+        {/* Poster / Fallback preview behind video so scrolling never flashes black */}
+        {item.thumbnailUrl ? (
           <Image
             source={{ uri: item.thumbnailUrl }}
             style={StyleSheet.absoluteFillObject}
-            resizeMode="contain"
+            resizeMode="cover"
           />
         ) : null}
 
@@ -1126,6 +1140,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               setBufferingById((prev) => ({ ...prev, [item.id]: true }));
               setErrorById((prev) => ({ ...prev, [item.id]: false }));
             }}
+            onLoadedMetadata={() => {
+              setBufferingById((prev) => ({ ...prev, [item.id]: false }));
+            }}
             onLoadedData={(e: any) => {
               setBufferingById((prev) => ({ ...prev, [item.id]: false }));
               const el = e?.currentTarget;
@@ -1149,6 +1166,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             }}
             onTimeUpdate={(e: any) => {
               if (!isFocused) return;
+              setBufferingById((prev) => (prev[item.id] ? { ...prev, [item.id]: false } : prev));
               const el = e?.currentTarget;
               if (el && el.duration > 0 && Number.isFinite(el.duration)) {
                 setPlaybackProgress(Math.min(1, Math.max(0, el.currentTime / el.duration)));
@@ -1160,7 +1178,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               width: '100%',
               height: '100%',
               objectFit: 'cover',
-              backgroundColor: '#000000',
+              backgroundColor: 'transparent',
             }}
           />
         ) : (
@@ -2078,15 +2096,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }}
           activeOpacity={isActive ? 0.95 : 0.85}
         >
-          {/* Card Media Preview (Sharp on all cards, no blur on next/previous cards) */}
+          {/* Card Media Preview (Sharp on all cards, transparent video so thumbnails never go black) */}
           {item.thumbnailUrl ? (
             <Image
               source={{ uri: item.thumbnailUrl }}
               style={StyleSheet.absoluteFillObject}
               resizeMode="cover"
             />
-          ) : Platform.OS === 'web' && item.videoUrl ? (
-            // @ts-ignore web video frame preview
+          ) : !isActive && Platform.OS === 'web' && item.videoUrl ? (
+            // @ts-ignore web video frame preview when thumbnailUrl is missing
             <video
               src={`${item.videoUrl}#t=0.5`}
               muted
@@ -2099,7 +2117,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 height: '100%',
                 objectFit: 'cover',
                 pointerEvents: 'none',
-                backgroundColor: '#130E24',
+                backgroundColor: 'transparent',
               }}
             />
           ) : null}
@@ -2110,41 +2128,44 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             />
           )}
 
-          {(isActive || Math.abs(diff) === 1) && (
+          {isActive && (
             Platform.OS === 'web' ? (
               // @ts-ignore
               <video
                 key={`deck-${item.id}`}
                 src={item.videoUrl}
                 poster={item.thumbnailUrl || undefined}
-                autoPlay={isActive && isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen}
+                autoPlay={isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen}
                 loop
                 preload="auto"
-                muted={!isActive || isMuted || !isDeckMode || !isVisible || hasOverlayModalOpen}
+                muted={isMuted || !isDeckMode || !isVisible || hasOverlayModalOpen}
                 playsInline
                 onLoadedData={(e: any) => {
                   const el = e?.currentTarget;
-                  if (isActive && isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen && el?.paused) {
+                  if (isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen && el?.paused) {
                     safePlayWebVideo(el);
-                  } else if (!isActive && el && !el.paused) {
-                    el.pause?.();
+                  }
+                }}
+                onCanPlay={(e: any) => {
+                  const el = e?.currentTarget;
+                  if (isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen && el?.paused) {
+                    safePlayWebVideo(el);
                   }
                 }}
                 onTimeUpdate={(e: any) => {
-                  if (!isActive) return;
                   const el = e?.currentTarget;
                   if (el && Number.isFinite(el.currentTime)) {
                     setDeckElapsedSec(Math.floor(el.currentTime));
                   }
                 }}
                 ref={(el: any) => {
-                  if (isActive) deckVideoRef.current = el;
+                  deckVideoRef.current = el;
                   if (!el) return;
-                  const canPlayDeck = isActive && isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen;
-                  el.muted = !isActive || isMuted || !canPlayDeck;
-                  if (canPlayDeck) {
-                    if (el.paused) safePlayWebVideo(el);
-                  } else if (!el.paused) {
+                  const canPlayDeck = isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen;
+                  el.muted = isMuted || !canPlayDeck;
+                  if (canPlayDeck && el.paused) {
+                    safePlayWebVideo(el);
+                  } else if (!canPlayDeck && !el.paused) {
                     el.pause?.();
                   }
                 }}
@@ -2154,7 +2175,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   width: '100%',
                   height: '100%',
                   objectFit: 'contain',
-                  backgroundColor: '#000000',
+                  backgroundColor: 'transparent',
                 }}
               />
             ) : isActive ? (
