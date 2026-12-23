@@ -419,8 +419,16 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
       const input = document.createElement('input');
       input.type = 'file';
       input.accept = 'video/*';
+      input.style.position = 'fixed';
+      input.style.left = '-9999px';
+      input.style.top = '0';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
       input.onchange = async () => {
         const file = input.files?.[0];
+        try {
+          if (input.parentNode) input.parentNode.removeChild(input);
+        } catch {}
         if (!file) return;
         const objectUrl = URL.createObjectURL(file);
         const meta = await captureCanvasFrameFromUrl(objectUrl);

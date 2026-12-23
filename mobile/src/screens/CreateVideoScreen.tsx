@@ -507,8 +507,21 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       const input = document.createElement('input');
       input.type = 'file';
       input.accept = 'video/*';
+      input.style.position = 'fixed';
+      input.style.left = '-9999px';
+      input.style.top = '0';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+
+      const cleanupInput = () => {
+        try {
+          if (input.parentNode) input.parentNode.removeChild(input);
+        } catch {}
+      };
+
       input.onchange = async () => {
         const file = input.files?.[0];
+        cleanupInput();
         if (!file) return;
         const sizeMb = file.size / (1024 * 1024);
         if (sizeMb > 150) {
@@ -516,16 +529,25 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           return;
         }
         const url = URL.createObjectURL(file);
-        const meta = await captureVideoMetaAndThumb(url);
+        stopPreviewStream();
         setCapturedMediaType('video');
         setVideoFile(file);
-        setThumbBlob(meta.blob);
         setVideoUri(url);
-        const dur = Math.max(1, Math.round(meta.duration));
-        setDurationSec(dur);
-        setTrimEnd(dur);
+        setDurationSec(15);
+        setTrimEnd(15);
         setFileSizeMb(Number(sizeMb.toFixed(2)));
-        setDimensions({ width: meta.width, height: meta.height });
+        setDimensions({ width: 720, height: 1280 });
+
+        // Extract duration/thumbnail in background so iOS Safari transitions to preview immediately
+        captureVideoMetaAndThumb(url)
+          .then((meta) => {
+            setThumbBlob(meta.blob);
+            const dur = Math.max(1, Math.round(meta.duration));
+            setDurationSec(dur);
+            setTrimEnd(dur);
+            setDimensions({ width: meta.width, height: meta.height });
+          })
+          .catch(() => {});
       };
       input.click();
       return;
