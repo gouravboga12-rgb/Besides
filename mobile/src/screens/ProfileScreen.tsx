@@ -13,6 +13,7 @@ import {
   Share,
   Platform,
   Animated,
+  PanResponder,
 } from 'react-native';
 import { MobileModal } from '../components/MobileModal';
 import {
@@ -177,7 +178,80 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   }, [userId, authUser?.id, refreshKey]);
 
   // Tabs: 'moments' | 'video_comments' | 'liked'
+  const PROFILE_TABS: ('moments' | 'video_comments' | 'liked')[] = [
+    'moments',
+    'video_comments',
+    'liked',
+  ];
   const [activeTab, setActiveTab] = useState<'moments' | 'video_comments' | 'liked'>('moments');
+  const activeTabRef = useRef<'moments' | 'video_comments' | 'liked'>('moments');
+  activeTabRef.current = activeTab;
+  const tabSwipeX = useRef(new Animated.Value(0)).current;
+
+  const switchProfileTab = (nextTab: 'moments' | 'video_comments' | 'liked') => {
+    const curIdx = PROFILE_TABS.indexOf(activeTabRef.current);
+    const nextIdx = PROFILE_TABS.indexOf(nextTab);
+    if (curIdx === nextIdx || nextIdx < 0) {
+      Animated.spring(tabSwipeX, {
+        toValue: 0,
+        friction: 8,
+        tension: 90,
+        useNativeDriver: false,
+      }).start();
+      return;
+    }
+    const slideFrom = nextIdx > curIdx ? 36 : -36;
+    activeTabRef.current = nextTab;
+    setActiveTab(nextTab);
+    tabSwipeX.setValue(slideFrom);
+    Animated.spring(tabSwipeX, {
+      toValue: 0,
+      friction: 8,
+      tension: 90,
+      useNativeDriver: false,
+    }).start();
+  };
+
+  const switchProfileTabRef = useRef(switchProfileTab);
+  switchProfileTabRef.current = switchProfileTab;
+
+  const tabSwipeResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: (_, g) =>
+        Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.35,
+      onMoveShouldSetPanResponder: (_, g) =>
+        Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.35,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, g) => {
+        const clamped = Math.max(-72, Math.min(72, g.dx * 0.45));
+        tabSwipeX.setValue(clamped);
+      },
+      onPanResponderRelease: (_, g) => {
+        const curIdx = PROFILE_TABS.indexOf(activeTabRef.current);
+        if ((g.dx < -40 || g.vx < -0.35) && curIdx < PROFILE_TABS.length - 1) {
+          switchProfileTabRef.current(PROFILE_TABS[curIdx + 1]);
+        } else if ((g.dx > 40 || g.vx > 0.35) && curIdx > 0) {
+          switchProfileTabRef.current(PROFILE_TABS[curIdx - 1]);
+        } else {
+          Animated.spring(tabSwipeX, {
+            toValue: 0,
+            friction: 8,
+            tension: 90,
+            useNativeDriver: false,
+          }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(tabSwipeX, {
+          toValue: 0,
+          friction: 8,
+          tension: 90,
+          useNativeDriver: false,
+        }).start();
+      },
+    })
+  ).current;
 
   // Moments list (synced from live backend + socket)
   const [moments, setMoments] = useState<any[]>([]);
@@ -877,7 +951,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           {/* Tab 1: Moments */}
           <TouchableOpacity
             style={styles.tabButton}
-            onPress={() => setActiveTab('moments')}
+            onPress={() => switchProfileTab('moments')}
             activeOpacity={0.8}
           >
             <View style={styles.tabLabelRow}>
@@ -904,7 +978,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           {/* Tab 2: Video Comments */}
           <TouchableOpacity
             style={styles.tabButton}
-            onPress={() => setActiveTab('video_comments')}
+            onPress={() => switchProfileTab('video_comments')}
             activeOpacity={0.8}
           >
             <View style={styles.tabLabelRow}>
@@ -931,7 +1005,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           {/* Tab 3: Liked */}
           <TouchableOpacity
             style={styles.tabButton}
-            onPress={() => setActiveTab('liked')}
+            onPress={() => switchProfileTab('liked')}
             activeOpacity={0.8}
           >
             <View style={styles.tabLabelRow}>
@@ -956,8 +1030,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* 6. TAB CONTENT (Moments / Video Comments / Liked) */}
-        <View style={styles.tabContentArea}>
+        {/* 6. TAB CONTENT (Moments / Video Comments / Liked — swipe left/right to switch tabs) */}
+        <Animated.View
+          style={[
+            styles.tabContentArea,
+            { transform: [{ translateX: tabSwipeX }] },
+          ]}
+          {...tabSwipeResponder.panHandlers}
+        >
           {isOtherUser && !canViewPrivate ? (
             <View style={styles.emptyStateContainer}>
               <View style={styles.emptyIconBadge}>
@@ -1347,7 +1427,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           )}
             </>
           )}
-        </View>
+        </Animated.View>
       </ScrollView>
       )}
 
@@ -1867,10 +1947,13 @@ const styles = StyleSheet.create({
 
   // 6. TAB CONTENT AREA
   tabContentArea: {
+    width: '100%',
+    minHeight: 260,
     paddingTop: 48,
     paddingHorizontal: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    ...(Platform.OS === 'web' ? { touchAction: 'pan-y' } : {}),
   },
   emptyStateContainer: {
     alignItems: 'center',
