@@ -830,7 +830,18 @@ export const VoiceBiosView: React.FC<{
       </View>
 
       <View style={adminStyles.panelCard}>
-        {displayList.map((vb: any) => {
+        {displayList.length === 0 ? (
+          <View style={{ paddingVertical: 28, alignItems: 'center' }}>
+            <Mic size={28} color={darkPalette.textMuted} />
+            <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700', marginTop: 10 }}>
+              No Voice Bios yet
+            </Text>
+            <Text style={{ color: darkPalette.textMuted, fontSize: 12.5, marginTop: 4 }}>
+              When users record a Voice Bio in their Profile, it will appear here for playback and moderation.
+            </Text>
+          </View>
+        ) : (
+          displayList.map((vb: any) => {
           const st = statusColors[vb.status] || statusColors.active;
           const isPlaying = playingId === vb.id;
           return (
@@ -882,7 +893,8 @@ export const VoiceBiosView: React.FC<{
               </View>
             </View>
           );
-        })}
+        })
+        )}
       </View>
     </View>
   );

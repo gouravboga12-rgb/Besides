@@ -656,7 +656,18 @@ export const ReportsComplaintsView: React.FC<{
       </View>
 
       <View style={adminStyles.panelCard}>
-        {filtered.map((c) => {
+        {filtered.length === 0 ? (
+          <View style={{ paddingVertical: 28, alignItems: 'center' }}>
+            <Flag size={28} color={darkPalette.textMuted} />
+            <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700', marginTop: 10 }}>
+              No reports in this queue
+            </Text>
+            <Text style={{ color: darkPalette.textMuted, fontSize: 12.5, marginTop: 4 }}>
+              When users report a Reel, comment, Voice Bio, or account, it will appear here for review.
+            </Text>
+          </View>
+        ) : (
+          filtered.map((c) => {
           const st = statusColors[c.status] || statusColors.open;
           return (
             <View key={c.id} style={adminStyles.rowItem}>
@@ -708,7 +719,8 @@ export const ReportsComplaintsView: React.FC<{
               </View>
             </View>
           );
-        })}
+        })
+        )}
       </View>
     </View>
   );
