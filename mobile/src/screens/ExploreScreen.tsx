@@ -15,6 +15,7 @@ import {
   Pressable,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Location from 'expo-location';
 import {
   Radio,
   Map as MapIcon,
@@ -122,7 +123,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [exploreToast, setExploreToast] = useState<string | null>(null);
   const exploreToastTimerRef = useRef<any>(null);
   const mapIframeRef = useRef<any>(null);
-  const hasFetchedLiveGpsRef = useRef<boolean>(false);
+  const lastLiveCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
+  const lastProfileSyncAtRef = useRef<number>(0);
+  const manualOverrideRef = useRef<boolean>(false);
   const initialMapConfigRef = useRef({
     lat: authUser?.userLocation?.latitude ?? 17.4435,
     lng: authUser?.userLocation?.longitude ?? 78.3772,
@@ -216,6 +219,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   const applyLocationSelection = (loc: SelectedLocationValue | null) => {
     if (!loc) return;
+    manualOverrideRef.current = true;
     setSelectedLocationMeta(loc);
     setUserCoords({ lat: loc.latitude, lng: loc.longitude });
     setShowLocationSearchBox(false);
@@ -233,24 +237,63 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     showExploreToast(`Location: ${loc.city || loc.address || 'Updated'}`);
   };
 
-  const requestLiveLocation = () => {
+  const distanceMetersBetween = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+    const R = 6371000;
+    const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+    const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+    const sinLat = Math.sin(dLat / 2);
+    const sinLng = Math.sin(dLng / 2);
+    const h =
+      sinLat * sinLat +
+      Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * sinLng * sinLng;
+    return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  };
+
+  const applyLiveGpsCoords = async (lat: number, lng: number, forceFly = false) => {
+    if (!forceFly && manualOverrideRef.current) return;
+    const prev = lastLiveCoordsRef.current;
+    const movedMeters = prev ? distanceMetersBetween(prev, { lat, lng }) : Infinity;
+    if (!forceFly && movedMeters < 8) return;
+
+    lastLiveCoordsRef.current = { lat, lng };
+    setUserCoords({ lat, lng });
+    postToMapboxIframe({
+      type: 'flyTo',
+      lat,
+      lng,
+      zoom: radiusToMapboxZoom(distanceFilter),
+      radiusMeters: parseRadiusMeters(distanceFilter),
+      label: 'Current Location',
+    });
+
+    const now = Date.now();
+    if (forceFly || movedMeters >= 40 || now - lastProfileSyncAtRef.current > 15000) {
+      lastProfileSyncAtRef.current = now;
+      const resolved = await reverseGeocodeCoords(lat, lng);
+      setSelectedLocationMeta(resolved);
+      api.put('/users/profile', { location: resolved }).catch(() => {});
+      if (updateUser) {
+        updateUser({ userLocation: resolved });
+      }
+    }
+  };
+
+  const requestLiveLocation = async () => {
+    manualOverrideRef.current = false;
+    if (Platform.OS !== 'web') {
+      try {
+        const perm = await Location.requestForegroundPermissionsAsync();
+        if (perm.status !== 'granted') return;
+        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+        await applyLiveGpsCoords(pos.coords.latitude, pos.coords.longitude, true);
+      } catch {}
+      return;
+    }
+
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-          setUserCoords(next);
-          const resolved = await reverseGeocodeCoords(next.lat, next.lng);
-          setSelectedLocationMeta(resolved);
-          postToMapboxIframe({
-            type: 'flyTo',
-            lat: next.lat,
-            lng: next.lng,
-            zoom: radiusToMapboxZoom(distanceFilter),
-            label: resolved.city || resolved.address || 'Current Location',
-          });
-          if (updateUser) {
-            updateUser({ userLocation: resolved });
-          }
+        (pos) => {
+          void applyLiveGpsCoords(pos.coords.latitude, pos.coords.longitude, true);
         },
         () => {},
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
@@ -259,10 +302,52 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   };
 
   useEffect(() => {
-    if (!isVisible || hasFetchedLiveGpsRef.current) return;
-    hasFetchedLiveGpsRef.current = true;
-    requestLiveLocation();
-  }, [isVisible]);
+    if (!isVisible) return;
+    void requestLiveLocation();
+
+    if (!isLocationEnabled) return;
+
+    let watchId: number | null = null;
+    let nativeSub: Location.LocationSubscription | null = null;
+    let cancelled = false;
+
+    if (Platform.OS !== 'web') {
+      (async () => {
+        try {
+          const perm = await Location.requestForegroundPermissionsAsync();
+          if (perm.status !== 'granted' || cancelled) return;
+          nativeSub = await Location.watchPositionAsync(
+            {
+              accuracy: Location.Accuracy.High,
+              distanceInterval: 5,
+              timeInterval: 4000,
+            },
+            (pos) => {
+              void applyLiveGpsCoords(pos.coords.latitude, pos.coords.longitude, false);
+            }
+          );
+        } catch {}
+      })();
+    } else if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          void applyLiveGpsCoords(pos.coords.latitude, pos.coords.longitude, false);
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 2000 }
+      );
+    }
+
+    return () => {
+      cancelled = true;
+      if (watchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchId);
+      }
+      if (nativeSub) {
+        nativeSub.remove();
+      }
+    };
+  }, [isVisible, isLocationEnabled]);
 
   useEffect(() => {
     if (!isVisible) return;
