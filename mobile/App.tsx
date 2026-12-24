@@ -77,13 +77,29 @@ const MainNavigator: React.FC = () => {
     setCurrentScreen('main');
   };
 
+  const wasAuthenticatedRef = useRef(false);
+
   // If user is authenticated (including Google OAuth redirect), enter main feed automatically
   useEffect(() => {
-    if (
-      (user || isGoogleSession) &&
-      (currentScreen === 'splash' || currentScreen === 'login' || currentScreen === 'register' || currentScreen === 'forgot_password')
+    if (user || isGoogleSession) {
+      wasAuthenticatedRef.current = true;
+      if (
+        currentScreen === 'splash' ||
+        currentScreen === 'login' ||
+        currentScreen === 'register' ||
+        currentScreen === 'forgot_password'
+      ) {
+        setCurrentScreen('main');
+      }
+    } else if (
+      wasAuthenticatedRef.current &&
+      currentScreen !== 'splash' &&
+      currentScreen !== 'login' &&
+      currentScreen !== 'register' &&
+      currentScreen !== 'forgot_password'
     ) {
-      setCurrentScreen('main');
+      wasAuthenticatedRef.current = false;
+      setCurrentScreen('login');
     }
   }, [user, isGoogleSession, currentScreen]);
 

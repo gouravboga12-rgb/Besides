@@ -332,7 +332,7 @@ router.post('/register', async (req: Request, res: Response) => {
       });
     }
 
-    const tokens = generateTokens(user.id, user.username, user.email);
+    const tokens = generateTokens(user.id, user.username, user.email, user.tokenVersion ?? 1);
 
     return res.status(201).json({
       success: true,
@@ -456,7 +456,7 @@ router.post('/select-account', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'Account not found' });
     }
 
-    const tokens = generateTokens(user.id, user.username, user.email);
+    const tokens = generateTokens(user.id, user.username, user.email, user.tokenVersion ?? 1);
     return res.json({
       success: true,
       user: formatAuthUser(user),
@@ -620,7 +620,7 @@ router.post('/google', async (req: Request, res: Response) => {
     }
 
     const user = existingAccounts[0];
-    const tokens = generateTokens(user.id, user.username, user.email);
+    const tokens = generateTokens(user.id, user.username, user.email, user.tokenVersion ?? 1);
     return res.json({
       success: true,
       user: formatAuthUser(user),
@@ -702,7 +702,7 @@ router.post('/google-signup-complete', async (req: Request, res: Response) => {
       include: { profile: true, voiceBio: true, userLocation: true },
     });
 
-    const tokens = generateTokens(user.id, user.username, user.email);
+    const tokens = generateTokens(user.id, user.username, user.email, user.tokenVersion ?? 1);
 
     return res.status(201).json({
       success: true,
