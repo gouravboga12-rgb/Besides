@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Ban,
   CheckCircle2,
+  Eye,
   Play,
   Plus,
   Trash2,
@@ -593,10 +594,12 @@ export const MusicFiltersView: React.FC<{
 export const ReportsComplaintsView: React.FC<{
   complaints: AdminComplaint[];
   onUpdateComplaint: (id: string, status: AdminComplaint['status'], note: string) => void;
-}> = ({ complaints, onUpdateComplaint }) => {
+  onOpenUserSection?: () => void;
+}> = ({ complaints, onUpdateComplaint, onOpenUserSection }) => {
   const [filter, setFilter] = useState<'all' | 'open' | 'warned' | 'suspended' | 'resolved'>('all');
   const [liveReports, setLiveReports] = useState<any[] | null>(null);
   const [previewReport, setPreviewReport] = useState<any | null>(null);
+  const [ownerModalReport, setOwnerModalReport] = useState<any | null>(null);
 
   const loadReports = async () => {
     try {
@@ -608,6 +611,7 @@ export const ReportsComplaintsView: React.FC<{
             targetType: (r.targetType || 'Content').toUpperCase(),
             targetName: r.targetSummary || r.targetId,
             targetOwnerUsername: r.targetOwnerUsername || null,
+            targetOwner: r.targetOwner || null,
             mediaUrl: r.mediaUrl || null,
             thumbnailUrl: r.thumbnailUrl || null,
             reportedBy: `@${r.reporterUsername || 'user'}`,
@@ -723,6 +727,15 @@ export const ReportsComplaintsView: React.FC<{
                     <Text style={adminStyles.smallBtnText}>Play Video</Text>
                   </TouchableOpacity>
                 ) : null}
+                {c.targetOwner ? (
+                  <TouchableOpacity
+                    style={adminStyles.smallBtn}
+                    onPress={() => setOwnerModalReport(c)}
+                  >
+                    <Eye size={13} color="#FFFFFF" />
+                    <Text style={adminStyles.smallBtnText}>Owner Details</Text>
+                  </TouchableOpacity>
+                ) : null}
                 <TouchableOpacity
                   style={adminStyles.smallBtn}
                   onPress={() => handleAction(c.id, 'WARN', 'warned', 'Official warning sent to user')}
@@ -786,6 +799,45 @@ export const ReportsComplaintsView: React.FC<{
                 style={{ width: '100%', height: '100%', objectFit: 'contain' }}
               />
             </View>
+          </View>
+        </View>
+      )}
+
+      {ownerModalReport && ownerModalReport.targetOwner && (
+        <View style={adminStyles.modalOverlay}>
+          <View style={adminStyles.modalBox}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <Text style={adminStyles.panelTitle}>Reported Content Owner</Text>
+              <TouchableOpacity onPress={() => setOwnerModalReport(null)}>
+                <X size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+            <View style={{ gap: 8, marginBottom: 16 }}>
+              <Text style={adminStyles.itemTitle}>
+                {ownerModalReport.targetOwner.fullName} (@{ownerModalReport.targetOwner.username})
+              </Text>
+              <Text style={adminStyles.itemSub}>
+                Email: {ownerModalReport.targetOwner.email || 'Not provided'}
+              </Text>
+              <Text style={adminStyles.itemSub}>
+                Phone: {ownerModalReport.targetOwner.phone || 'Not provided'}
+              </Text>
+              <Text style={adminStyles.itemSub}>
+                Status: {String(ownerModalReport.targetOwner.status || 'active').toUpperCase()} • Warnings: {ownerModalReport.targetOwner.warningCount ?? 0}
+              </Text>
+            </View>
+            {onOpenUserSection ? (
+              <TouchableOpacity
+                style={adminStyles.primarySmallBtn}
+                onPress={() => {
+                  setOwnerModalReport(null);
+                  onOpenUserSection();
+                }}
+              >
+                <Eye size={14} color="#FFFFFF" />
+                <Text style={adminStyles.smallBtnText}>Open in Users Management</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
       )}

@@ -430,7 +430,7 @@ export const UsersView: React.FC<{
                 </View>
               </View>
               <Text style={adminStyles.itemSub}>
-                Registration Date: {inspectUser.joinedAt} | Location: {inspectUser.location}
+                Phone: {inspectUser.phone || 'Not provided'} | Joined: {inspectUser.joinedAt} | Location: {inspectUser.location}
               </Text>
               {inspectUser.reportReason && (
                 <Text style={{ color: '#F87171', fontSize: 12.5, marginTop: 10 }}>

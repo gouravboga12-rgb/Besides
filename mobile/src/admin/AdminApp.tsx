@@ -175,6 +175,7 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
           fullName: u.fullName,
           username: u.username,
           email: u.email,
+          phone: u.phone || undefined,
           avatarUrl: u.profile?.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300',
           status: (u.status as UserStatus) || 'active',
           isVerified: Boolean(u.isVerified),
@@ -541,6 +542,7 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
           {activeNav === 'reports' && (
             <ReportsComplaintsView
               complaints={complaints}
+              onOpenUserSection={() => setActiveNav('users')}
               onUpdateComplaint={(id: string, status: AdminComplaint['status'], note: string) => {
                 setComplaints((prev) =>
                   prev.map((c) => (c.id === id ? { ...c, status, resolutionNote: note } : c))

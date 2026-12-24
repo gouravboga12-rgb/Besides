@@ -923,6 +923,8 @@ router.get('/reports', requireAdmin, async (_req: Request, res: Response) => {
     const commentIds = Array.from(new Set(reports.filter((r) => r.targetType === 'comment').map((r) => r.targetId)));
     const userTargetIds = Array.from(new Set(reports.filter((r) => r.targetType === 'user').map((r) => r.targetId)));
 
+    const ownerSelect = { id: true, username: true, fullName: true, email: true, phone: true, status: true, warningCount: true };
+
     const [reporters, targetVideos, targetReplies, targetComments, targetUsers, actions] = await Promise.all([
       reporterIds.length
         ? prisma.user.findMany({ where: { id: { in: reporterIds } }, select: { id: true, username: true, fullName: true } })
@@ -930,23 +932,23 @@ router.get('/reports', requireAdmin, async (_req: Request, res: Response) => {
       videoIds.length
         ? prisma.video.findMany({
             where: { id: { in: videoIds } },
-            select: { id: true, caption: true, title: true, videoUrl: true, thumbnailUrl: true, mediaType: true, status: true, user: { select: { username: true, fullName: true } } },
+            select: { id: true, caption: true, title: true, videoUrl: true, thumbnailUrl: true, mediaType: true, status: true, user: { select: ownerSelect } },
           })
         : Promise.resolve([]),
       replyIds.length
         ? prisma.videoReply.findMany({
             where: { id: { in: replyIds } },
-            select: { id: true, videoUrl: true, thumbnailUrl: true, user: { select: { username: true, fullName: true } } },
+            select: { id: true, videoUrl: true, thumbnailUrl: true, user: { select: ownerSelect } },
           })
         : Promise.resolve([]),
       commentIds.length
         ? prisma.comment.findMany({
             where: { id: { in: commentIds } },
-            select: { id: true, content: true, user: { select: { username: true, fullName: true } } },
+            select: { id: true, content: true, user: { select: ownerSelect } },
           })
         : Promise.resolve([]),
       userTargetIds.length
-        ? prisma.user.findMany({ where: { id: { in: userTargetIds } }, select: { id: true, username: true, fullName: true } })
+        ? prisma.user.findMany({ where: { id: { in: userTargetIds } }, select: ownerSelect })
         : Promise.resolve([]),
       prisma.moderationAction.findMany({ orderBy: { createdAt: 'desc' }, take: 30 }),
     ]);
@@ -959,7 +961,7 @@ router.get('/reports', requireAdmin, async (_req: Request, res: Response) => {
 
     const formatted = reports.map((r) => {
       let targetSummary = r.targetId;
-      let targetOwnerUsername: string | null = null;
+      let targetOwner: any = null;
       let mediaUrl: string | null = null;
       let thumbnailUrl: string | null = null;
 
@@ -967,7 +969,7 @@ router.get('/reports', requireAdmin, async (_req: Request, res: Response) => {
         const v = videoMap.get(r.targetId);
         if (v) {
           targetSummary = v.caption || v.title || 'Reported Reel';
-          targetOwnerUsername = v.user?.username || null;
+          targetOwner = v.user || null;
           mediaUrl = v.videoUrl;
           thumbnailUrl = v.thumbnailUrl || null;
         }
@@ -975,7 +977,7 @@ router.get('/reports', requireAdmin, async (_req: Request, res: Response) => {
         const rp = replyMap.get(r.targetId);
         if (rp) {
           targetSummary = `Video Reply by @${rp.user?.username || 'user'}`;
-          targetOwnerUsername = rp.user?.username || null;
+          targetOwner = rp.user || null;
           mediaUrl = rp.videoUrl;
           thumbnailUrl = rp.thumbnailUrl || null;
         }
@@ -983,13 +985,13 @@ router.get('/reports', requireAdmin, async (_req: Request, res: Response) => {
         const c = commentMap.get(r.targetId);
         if (c) {
           targetSummary = c.content;
-          targetOwnerUsername = c.user?.username || null;
+          targetOwner = c.user || null;
         }
       } else if (r.targetType === 'user') {
         const tu = targetUserMap.get(r.targetId);
         if (tu) {
           targetSummary = `${tu.fullName} (@${tu.username})`;
-          targetOwnerUsername = tu.username;
+          targetOwner = tu;
         }
       }
 
@@ -997,7 +999,8 @@ router.get('/reports', requireAdmin, async (_req: Request, res: Response) => {
         ...r,
         reporterUsername: reporterMap.get(r.reporterId)?.username || 'user',
         targetSummary,
-        targetOwnerUsername,
+        targetOwnerUsername: targetOwner?.username || null,
+        targetOwner,
         mediaUrl,
         thumbnailUrl,
       };

@@ -23,6 +23,7 @@ export interface AdminUserRecord {
   fullName: string;
   username: string;
   email: string;
+  phone?: string;
   avatarUrl: string;
   status: UserStatus;
   isVerified: boolean;
