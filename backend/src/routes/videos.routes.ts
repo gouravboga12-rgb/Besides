@@ -426,7 +426,7 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
       for (const tid of cleanIds.slice(0, 15)) {
         await prisma.videoTag.create({ data: { videoId: video.id, taggedUserId: tid } }).catch(() => { });
         if (finalStatus === 'published') {
-          await prisma.notification
+          const tagNotif = await prisma.notification
             .create({
               data: {
                 userId: tid,
@@ -437,9 +437,26 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
                 referenceId: video.id,
               },
             })
-            .catch(() => { });
+            .catch(() => null);
+          if (tagNotif) {
+            req.app.locals.io?.to(`user:${tid}`).emit('notification:new', tagNotif);
+          }
         }
       }
+    }
+
+    if (finalStatus === 'published') {
+      req.app.locals.io?.emit('feed:new', {
+        videoId: video.id,
+        userId,
+        username: video.user.username,
+        caption: video.caption,
+      });
+      req.app.locals.io?.emit('admin:content_updated', {
+        type: 'video',
+        action: 'created',
+        id: video.id,
+      });
     }
 
     if (needsMix) {
@@ -705,6 +722,12 @@ router.post('/upload', authenticateToken, upload.fields([{ name: 'video', maxCou
       await prisma.videoTag.create({ data: { videoId: video.id, taggedUserId: tid } }).catch(() => { });
     }
 
+    req.app.locals.io?.emit('feed:new', {
+      videoId: video.id,
+      userId,
+      username: video.user?.username || 'besides',
+      caption: video.caption,
+    });
     req.app.locals.io?.emit('admin:content_updated', {
       type: 'video',
       action: 'created',

@@ -116,6 +116,10 @@ export const getSyncSocket = (): Socket => {
     });
   } else if (storedToken && (socketInstance.auth as any)?.token !== storedToken) {
     socketInstance.auth = { token: storedToken };
+    if (socketInstance.connected) {
+      socketInstance.disconnect();
+    }
+    socketInstance.connect();
   }
   return socketInstance;
 };

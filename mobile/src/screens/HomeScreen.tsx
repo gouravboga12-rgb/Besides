@@ -135,6 +135,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [loadingFeed, setLoadingFeed] = useState<boolean>(true);
   const [refreshingFeed, setRefreshingFeed] = useState<boolean>(false);
   const [hasUnreadNotif, setHasUnreadNotif] = useState<boolean>(false);
+  const [hasNewFeedBanner, setHasNewFeedBanner] = useState<boolean>(false);
   const [popupNotif, setPopupNotif] = useState<{ title: string; body: string } | null>(null);
   const popupNotifTimerRef = useRef<any>(null);
 
@@ -281,6 +282,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       if (popupNotifTimerRef.current) clearTimeout(popupNotifTimerRef.current);
       popupNotifTimerRef.current = setTimeout(() => setPopupNotif(null), 5000);
     };
+    const onFeedNew = (payload: any) => {
+      if (payload?.userId && payload.userId === authUser?.id) {
+        void syncHomeFeed();
+      } else {
+        setHasNewFeedBanner(true);
+      }
+    };
     let socket: any;
     try {
       socket = getSyncSocket();
@@ -289,6 +297,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       socket.on('follow:removed', syncHomeFeed);
       socket.on('follow_request:accepted', syncHomeFeed);
       socket.on('notification:new', onNewNotif);
+      socket.on('feed:new', onFeedNew);
     } catch {}
     const onFocus = () => {
       if (isVisible) void syncHomeFeed();
@@ -302,6 +311,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         socket.off('follow:removed', syncHomeFeed);
         socket.off('follow_request:accepted', syncHomeFeed);
         socket.off('notification:new', onNewNotif);
+        socket.off('feed:new', onFeedNew);
       }
       if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
     };
@@ -2617,6 +2627,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </TouchableOpacity>
           </View>
         </View>
+
+      {/* Live New Reels Available Pill (real-time Socket.IO feed:new) */}
+      {hasNewFeedBanner && !popupNotif && (
+        <TouchableOpacity
+          activeOpacity={0.88}
+          onPress={() => {
+            setHasNewFeedBanner(false);
+            void handleRefreshFeed();
+          }}
+          style={{
+            position: 'absolute',
+            top: 64,
+            alignSelf: 'center',
+            zIndex: 145,
+            backgroundColor: 'rgba(224, 40, 125, 0.92)',
+            paddingHorizontal: 16,
+            paddingVertical: 8,
+            borderRadius: 20,
+            borderWidth: 1,
+            borderColor: 'rgba(255, 255, 255, 0.25)',
+            shadowColor: '#000',
+            shadowOpacity: 0.4,
+            shadowRadius: 8,
+          }}
+        >
+          <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>
+            ↑ New Reels available • Tap to refresh
+          </Text>
+        </TouchableOpacity>
+      )}
 
       {/* Live In-App Pop-Up Notification Banner */}
       {popupNotif && (
