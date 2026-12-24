@@ -56,7 +56,7 @@ import { VideoCommentsModal } from './VideoCommentsModal';
 import { NewReplyModal } from './NewReplyModal';
 import { ShareReelModal } from '../components/ShareReelModal';
 import { ScrollView } from 'react-native';
-import {
+import api, {
   blockUser,
   cancelFollowRequestApi,
   deleteMyVideo,
@@ -134,6 +134,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [videos, setVideos] = useState<any[]>([]);
   const [loadingFeed, setLoadingFeed] = useState<boolean>(true);
   const [refreshingFeed, setRefreshingFeed] = useState<boolean>(false);
+  const [hasUnreadNotif, setHasUnreadNotif] = useState<boolean>(false);
+  const [popupNotif, setPopupNotif] = useState<{ title: string; body: string } | null>(null);
+  const popupNotifTimerRef = useRef<any>(null);
 
   const mapLiveVideos = (live: any[]) =>
     live
@@ -257,7 +260,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
     if (isVisible) {
       void syncHomeFeed();
+      if (authToken) {
+        api
+          .get('/notifications')
+          .then((res) => {
+            const list = res.data?.notifications;
+            if (Array.isArray(list) && list.some((n: any) => !n.isRead)) {
+              setHasUnreadNotif(true);
+            }
+          })
+          .catch(() => {});
+      }
     }
+    const onNewNotif = (notif: any) => {
+      setHasUnreadNotif(true);
+      setPopupNotif({
+        title: notif?.title || 'Notification',
+        body: notif?.body || 'You have a new update.',
+      });
+      if (popupNotifTimerRef.current) clearTimeout(popupNotifTimerRef.current);
+      popupNotifTimerRef.current = setTimeout(() => setPopupNotif(null), 5000);
+    };
     let socket: any;
     try {
       socket = getSyncSocket();
@@ -265,6 +288,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       socket.on('follow:new', syncHomeFeed);
       socket.on('follow:removed', syncHomeFeed);
       socket.on('follow_request:accepted', syncHomeFeed);
+      socket.on('notification:new', onNewNotif);
     } catch {}
     const onFocus = () => {
       if (isVisible) void syncHomeFeed();
@@ -277,6 +301,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         socket.off('follow:new', syncHomeFeed);
         socket.off('follow:removed', syncHomeFeed);
         socket.off('follow_request:accepted', syncHomeFeed);
+        socket.off('notification:new', onNewNotif);
       }
       if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
     };
@@ -2565,14 +2590,88 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.topCircleIconBtn}
-              onPress={onOpenNotifications || onOpenChat}
+              style={[styles.topCircleIconBtn, { position: 'relative' }]}
+              onPress={() => {
+                setHasUnreadNotif(false);
+                setPopupNotif(null);
+                (onOpenNotifications || onOpenChat)();
+              }}
               activeOpacity={0.8}
             >
               <Bell size={18} color="#FFFFFF" strokeWidth={2.2} />
+              {hasUnreadNotif && (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: 6,
+                    right: 7,
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: '#EF4444',
+                    borderWidth: 1.5,
+                    borderColor: '#0E0A14',
+                  }}
+                />
+              )}
             </TouchableOpacity>
           </View>
         </View>
+
+      {/* Live In-App Pop-Up Notification Banner */}
+      {popupNotif && (
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => {
+            setHasUnreadNotif(false);
+            setPopupNotif(null);
+            (onOpenNotifications || onOpenChat)();
+          }}
+          style={{
+            position: 'absolute',
+            top: 64,
+            left: 16,
+            right: 16,
+            zIndex: 150,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            backgroundColor: 'rgba(18, 13, 32, 0.96)',
+            paddingHorizontal: 14,
+            paddingVertical: 11,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: 'rgba(224, 40, 125, 0.55)',
+            shadowColor: '#000',
+            shadowOpacity: 0.45,
+            shadowRadius: 12,
+          }}
+        >
+          <View
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 16,
+              backgroundColor: 'rgba(224, 40, 125, 0.2)',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Bell size={16} color="#F472B6" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }} numberOfLines={1}>
+              {popupNotif.title}
+            </Text>
+            <Text style={{ color: '#CBD5E1', fontSize: 12, marginTop: 1 }} numberOfLines={2}>
+              {popupNotif.body}
+            </Text>
+          </View>
+          <TouchableOpacity onPress={() => setPopupNotif(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <X size={16} color="#94A3B8" />
+          </TouchableOpacity>
+        </TouchableOpacity>
+      )}
 
       {/* Floating Besides-Themed Glass Feedback Toast */}
       {followToast && (
