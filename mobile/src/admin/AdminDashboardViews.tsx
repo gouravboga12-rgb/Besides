@@ -270,7 +270,6 @@ export const UsersView: React.FC<{
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'active' | 'suspended' | 'blocked' | 'reported'>('all');
   const [inspectUser, setInspectUser] = useState<AdminUserRecord | null>(null);
-  const [revokedUserId, setRevokedUserId] = useState<string | null>(null);
 
   const filtered = users.filter((u) => {
     const q = search.trim().toLowerCase();
@@ -383,21 +382,6 @@ export const UsersView: React.FC<{
                     <Text style={adminStyles.smallBtnText}>Block</Text>
                   </TouchableOpacity>
                 )}
-                <TouchableOpacity
-                  style={adminStyles.smallBtn}
-                  onPress={async () => {
-                    try {
-                      await adminApi.revokeUserSessions(u.id);
-                      setRevokedUserId(u.id);
-                      setTimeout(() => setRevokedUserId((prev) => (prev === u.id ? null : prev)), 2500);
-                    } catch {}
-                  }}
-                >
-                  <ShieldAlert size={13} color={revokedUserId === u.id ? '#10B981' : darkPalette.accentCyan} />
-                  <Text style={[adminStyles.smallBtnText, revokedUserId === u.id && { color: '#10B981' }]}>
-                    {revokedUserId === u.id ? 'Sessions Revoked ✓' : 'Revoke Sessions'}
-                  </Text>
-                </TouchableOpacity>
               </View>
             </View>
           );
