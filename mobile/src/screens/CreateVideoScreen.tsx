@@ -746,11 +746,14 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       let contentType = 'video/mp4';
 
       if (!isExternalUrl) {
-        blobToUpload = videoFile || (await (await fetch(videoUri)).blob());
-        const rawContentType = blobToUpload.type || 'video/mp4';
+        const nativeUploadTarget = Platform.OS !== 'web' && !videoFile && videoUri ? videoUri : null;
+        if (!nativeUploadTarget) {
+          blobToUpload = videoFile || (await (await fetch(videoUri)).blob());
+        }
+        const rawContentType = blobToUpload?.type || 'video/mp4';
         contentType = rawContentType.split(';')[0].trim().toLowerCase() || 'video/mp4';
 
-        // 1. Try direct S3 pre-signed PUT upload first (XHR with live progress + auto-retry)
+        // 1. Try direct S3 pre-signed PUT upload first (FileSystem binary stream on native, XHR on web)
         try {
           const presign = await presignReelUpload(contentType, 'image/jpeg');
           if (presign?.video?.uploadUrl && presign?.video?.publicUrl) {
@@ -758,7 +761,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             const putContentType = presign.video.signedContentType || contentType;
             const putVid = await uploadToPresignedUrlWithRetry(
               presign.video.uploadUrl,
-              blobToUpload,
+              nativeUploadTarget || (blobToUpload as Blob | File),
               putContentType,
               (fraction) => setUploadProgress(40 + Math.round(fraction * 34))
             );

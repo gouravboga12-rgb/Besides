@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
 import { io, Socket } from 'socket.io-client';
+import * as FileSystem from 'expo-file-system';
 
 const rawEnvApiUrl = process.env.EXPO_PUBLIC_API_URL || '';
 const ENV_API_URL = rawEnvApiUrl ? rawEnvApiUrl.replace(/\/$/, '') : null;
@@ -21,7 +22,8 @@ const getWebApiUrl = () => {
 export const API_BASE_URL =
   ENV_API_URL ||
   Platform.select({
-    android: 'http://10.0.2.2:5000/api',
+    android: 'https://besides-backend.vercel.app/api',
+    ios: 'https://besides-backend.vercel.app/api',
     web: getWebApiUrl(),
     default: 'http://localhost:5000/api',
   }) ||
@@ -651,7 +653,7 @@ export const fetchAppConfig = async () => {
  */
 export const uploadToPresignedUrlWithRetry = async (
   uploadUrl: string,
-  body: Blob | File,
+  body: Blob | File | string,
   contentType: string,
   onProgress?: (fraction: number) => void,
   maxRetries = 2
@@ -659,12 +661,37 @@ export const uploadToPresignedUrlWithRetry = async (
   let lastError: any = null;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
+      if (Platform.OS !== 'web' && typeof body === 'string') {
+        const task = FileSystem.createUploadTask(
+          uploadUrl,
+          body,
+          {
+            httpMethod: 'PUT',
+            uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+            headers: { 'Content-Type': contentType },
+          },
+          (data) => {
+            if (onProgress && data.totalBytesExpectedToSend > 0) {
+              onProgress(Math.min(1, Math.max(0, data.totalBytesSent / data.totalBytesExpectedToSend)));
+            }
+          }
+        );
+        const res = await task.uploadAsync();
+        const status = res?.status ?? 0;
+        const result = { ok: status >= 200 && status < 300, status };
+        if (result.ok || (result.status >= 400 && result.status < 500)) {
+          return result;
+        }
+        lastError = new Error(`S3 upload failed (HTTP ${status})`);
+        continue;
+      }
+
       const result = await new Promise<{ ok: boolean; status: number }>((resolve, reject) => {
         if (typeof XMLHttpRequest === 'undefined') {
           fetch(uploadUrl, {
             method: 'PUT',
             headers: { 'Content-Type': contentType },
-            body,
+            body: body as any,
           })
             .then((r) => resolve({ ok: r.ok, status: r.status }))
             .catch(reject);
@@ -686,7 +713,7 @@ export const uploadToPresignedUrlWithRetry = async (
         };
         xhr.onerror = () => reject(new Error('Network connection lost during upload'));
         xhr.ontimeout = () => reject(new Error('Upload timed out on slow network'));
-        xhr.send(body);
+        xhr.send(body as any);
       });
       if (result.ok || (result.status >= 400 && result.status < 500)) {
         return result;

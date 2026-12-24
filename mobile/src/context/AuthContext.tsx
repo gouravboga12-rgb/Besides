@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import api, { getSyncSocket, setAuthToken, setSessionRevokedHandler } from '../services/api';
 import { AccountChoiceItem } from '../components/AccountChooserModal';
 
@@ -132,21 +133,35 @@ const AUTH_USER_STORAGE_KEY = 'besides_auth_user';
 const AUTH_GOOGLE_STORAGE_KEY = 'besides_auth_is_google';
 
 const saveStoredSession = (nextUser: User, accessToken: string, googleSession: boolean) => {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, accessToken);
-    window.localStorage.setItem(AUTH_USER_STORAGE_KEY, JSON.stringify(nextUser));
-    window.localStorage.setItem(AUTH_GOOGLE_STORAGE_KEY, googleSession ? '1' : '0');
-  } catch {}
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, accessToken);
+      window.localStorage.setItem(AUTH_USER_STORAGE_KEY, JSON.stringify(nextUser));
+      window.localStorage.setItem(AUTH_GOOGLE_STORAGE_KEY, googleSession ? '1' : '0');
+    } catch {}
+    return;
+  }
+  AsyncStorage.multiSet([
+    [AUTH_TOKEN_STORAGE_KEY, accessToken],
+    [AUTH_USER_STORAGE_KEY, JSON.stringify(nextUser)],
+    [AUTH_GOOGLE_STORAGE_KEY, googleSession ? '1' : '0'],
+  ]).catch(() => {});
 };
 
 const clearStoredSession = () => {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-  try {
-    window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-    window.localStorage.removeItem(AUTH_USER_STORAGE_KEY);
-    window.localStorage.removeItem(AUTH_GOOGLE_STORAGE_KEY);
-  } catch {}
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      window.localStorage.removeItem(AUTH_USER_STORAGE_KEY);
+      window.localStorage.removeItem(AUTH_GOOGLE_STORAGE_KEY);
+    } catch {}
+    return;
+  }
+  AsyncStorage.multiRemove([
+    AUTH_TOKEN_STORAGE_KEY,
+    AUTH_USER_STORAGE_KEY,
+    AUTH_GOOGLE_STORAGE_KEY,
+  ]).catch(() => {});
 };
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -222,6 +237,51 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
   };
+
+  // Restore saved session on native Android/iOS launch
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let mounted = true;
+    AsyncStorage.multiGet([
+      AUTH_TOKEN_STORAGE_KEY,
+      AUTH_USER_STORAGE_KEY,
+      AUTH_GOOGLE_STORAGE_KEY,
+    ])
+      .then((entries) => {
+        if (!mounted) return;
+        const map = new Map(entries);
+        const savedToken = map.get(AUTH_TOKEN_STORAGE_KEY);
+        const savedUserRaw = map.get(AUTH_USER_STORAGE_KEY);
+        const savedGoogle = map.get(AUTH_GOOGLE_STORAGE_KEY) === '1';
+        if (savedToken && savedUserRaw) {
+          const parsedUser = JSON.parse(savedUserRaw) as User;
+          if (parsedUser?.id) {
+            setUser(parsedUser);
+            setToken(savedToken);
+            setAuthToken(savedToken);
+            setIsGoogleSession(savedGoogle);
+            api
+              .get('/auth/me')
+              .then((res) => {
+                if (res.data?.success && res.data?.user) {
+                  setUser(res.data.user);
+                  saveStoredSession(res.data.user, savedToken, savedGoogle);
+                }
+              })
+              .catch((err: any) => {
+                const status = err?.response?.status;
+                if (status === 401 || status === 403) {
+                  logout();
+                }
+              });
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Restore saved session on browser refresh & preload Google Identity Services on Web
   useEffect(() => {
