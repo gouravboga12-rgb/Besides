@@ -991,49 +991,142 @@ export const FeedAlgoView: React.FC = () => {
     }
   };
 
+  const handleResetDefaults = () => {
+    setWeights({
+      watchTime: 20,
+      completionRate: 30,
+      videoReplies: 25,
+      likesShares: 15,
+      recency: 48,
+      explorationBoost: 14,
+      replyLikeWeight: 20,
+      replyRelevanceWeight: 18,
+      replyFreshnessHours: 72,
+      searchKeywordWeight: 20,
+      searchExactMatchBoost: 50,
+      searchFreshnessWeight: 8,
+    });
+  };
+
+  const renderWeightRow = (item: {
+    key: keyof typeof weights;
+    label: string;
+    desc: string;
+    accent: string;
+    max?: number;
+    unit?: string;
+  }) => {
+    const maxVal = item.max || 100;
+    const pct = Math.min(100, Math.max(4, Math.round((weights[item.key] / maxVal) * 100)));
+    return (
+      <View
+        key={item.key}
+        style={{
+          paddingVertical: 14,
+          borderBottomWidth: 1,
+          borderBottomColor: 'rgba(255,255,255,0.06)',
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={adminStyles.itemTitle}>{item.label}</Text>
+            <Text style={adminStyles.itemSub}>{item.desc}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.04)', borderRadius: 12, padding: 4, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}>
+            <TouchableOpacity
+              style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.06)' }}
+              onPress={() => adjustWeight(item.key, -5)}
+            >
+              <Text style={{ color: '#CBD5E1', fontSize: 12, fontWeight: '800' }}>-5</Text>
+            </TouchableOpacity>
+            <Text style={{ color: item.accent, fontWeight: '900', fontSize: 14, minWidth: 48, textAlign: 'center' }}>
+              {weights[item.key]}{item.unit || ''}
+            </Text>
+            <TouchableOpacity
+              style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.06)' }}
+              onPress={() => adjustWeight(item.key, 5)}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>+5</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+        <View style={{ height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.07)', marginTop: 10, overflow: 'hidden' }}>
+          <View style={{ width: `${pct}%`, height: '100%', borderRadius: 3, backgroundColor: item.accent }} />
+        </View>
+      </View>
+    );
+  };
+
   return (
     <View>
       <View style={adminStyles.sectionHeader}>
         <View>
-          <Text style={adminStyles.sectionTitle}>Feed & Algorithm Management</Text>
+          <Text style={adminStyles.sectionTitle}>Feed &amp; Algorithm Management</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Configure For You & Following ranking weights, trending hashtags & search ranking
+            Live PostgreSQL ranking controls for For You Reels, Video Replies, and Search
           </Text>
         </View>
-        <TouchableOpacity style={adminStyles.primarySmallBtn} onPress={handleSaveAlgo}>
-          <Sliders size={14} color="#FFFFFF" />
-          <Text style={adminStyles.smallBtnText}>
-            {savedNotice ? 'Saved Configuration!' : 'Save Algorithm Weights'}
-          </Text>
-        </TouchableOpacity>
+        <View style={adminStyles.actionRow}>
+          <TouchableOpacity style={adminStyles.smallBtn} onPress={handleResetDefaults}>
+            <Text style={adminStyles.smallBtnText}>Reset Defaults</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={adminStyles.primarySmallBtn} onPress={handleSaveAlgo}>
+            <Sliders size={14} color="#FFFFFF" />
+            <Text style={adminStyles.smallBtnText}>
+              {savedNotice ? 'Saved Configuration! ✓' : 'Save Algorithm Weights'}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <View style={adminStyles.statsGrid}>
-        <View style={adminStyles.statCard}>
-          <Text style={adminStyles.statLabel}>Active Engine</Text>
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(16, 185, 129, 0.35)' }]}>
+          <View style={adminStyles.statTopRow}>
+            <Text style={adminStyles.statLabel}>Active Engine</Text>
+            <View style={{ backgroundColor: 'rgba(16, 185, 129, 0.16)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8 }}>
+              <Text style={{ color: '#10B981', fontSize: 10, fontWeight: '900' }}>LIVE</Text>
+            </View>
+          </View>
           <Text style={adminStyles.statValue}>{livePerf.modelVersion}</Text>
           <Text style={adminStyles.statDelta}>{livePerf.impressions.toLocaleString()} impressions (30d)</Text>
         </View>
-        <View style={adminStyles.statCard}>
-          <Text style={adminStyles.statLabel}>Completion Rate</Text>
+
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(0, 210, 255, 0.3)' }]}>
+          <View style={adminStyles.statTopRow}>
+            <Text style={adminStyles.statLabel}>Completion Rate</Text>
+            <TrendingUp size={16} color={darkPalette.accentCyan} />
+          </View>
           <Text style={adminStyles.statValue}>{livePerf.completionRate}%</Text>
-          <Text style={adminStyles.statDelta}>Live PostgreSQL events</Text>
+          <View style={{ height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.08)', marginTop: 8, overflow: 'hidden' }}>
+            <View style={{ width: `${Math.min(100, Math.max(4, livePerf.completionRate))}%`, height: '100%', backgroundColor: darkPalette.accentCyan }} />
+          </View>
         </View>
-        <View style={adminStyles.statCard}>
-          <Text style={adminStyles.statLabel}>Skip Rate (&lt;2.5s)</Text>
+
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(224, 40, 125, 0.3)' }]}>
+          <View style={adminStyles.statTopRow}>
+            <Text style={adminStyles.statLabel}>Skip Rate (&lt;2.5s)</Text>
+            <Activity size={16} color={darkPalette.primaryLight} />
+          </View>
           <Text style={adminStyles.statValue}>{livePerf.skipRate}%</Text>
-          <Text style={[adminStyles.statDelta, { color: darkPalette.accentCyan }]}>Live skip tracking</Text>
+          <View style={{ height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.08)', marginTop: 8, overflow: 'hidden' }}>
+            <View style={{ width: `${Math.min(100, Math.max(4, livePerf.skipRate))}%`, height: '100%', backgroundColor: darkPalette.primary }} />
+          </View>
         </View>
       </View>
 
       <View style={adminStyles.panelCard}>
-        <Text style={adminStyles.panelTitle}>Feed Modes & Recommendation Weights</Text>
-        <Text style={adminStyles.panelSubtitle}>Adjust how For You and Search rank Moments</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+          <Text style={adminStyles.panelTitle}>For You &amp; Discovery Ranking</Text>
+          <View style={{ backgroundColor: 'rgba(224, 40, 125, 0.16)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}>
+            <Text style={{ color: '#F472B6', fontSize: 10.5, fontWeight: '800' }}>ALGORITHM 1</Text>
+          </View>
+        </View>
+        <Text style={adminStyles.panelSubtitle}>Adjust how For You personalizes Reels &amp; promotes new creators</Text>
 
         <View style={adminStyles.rowItem}>
           <View>
             <Text style={adminStyles.itemTitle}>Enable AI "For You" Discovery Feed</Text>
-            <Text style={adminStyles.itemSub}>Personalized ranking based on watch time & video replies</Text>
+            <Text style={adminStyles.itemSub}>Personalized ranking based on watch time &amp; video replies</Text>
           </View>
           <Switch value={forYouEnabled} onValueChange={setForYouEnabled} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
         </View>
@@ -1046,61 +1139,32 @@ export const FeedAlgoView: React.FC = () => {
           <Switch value={followingBoost} onValueChange={setFollowingBoost} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
         </View>
 
-        {(
-          [
-            { key: 'watchTime', label: 'Watch Time Weight' },
-            { key: 'completionRate', label: 'Completion Rate Weight' },
-            { key: 'videoReplies', label: 'Video Replies Weight' },
-            { key: 'likesShares', label: 'Likes & Shares Weight' },
-            { key: 'recency', label: 'Recency / Freshness Weight' },
-            { key: 'explorationBoost', label: 'New Creator Exploration Boost' },
-          ] as const
-        ).map((item) => (
-          <View key={item.key} style={adminStyles.rowItem}>
-            <Text style={adminStyles.itemTitle}>{item.label}</Text>
-            <View style={adminStyles.actionRow}>
-              <TouchableOpacity style={adminStyles.smallBtn} onPress={() => adjustWeight(item.key, -5)}>
-                <Text style={adminStyles.smallBtnText}>-5</Text>
-              </TouchableOpacity>
-              <Text style={{ color: darkPalette.primaryLight, fontWeight: '800', minWidth: 46, textAlign: 'center' }}>
-                {weights[item.key]}
-              </Text>
-              <TouchableOpacity style={adminStyles.smallBtn} onPress={() => adjustWeight(item.key, 5)}>
-                <Text style={adminStyles.smallBtnText}>+5</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        ))}
+        {[
+          { key: 'watchTime' as const, label: 'Watch Time Weight', desc: 'Rewards Reels that hold viewer attention longer', accent: '#00D2FF', max: 100 },
+          { key: 'completionRate' as const, label: 'Completion & Share Weight', desc: 'Boosts Reels watched to 85%+ and shared with friends', accent: '#E0287D', max: 100 },
+          { key: 'videoReplies' as const, label: 'Video Replies Weight', desc: 'Prioritizes Reels sparking 60s video comments', accent: '#A855F7', max: 100 },
+          { key: 'likesShares' as const, label: 'Likes Weight', desc: 'Boosts Reels receiving strong like engagement', accent: '#F43F5E', max: 100 },
+          { key: 'recency' as const, label: 'Recency / Freshness Weight', desc: 'Higher values favor newer uploads over older Reels', accent: '#10B981', max: 90 },
+          { key: 'explorationBoost' as const, label: 'New Creator Exploration Boost', desc: 'Gives new creators fair initial discovery exposure', accent: '#38BDF8', max: 50 },
+        ].map(renderWeightRow)}
       </View>
 
       <View style={adminStyles.panelCard}>
-        <Text style={adminStyles.panelTitle}>Reply &amp; Search Ranking Weights</Text>
-        <Text style={adminStyles.panelSubtitle}>Tune Video Reply Card Deck sorting and PostgreSQL Full-Text Search</Text>
-        {(
-          [
-            { key: 'replyLikeWeight', label: 'Reply Likes Weight' },
-            { key: 'replyRelevanceWeight', label: 'Reply Topic Relevance Weight' },
-            { key: 'replyFreshnessHours', label: 'Reply Freshness Window (Hours)' },
-            { key: 'searchKeywordWeight', label: 'Search Full-Text Keyword Weight' },
-            { key: 'searchExactMatchBoost', label: 'Search Exact @User / #Tag Boost' },
-            { key: 'searchFreshnessWeight', label: 'Search Freshness Weight' },
-          ] as const
-        ).map((item) => (
-          <View key={item.key} style={adminStyles.rowItem}>
-            <Text style={adminStyles.itemTitle}>{item.label}</Text>
-            <View style={adminStyles.actionRow}>
-              <TouchableOpacity style={adminStyles.smallBtn} onPress={() => adjustWeight(item.key, -5)}>
-                <Text style={adminStyles.smallBtnText}>-5</Text>
-              </TouchableOpacity>
-              <Text style={{ color: darkPalette.primaryLight, fontWeight: '800', minWidth: 46, textAlign: 'center' }}>
-                {weights[item.key]}
-              </Text>
-              <TouchableOpacity style={adminStyles.smallBtn} onPress={() => adjustWeight(item.key, 5)}>
-                <Text style={adminStyles.smallBtnText}>+5</Text>
-              </TouchableOpacity>
-            </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+          <Text style={adminStyles.panelTitle}>Reply &amp; Search Ranking Weights</Text>
+          <View style={{ backgroundColor: 'rgba(0, 210, 255, 0.14)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}>
+            <Text style={{ color: '#38BDF8', fontSize: 10.5, fontWeight: '800' }}>ALGORITHMS 2 &amp; 3</Text>
           </View>
-        ))}
+        </View>
+        <Text style={adminStyles.panelSubtitle}>Tune Video Reply Card Deck sorting and PostgreSQL Full-Text Search</Text>
+        {[
+          { key: 'replyLikeWeight' as const, label: 'Reply Likes Weight', desc: 'Promotes the most liked 60s video replies', accent: '#E0287D', max: 100 },
+          { key: 'replyRelevanceWeight' as const, label: 'Reply Topic Relevance Weight', desc: 'Matches reply captions/topics to the parent Reel', accent: '#A855F7', max: 100 },
+          { key: 'replyFreshnessHours' as const, label: 'Reply Freshness Window', desc: 'Hours window for boosting recent video replies', accent: '#10B981', max: 168, unit: 'h' },
+          { key: 'searchKeywordWeight' as const, label: 'Search Full-Text Keyword Weight', desc: 'PostgreSQL tsvector relevance score multiplier', accent: '#00D2FF', max: 100 },
+          { key: 'searchExactMatchBoost' as const, label: 'Search Exact @User / #Tag Boost', desc: 'Keeps exact username and hashtag intent at #1', accent: '#F59E0B', max: 100 },
+          { key: 'searchFreshnessWeight' as const, label: 'Search Freshness Weight', desc: 'Balances newer Reels in Search & Explore results', accent: '#38BDF8', max: 100 },
+        ].map(renderWeightRow)}
       </View>
 
       <View style={adminStyles.panelCard}>
