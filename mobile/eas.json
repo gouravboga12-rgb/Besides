@@ -14,7 +14,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://besides-backend.vercel.app/api"
+        "EXPO_PUBLIC_API_URL": "https://besides-backend.vercel.app/api",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "349264938582-k267aghsc3b3sn0s7juoe06j4s24490b.apps.googleusercontent.com"
       }
     },
     "production": {
@@ -23,7 +24,8 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://besides-backend.vercel.app/api"
+        "EXPO_PUBLIC_API_URL": "https://besides-backend.vercel.app/api",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "349264938582-k267aghsc3b3sn0s7juoe06j4s24490b.apps.googleusercontent.com"
       }
     }
   }

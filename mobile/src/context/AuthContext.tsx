@@ -451,7 +451,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const startGoogleAuth = async (flow: 'login' | 'signup'): Promise<AuthResult> => {
-    const androidClientId = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '';
+    const androidClientId =
+      process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID ||
+      '349264938582-k267aghsc3b3sn0s7juoe06j4s24490b.apps.googleusercontent.com';
     const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
     const clientId = Platform.OS === 'web' ? webClientId : androidClientId || webClientId;
 
