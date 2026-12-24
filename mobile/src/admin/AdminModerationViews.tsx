@@ -214,13 +214,15 @@ export const ExploreHashtagsView: React.FC = () => {
     } catch {}
   };
 
+  const totalTrendingViews = trendingVideos.reduce((acc, v) => acc + (v.viewCount || 0), 0);
+
   return (
     <View>
       <View style={adminStyles.sectionHeader}>
         <View>
-          <Text style={adminStyles.sectionTitle}>Explore, Trending & Hashtags</Text>
+          <Text style={adminStyles.sectionTitle}>Explore, Trending &amp; Hashtags</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Monitor trending Reels, popular hashtags & manage blocked keywords
+            Monitor trending Reels, popular hashtags &amp; manage blocked keywords
           </Text>
         </View>
         <TouchableOpacity style={adminStyles.smallBtn} onPress={loadData}>
@@ -229,8 +231,45 @@ export const ExploreHashtagsView: React.FC = () => {
         </TouchableOpacity>
       </View>
 
+      <View style={adminStyles.statsGrid}>
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(0, 210, 255, 0.3)' }]}>
+          <View style={adminStyles.statTopRow}>
+            <Text style={adminStyles.statLabel}>Active Hashtags</Text>
+            <Hash size={16} color={darkPalette.accentCyan} />
+          </View>
+          <Text style={adminStyles.statValue}>{hashtags.length}</Text>
+          <Text style={adminStyles.statDelta}>Indexed in PostgreSQL</Text>
+        </View>
+
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(224, 40, 125, 0.3)' }]}>
+          <View style={adminStyles.statTopRow}>
+            <Text style={adminStyles.statLabel}>Trending Reels</Text>
+            <TrendingUp size={16} color={darkPalette.primaryLight} />
+          </View>
+          <Text style={adminStyles.statValue}>{trendingVideos.length}</Text>
+          <Text style={adminStyles.statDelta}>{totalTrendingViews.toLocaleString()} combined views</Text>
+        </View>
+
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(239, 68, 68, 0.3)' }]}>
+          <View style={adminStyles.statTopRow}>
+            <Text style={adminStyles.statLabel}>Blocked Keywords</Text>
+            <View style={{ backgroundColor: 'rgba(239, 68, 68, 0.16)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8 }}>
+              <Text style={{ color: '#F87171', fontSize: 10, fontWeight: '900' }}>FILTER</Text>
+            </View>
+          </View>
+          <Text style={adminStyles.statValue}>{bannedKeywords.length}</Text>
+          <Text style={adminStyles.statDelta}>Auto-hidden from Explore</Text>
+        </View>
+      </View>
+
       <View style={adminStyles.panelCard}>
-        <Text style={adminStyles.panelTitle}>Blocked Hashtags & Moderation Keywords</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={adminStyles.panelTitle}>Blocked Hashtags &amp; Moderation Keywords</Text>
+          <View style={{ backgroundColor: 'rgba(239, 68, 68, 0.14)', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8 }}>
+            <Text style={{ color: '#FCA5A5', fontSize: 10.5, fontWeight: '800' }}>SAFETY FILTER</Text>
+          </View>
+        </View>
+        <Text style={adminStyles.panelSubtitle}>Blocked terms are excluded from Explore suggestions and Trending tags</Text>
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, marginBottom: 12 }}>
           <TextInput
             style={[adminStyles.textInputBox, { flex: 1 }]}
@@ -249,7 +288,16 @@ export const ExploreHashtagsView: React.FC = () => {
             <TouchableOpacity
               key={kw.id}
               onPress={() => handleDeleteKeyword(kw.id)}
-              style={[adminStyles.chipBtn, { borderColor: 'rgba(239,68,68,0.5)' }]}
+              style={[
+                adminStyles.chipBtn,
+                {
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  borderColor: 'rgba(239,68,68,0.5)',
+                  backgroundColor: 'rgba(239,68,68,0.1)',
+                },
+              ]}
             >
               <Text style={[adminStyles.chipText, { color: '#FCA5A5' }]}>#{kw.keyword} ✕</Text>
             </TouchableOpacity>
@@ -261,34 +309,99 @@ export const ExploreHashtagsView: React.FC = () => {
       </View>
 
       <View style={adminStyles.panelCard}>
-        <Text style={adminStyles.panelTitle}>Top Hashtags ({hashtags.length})</Text>
-        <View style={[adminStyles.actionRow, { marginTop: 10 }]}>
-          {hashtags.map((h) => (
-            <View key={h.id} style={adminStyles.chipBtn}>
-              <Hash size={12} color={darkPalette.accentCyan} />
-              <Text style={adminStyles.chipText}>
-                {h.name} ({h._count?.videos ?? 0})
-              </Text>
-            </View>
-          ))}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+          <Text style={adminStyles.panelTitle}>Top Hashtags ({hashtags.length})</Text>
+          <View style={{ backgroundColor: 'rgba(0, 210, 255, 0.14)', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8 }}>
+            <Text style={{ color: '#38BDF8', fontSize: 10.5, fontWeight: '800' }}>TRENDING TAGS</Text>
+          </View>
+        </View>
+        <View style={[adminStyles.actionRow, { marginTop: 10, gap: 10 }]}>
+          {hashtags.length === 0 ? (
+            <Text style={adminStyles.itemSub}>No hashtags recorded yet.</Text>
+          ) : (
+            hashtags.map((h) => (
+              <View
+                key={h.id}
+                style={[
+                  adminStyles.chipBtn,
+                  {
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderColor: 'rgba(0, 210, 255, 0.28)',
+                    backgroundColor: 'rgba(0, 210, 255, 0.08)',
+                  },
+                ]}
+              >
+                <Hash size={13} color={darkPalette.accentCyan} />
+                <Text style={[adminStyles.chipText, { color: '#FFFFFF', fontWeight: '700' }]}>
+                  {h.name}
+                </Text>
+                <View style={{ backgroundColor: 'rgba(255,255,255,0.12)', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6 }}>
+                  <Text style={{ color: darkPalette.accentCyan, fontSize: 11, fontWeight: '800' }}>
+                    {h._count?.videos ?? 0}
+                  </Text>
+                </View>
+              </View>
+            ))
+          )}
         </View>
       </View>
 
       <View style={adminStyles.panelCard}>
-        <Text style={adminStyles.panelTitle}>Trending Reels</Text>
-        {trendingVideos.map((v) => (
-          <View key={v.id} style={adminStyles.rowItem}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-              <TrendingUp size={15} color={darkPalette.primaryLight} />
-              <View style={{ flex: 1 }}>
-                <Text style={adminStyles.itemTitle}>{v.caption || 'Untitled Reel'}</Text>
-                <Text style={adminStyles.itemSub}>
-                  @{v.user?.username || 'creator'} • {v.viewCount} views • {v.likeCount} likes • {v.commentCount} replies
-                </Text>
-              </View>
-            </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+          <Text style={adminStyles.panelTitle}>Trending Reels Leaderboard</Text>
+          <View style={{ backgroundColor: 'rgba(224, 40, 125, 0.16)', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8 }}>
+            <Text style={{ color: '#F472B6', fontSize: 10.5, fontWeight: '800' }}>TOP REACH</Text>
           </View>
-        ))}
+        </View>
+        <Text style={adminStyles.panelSubtitle}>Ranked by live views, likes, and video reply engagement</Text>
+        {trendingVideos.length === 0 ? (
+          <Text style={[adminStyles.itemSub, { paddingVertical: 14 }]}>No trending Reels yet.</Text>
+        ) : (
+          trendingVideos.map((v, idx) => {
+            const rankColor = idx === 0 ? '#FBBF24' : idx === 1 ? '#38BDF8' : idx === 2 ? '#F472B6' : '#94A3B8';
+            return (
+              <View key={v.id} style={adminStyles.rowItem}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 220 }}>
+                  <View
+                    style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: 10,
+                      backgroundColor: 'rgba(255,255,255,0.06)',
+                      borderWidth: 1,
+                      borderColor: rankColor,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text style={{ color: rankColor, fontSize: 12, fontWeight: '900' }}>#{idx + 1}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={adminStyles.itemTitle} numberOfLines={1}>
+                      {v.caption || 'Untitled Reel'}
+                    </Text>
+                    <Text style={adminStyles.itemSub}>@{v.user?.username || 'creator'}</Text>
+                  </View>
+                </View>
+                <View style={adminStyles.actionRow}>
+                  <View style={{ backgroundColor: 'rgba(0,210,255,0.12)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
+                    <Text style={{ color: '#38BDF8', fontSize: 11.5, fontWeight: '700' }}>{v.viewCount} views</Text>
+                  </View>
+                  <View style={{ backgroundColor: 'rgba(224,40,125,0.14)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
+                    <Text style={{ color: '#F472B6', fontSize: 11.5, fontWeight: '700' }}>{v.likeCount} likes</Text>
+                  </View>
+                  <View style={{ backgroundColor: 'rgba(168,85,247,0.14)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
+                    <Text style={{ color: '#C084FC', fontSize: 11.5, fontWeight: '700' }}>{v.commentCount} replies</Text>
+                  </View>
+                </View>
+              </View>
+            );
+          })
+        )}
       </View>
     </View>
   );
