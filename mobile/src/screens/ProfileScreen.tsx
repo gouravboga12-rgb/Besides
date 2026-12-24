@@ -39,6 +39,7 @@ import { Audio } from 'expo-av';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth, UserLocationPayload } from '../context/AuthContext';
 import api, {
+  API_BASE_URL,
   cancelFollowRequestApi,
   deleteMyVideo,
   deleteVideoReply,
@@ -452,13 +453,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
   }, [isPlayingVoice]);
 
-  // Speak greeting using Web Speech API (Free, zero API key required!)
+  const nativeVoiceSoundRef = useRef<Audio.Sound | null>(null);
+
+  const stopNativeVoiceSound = async () => {
+    try {
+      if (nativeVoiceSoundRef.current) {
+        await nativeVoiceSoundRef.current.stopAsync().catch(() => {});
+        await nativeVoiceSoundRef.current.unloadAsync().catch(() => {});
+        nativeVoiceSoundRef.current = null;
+      }
+    } catch {}
+  };
+
+  // Speak greeting using Web Speech API on Web and expo-av TTS audio stream on Android/iOS
   const speakGreeting = (name: string) => {
-    // Self profile: "Hi, this is [Name]."
-    // Other profile: "Welcome to my profile. Hi, this is [Name]."
+    const cleanName = String(name || '').trim();
+    if (!cleanName || cleanName === 'Besides User') return;
     const greetingText = isOtherUser
-      ? `Welcome to my profile. Hi, this is ${name}.`
-      : `Hi, this is ${name}.`;
+      ? `Welcome to my profile. Hi, this is ${cleanName}.`
+      : `Hi, this is ${cleanName}.`;
 
     if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
@@ -471,8 +484,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       utterance.onerror = () => setIsPlayingVoice(false);
       window.speechSynthesis.speak(utterance);
     } else {
-      setIsPlayingVoice(true);
-      setTimeout(() => setIsPlayingVoice(false), isOtherUser ? 2800 : 1800);
+      void (async () => {
+        try {
+          await stopNativeVoiceSound();
+          await Audio.setAudioModeAsync({
+            playsInSilentModeIOS: true,
+            staysActiveInBackground: false,
+          }).catch(() => {});
+          setIsPlayingVoice(true);
+          const ttsUrl = `${API_BASE_URL}/users/tts?text=${encodeURIComponent(greetingText)}`;
+          const { sound } = await Audio.Sound.createAsync(
+            { uri: ttsUrl },
+            { shouldPlay: true },
+            (status: any) => {
+              if (status?.isLoaded && status.didJustFinish) {
+                setIsPlayingVoice(false);
+              }
+            }
+          );
+          nativeVoiceSoundRef.current = sound;
+        } catch {
+          setIsPlayingVoice(false);
+        }
+      })();
     }
   };
 
@@ -481,6 +515,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     if (isPlayingVoice) {
       if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
+      } else {
+        void stopNativeVoiceSound();
       }
       setIsPlayingVoice(false);
     } else {
@@ -498,6 +534,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       clearTimeout(timer);
       if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
+      } else {
+        void stopNativeVoiceSound();
       }
     };
   }, [profileData.fullName, profileData.username]);

@@ -24,6 +24,30 @@ import {
 const router = Router();
 const followLimiter = createSlideRateLimiter(40, 60_000);
 
+// Free TTS audio stream for native mobile Profile Voice Greeting (no API key required)
+router.get('/tts', async (req: Request, res: Response) => {
+  try {
+    const text = String(req.query.text || '').trim().slice(0, 180);
+    if (!text) return res.status(400).send('Missing text');
+    const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=${encodeURIComponent(text)}`;
+    const upstream = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+        Referer: 'https://translate.google.com/',
+      },
+    });
+    if (!upstream.ok) {
+      return res.status(502).send('TTS unavailable');
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.send(buf);
+  } catch {
+    return res.status(500).send('TTS error');
+  }
+});
+
 // Update authenticated user's public/private privacy setting
 router.patch('/me/privacy', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {

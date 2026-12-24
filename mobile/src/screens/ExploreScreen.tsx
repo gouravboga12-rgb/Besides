@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
+import { WebView } from 'react-native-webview';
 import {
   Radio,
   Map as MapIcon,
@@ -123,6 +124,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [exploreToast, setExploreToast] = useState<string | null>(null);
   const exploreToastTimerRef = useRef<any>(null);
   const mapIframeRef = useRef<any>(null);
+  const nativeWebViewRef = useRef<any>(null);
   const lastLiveCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
   const lastProfileSyncAtRef = useRef<number>(0);
   const manualOverrideRef = useRef<boolean>(false);
@@ -211,9 +213,12 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   }, [isVisible]);
 
   const postToMapboxIframe = (payload: any) => {
-    if (Platform.OS !== 'web') return;
     try {
-      mapIframeRef.current?.contentWindow?.postMessage(payload, '*');
+      if (Platform.OS === 'web') {
+        mapIframeRef.current?.contentWindow?.postMessage(payload, '*');
+      } else {
+        nativeWebViewRef.current?.postMessage(JSON.stringify(payload));
+      }
     } catch {}
   };
 
@@ -653,64 +658,39 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     });
   }, [nearbyPeople, isLocationEnabled, isDiscoverable, userCoords.lat, userCoords.lng, distanceFilter, authUser?.profile?.avatarUrl]);
 
+  const handleMapboxPayload = (data: any) => {
+    if (data?.type === 'BESIDES_SELECT_USER' && data?.userId) {
+      const match = nearbyPeople.find((p) => p.id === data.userId);
+      if (match) setSelectedUser(match);
+    } else if (data?.type === 'BESIDES_MAP_READY') {
+      postToMapboxIframe({
+        type: 'flyTo',
+        lat: userCoords.lat,
+        lng: userCoords.lng,
+        zoom: radiusToMapboxZoom(distanceFilter),
+        radiusMeters: parseRadiusMeters(distanceFilter),
+        label: selectedLocationMeta?.city || 'Selected Location',
+        avatarUrl: authUser?.profile?.avatarUrl || '',
+        initial: (authUser?.fullName || authUser?.username || 'Y').charAt(0).toUpperCase(),
+      });
+    }
+  };
+
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const onMsg = (ev: MessageEvent) => {
-      if (ev.data?.type === 'BESIDES_SELECT_USER' && ev.data?.userId) {
-        const match = nearbyPeople.find((p) => p.id === ev.data.userId);
-        if (match) setSelectedUser(match);
-      } else if (ev.data?.type === 'BESIDES_MAP_READY') {
-        postToMapboxIframe({
-          type: 'flyTo',
-          lat: userCoords.lat,
-          lng: userCoords.lng,
-          zoom: radiusToMapboxZoom(distanceFilter),
-          radiusMeters: parseRadiusMeters(distanceFilter),
-          label: selectedLocationMeta?.city || 'Selected Location',
-          avatarUrl: authUser?.profile?.avatarUrl || '',
-          initial: (authUser?.fullName || authUser?.username || 'Y').charAt(0).toUpperCase(),
-        });
-      }
-    };
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onMsg = (ev: MessageEvent) => handleMapboxPayload(ev.data);
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
   }, [nearbyPeople, userCoords.lat, userCoords.lng, distanceFilter, selectedLocationMeta?.city]);
 
   // Zoom In (+)
   const handleZoomIn = () => {
-    if (Platform.OS === 'web') {
-      postToMapboxIframe({ type: 'zoomIn' });
-      return;
-    }
-    setMapZoom((prev) => {
-      const nextZoom = Math.min(prev + 0.3, 2.5);
-      Animated.spring(zoomAnim, {
-        toValue: nextZoom,
-        friction: 6,
-        tension: 50,
-        useNativeDriver: false,
-      }).start();
-      return nextZoom;
-    });
+    postToMapboxIframe({ type: 'zoomIn' });
   };
 
   // Zoom Out (-)
   const handleZoomOut = () => {
-    if (Platform.OS === 'web') {
-      postToMapboxIframe({ type: 'zoomOut' });
-      return;
-    }
-    setMapZoom((prev) => {
-      const nextZoom = Math.max(prev - 0.3, 0.55);
-      Animated.spring(zoomAnim, {
-        toValue: nextZoom,
-        friction: 6,
-        tension: 50,
-        useNativeDriver: false,
-      }).start();
-      return nextZoom;
-    });
+    postToMapboxIframe({ type: 'zoomOut' });
   };
 
   // Recenter (⌖)
@@ -1259,17 +1239,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         {/* ============================================================== */}
         {/* TAB 1 & 2: NEARBY (Map + Transparent Strip) & MAP (Map Only)   */}
         {/* ============================================================== */}
-        {isLocationEnabled && (segmentTab === 'nearby' || segmentTab === 'map') && (
-          <View style={styles.mapViewWrapper}>
-            {Platform.OS === 'web' ? (
-              <View style={styles.mapCanvas}>
-                {/* Full-bleed Mapbox GL JS canvas (native zoom/pan/flyTo via postMessage, NO CSS transform crop) */}
-                <iframe
-                  ref={mapIframeRef}
-                  key={mapLayer}
-                  title="Besides Mapbox Interactive Map"
-                  style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
-                  srcDoc={`<!DOCTYPE html>
+        {isLocationEnabled && (segmentTab === 'nearby' || segmentTab === 'map') && (() => {
+          const mapboxHtml = `<!DOCTYPE html>
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -1292,6 +1263,15 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   <div id="map"></div>
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
   <script>
+    function sendToApp(payload) {
+      try {
+        if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+          window.ReactNativeWebView.postMessage(JSON.stringify(payload));
+        } else if (window.parent && window.parent !== window) {
+          window.parent.postMessage(payload, '*');
+        }
+      } catch (e) {}
+    }
     mapboxgl.accessToken = '${process.env.EXPO_PUBLIC_MAPBOX_TOKEN || ''}';
     var map = new mapboxgl.Map({
       container: 'map',
@@ -1355,7 +1335,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         el.appendChild(tag);
         el.addEventListener('click', function(ev) {
           ev.stopPropagation();
-          window.parent.postMessage({ type: 'BESIDES_SELECT_USER', userId: u.id }, '*');
+          sendToApp({ type: 'BESIDES_SELECT_USER', userId: u.id });
         });
         var mk = new mapboxgl.Marker({ element: el }).setLngLat([u.lng, u.lat]).addTo(map);
         userMarkers.push(mk);
@@ -1399,10 +1379,12 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         source: 'proximity-circle',
         paint: { 'line-color': '#E0287D', 'line-width': 2.2, 'line-opacity': 0.9 }
       });
-      window.parent.postMessage({ type: 'BESIDES_MAP_READY' }, '*');
+      sendToApp({ type: 'BESIDES_MAP_READY' });
     });
-    window.addEventListener('message', function(ev) {
-      var d = ev.data || {};
+    function onAppMsg(ev) {
+      var raw = ev && ev.data;
+      var d = {};
+      try { d = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}); } catch (e) { d = {}; }
       if (d.type === 'flyTo' && typeof d.lat === 'number' && typeof d.lng === 'number') {
         if (d.avatarUrl !== undefined || d.initial) renderCenterPin(d.avatarUrl, d.initial);
         centerMarker.setLngLat([d.lng, d.lat]);
@@ -1421,15 +1403,41 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         }
         renderUsers(d.users || []);
       }
-    });
+    }
+    window.addEventListener('message', onAppMsg);
+    document.addEventListener('message', onAppMsg);
   </script>
 </body>
-</html>`}
+</html>`;
+          return (
+          <View style={styles.mapViewWrapper}>
+            <View style={styles.mapCanvas}>
+              {Platform.OS === 'web' ? (
+                <iframe
+                  ref={mapIframeRef}
+                  key={mapLayer}
+                  title="Besides Mapbox Interactive Map"
+                  style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+                  srcDoc={mapboxHtml}
                 />
-
-                {/* Aerial Satellite toggle removed per UI update */}
-              </View>
-            ) : (
+              ) : (
+                <WebView
+                  ref={nativeWebViewRef}
+                  key={mapLayer}
+                  originWhitelist={['*']}
+                  source={{ html: mapboxHtml }}
+                  javaScriptEnabled
+                  domStorageEnabled
+                  onMessage={(e) => {
+                    try {
+                      handleMapboxPayload(JSON.parse(e.nativeEvent.data));
+                    } catch {}
+                  }}
+                  style={{ flex: 1, backgroundColor: '#0A0718' }}
+                />
+              )}
+            </View>
+            {false && (
             <View
               style={styles.mapCanvas}
               {...mapPanResponder.panHandlers}
@@ -1899,7 +1907,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
               </View>
             )}
             </View>
-          )}
+          );
+          })()}
 
         {/* ============================================================== */}
         {/* TAB 3: PEOPLE VIEW (Clean vertical list matching screenshot)   */}
