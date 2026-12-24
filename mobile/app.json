@@ -41,6 +41,12 @@
     "web": {
       "favicon": "./assets/favicon.png",
       "bundler": "metro"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "6d389e1f-06ab-41d8-8e8e-71df2afd3ff5"
+      }
+    },
+    "owner": "besides1"
   }
 }
