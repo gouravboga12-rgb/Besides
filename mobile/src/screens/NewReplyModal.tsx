@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { Video as VideoPlayer, ResizeMode } from 'expo-av';
+import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -133,6 +134,11 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
   const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
   const [replyPreviewReady, setReplyPreviewReady] = useState(false);
   const replyPreviewStreamRef = useRef<MediaStream | null>(null);
+  const nativeCameraRef = useRef<CameraView | null>(null);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const [micPermission, requestMicPermission] = useMicrophonePermissions();
+  const [nativeCameraReady, setNativeCameraReady] = useState(false);
+  const lastTapRef = useRef(0);
   const REPLY_FILTERS = ['transparent', 'rgba(245,158,11,0.14)', 'rgba(56,189,248,0.14)', 'rgba(224,40,125,0.12)'];
 
   const stopReplyPreview = () => {
@@ -182,6 +188,16 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
       stopReplyPreview();
     };
   }, [visible, hasRecordedMedia, isRecording, cameraFacing]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !visible || hasRecordedMedia) return;
+    if (cameraPermission && !cameraPermission.granted && cameraPermission.canAskAgain) {
+      void requestCameraPermission();
+    }
+    if (micPermission && !micPermission.granted && micPermission.canAskAgain) {
+      void requestMicPermission();
+    }
+  }, [visible, hasRecordedMedia, cameraPermission?.granted, cameraPermission?.canAskAgain, micPermission?.granted, micPermission?.canAskAgain]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -249,6 +265,13 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
 
   const stopRecording = () => {
     if (timerRef.current) clearInterval(timerRef.current);
+    if (Platform.OS !== 'web') {
+      try {
+        nativeCameraRef.current?.stopRecording();
+      } catch {}
+      setIsRecording(false);
+      return;
+    }
     if (Platform.OS === 'web' && mediaRecorderRef.current) {
       // Grab live camera frame before stopping stream
       try {
@@ -290,11 +313,55 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
 
     if (Platform.OS !== 'web') {
       try {
-        const perm = await ImagePicker.requestCameraPermissionsAsync();
-        if (!perm.granted) {
+        const camPerm = cameraPermission?.granted ? cameraPermission : await requestCameraPermission();
+        if (!camPerm.granted) {
           setErrorMessage('Camera permission is required to record a video reply.');
           return;
         }
+        const micPerm = micPermission?.granted ? micPermission : await requestMicPermission();
+        if (!micPerm.granted) {
+          setErrorMessage('Microphone permission is required to record audio.');
+          return;
+        }
+
+        if (nativeCameraRef.current && nativeCameraReady) {
+          secondsRef.current = 0;
+          setRecordSeconds(0);
+          setHasRecordedMedia(false);
+          setIsRecording(true);
+          progressAnim.setValue(0);
+          Animated.timing(progressAnim, {
+            toValue: 1,
+            duration: 60000,
+            useNativeDriver: false,
+          }).start();
+          timerRef.current = setInterval(() => {
+            setRecordSeconds((prev) => {
+              const next = prev + 1;
+              secondsRef.current = next;
+              if (next >= 60) {
+                try {
+                  nativeCameraRef.current?.stopRecording();
+                } catch {}
+                return 60;
+              }
+              return next;
+            });
+          }, 1000);
+          try {
+            const recorded = await nativeCameraRef.current.recordAsync({ maxDuration: 60 });
+            if (recorded?.uri) {
+              setRecordedVideoUri(recorded.uri);
+              setVideoDurationSec(Math.min(60, Math.max(1, secondsRef.current || 3)));
+              setHasRecordedMedia(true);
+            }
+          } finally {
+            if (timerRef.current) clearInterval(timerRef.current);
+            setIsRecording(false);
+          }
+          return;
+        }
+
         const picked = await ImagePicker.launchCameraAsync({
           mediaTypes: ImagePicker.MediaTypeOptions.Videos,
           videoMaxDuration: 60,
@@ -648,12 +715,67 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                 transform: `${cameraFacing === 'user' ? 'scaleX(-1) ' : ''}scale(${replyZoom})`,
               }}
             />
+          ) : Platform.OS !== 'web' ? (
+            cameraPermission?.granted ? (
+              <CameraView
+                ref={nativeCameraRef}
+                style={StyleSheet.absoluteFillObject}
+                facing={cameraFacing === 'user' ? 'front' : 'back'}
+                mode="video"
+                zoom={replyZoom === 2 ? 0.35 : replyZoom === 1.5 ? 0.18 : 0}
+                mirror={cameraFacing === 'user'}
+                onCameraReady={() => {
+                  setNativeCameraReady(true);
+                  setReplyPreviewReady(true);
+                  setErrorMessage('');
+                }}
+                onMountError={(e) => {
+                  setNativeCameraReady(false);
+                  setErrorMessage(e?.message || 'Unable to connect to device camera');
+                }}
+              />
+            ) : (
+              <LinearGradient
+                colors={['#1E1B3A', '#110D24', '#080612']}
+                style={[StyleSheet.absoluteFillObject, { justifyContent: 'center', alignItems: 'center', padding: 24 }]}
+              >
+                <Camera size={40} color="rgba(255,255,255,0.75)" style={{ marginBottom: 12 }} />
+                <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700', textAlign: 'center', marginBottom: 12 }}>
+                  Camera permission is needed to connect to your camera
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    void requestCameraPermission();
+                    void requestMicPermission();
+                  }}
+                  style={{ backgroundColor: '#FE2C55', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 999 }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>Enable Camera</Text>
+                </TouchableOpacity>
+              </LinearGradient>
+            )
           ) : (
             <LinearGradient
               colors={['#1E1B3A', '#110D24', '#080612']}
               style={StyleSheet.absoluteFillObject}
             />
           )}
+
+          {/* Double-tap anywhere on camera stage to flip front/back camera */}
+          <TouchableOpacity
+            activeOpacity={1}
+            onPress={() => {
+              if (Platform.OS !== 'web' && isRecording) return;
+              const now = Date.now();
+              if (now - lastTapRef.current < 320) {
+                lastTapRef.current = 0;
+                setCameraFacing((prev) => (prev === 'user' ? 'environment' : 'user'));
+              } else {
+                lastTapRef.current = now;
+              }
+            }}
+            style={StyleSheet.absoluteFillObject}
+          />
 
           {(REPLY_FILTERS[replyFilterIndex] !== 'transparent' || replyBeauty) && (
             <View
@@ -707,6 +829,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
             <TouchableOpacity
               style={styles.replyToolItem}
               onPress={async () => {
+                if (Platform.OS !== 'web' && isRecording) return;
                 const nextFacing = cameraFacing === 'user' ? 'environment' : 'user';
                 setCameraFacing(nextFacing);
                 if (isRecording && Platform.OS === 'web' && navigator.mediaDevices?.getUserMedia && mediaStreamRef.current) {

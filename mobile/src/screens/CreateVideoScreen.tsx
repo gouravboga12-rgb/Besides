@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Video as VideoPlayer, ResizeMode } from 'expo-av';
+import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -193,6 +194,10 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const liveVideoRef = useRef<any>(null);
+  const nativeCameraRef = useRef<CameraView | null>(null);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const [micPermission, requestMicPermission] = useMicrophonePermissions();
+  const [nativeCameraReady, setNativeCameraReady] = useState(false);
   const timerRef = useRef<any>(null);
   const secondsRef = useRef(0);
   const lastCameraTapRef = useRef(0);
@@ -331,6 +336,16 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     };
   }, [videoUri, isRecording, cameraFacing]);
 
+  useEffect(() => {
+    if (Platform.OS === 'web' || videoUri || studioDuration === 'TEXT') return;
+    if (cameraPermission && !cameraPermission.granted && cameraPermission.canAskAgain) {
+      void requestCameraPermission();
+    }
+    if (micPermission && !micPermission.granted && micPermission.canAskAgain) {
+      void requestMicPermission();
+    }
+  }, [videoUri, studioDuration, cameraPermission?.granted, cameraPermission?.canAskAgain, micPermission?.granted, micPermission?.canAskAgain]);
+
   const stopMusicPreviewAudio = () => {
     try {
       if (recordAudioRef.current) {
@@ -372,6 +387,65 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     }
 
     if (Platform.OS !== 'web') {
+      if (isRecording) {
+        if (timerRef.current) clearInterval(timerRef.current);
+        stopMusicPreviewAudio();
+        try {
+          nativeCameraRef.current?.stopRecording();
+        } catch {}
+        setIsRecording(false);
+        return;
+      }
+
+      const camPerm = cameraPermission?.granted ? cameraPermission : await requestCameraPermission();
+      if (!camPerm.granted) {
+        setCameraError('Camera permission is required to record a Reel.');
+        return;
+      }
+      const micPerm = micPermission?.granted ? micPermission : await requestMicPermission();
+      if (!micPerm.granted) {
+        setCameraError('Microphone permission is required to record audio.');
+        return;
+      }
+
+      if (nativeCameraRef.current && nativeCameraReady) {
+        const maxDurationSec = studioDuration === '3m' ? 180 : studioDuration === '60s' ? 60 : 15;
+        secondsRef.current = 0;
+        setRecordSeconds(0);
+        setIsRecording(true);
+        timerRef.current = setInterval(() => {
+          setRecordSeconds((prev) => {
+            const next = prev + 1;
+            secondsRef.current = next;
+            if (next >= maxDurationSec) {
+              try {
+                nativeCameraRef.current?.stopRecording();
+              } catch {}
+              return maxDurationSec;
+            }
+            return next;
+          });
+        }, 1000);
+        try {
+          const recorded = await nativeCameraRef.current.recordAsync({ maxDuration: maxDurationSec });
+          if (recorded?.uri) {
+            setCapturedMediaType('video');
+            setVideoFile(null);
+            setVideoUri(recorded.uri);
+            const dur = Math.max(1, secondsRef.current || 1);
+            setDurationSec(dur);
+            setTrimEnd(dur);
+          }
+        } catch (err: any) {
+          setCameraError(err?.message || 'Unable to record video on this device.');
+        } finally {
+          if (timerRef.current) clearInterval(timerRef.current);
+          stopMusicPreviewAudio();
+          setIsRecording(false);
+        }
+        return;
+      }
+
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
         setCameraError('Camera permission is required to record a Reel.');
@@ -575,10 +649,27 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const handleCapturePhoto = async () => {
     setCameraError(null);
     if (Platform.OS !== 'web') {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
+      const camPerm = cameraPermission?.granted ? cameraPermission : await requestCameraPermission();
+      if (!camPerm.granted) {
         setCameraError('Camera permission is required to take a photo.');
         return;
+      }
+      if (nativeCameraRef.current && nativeCameraReady) {
+        try {
+          const photo = await nativeCameraRef.current.takePictureAsync({ quality: 0.9 });
+          if (photo?.uri) {
+            setCapturedMediaType('image');
+            setVideoFile(null);
+            setVideoUri(photo.uri);
+            setDurationSec(5);
+            setTrimEnd(5);
+            setDimensions({ width: photo.width || 720, height: photo.height || 1280 });
+            return;
+          }
+        } catch (err: any) {
+          setCameraError(err?.message || 'Unable to capture photo.');
+          return;
+        }
       }
       const res = await ImagePicker.launchCameraAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -1004,9 +1095,10 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     const activeFilterColor = selectedFilter?.color || 'transparent';
     const selectedTrackObj = selectedMusicTrack || musicTracks.find((m) => m.id === selectedMusicId);
     const handleFlipCamera = async () => {
+      if (Platform.OS !== 'web' && isRecording) return;
       const nextFacing = cameraFacing === 'user' ? 'environment' : 'user';
       setCameraFacing(nextFacing);
-      if (isRecording && navigator.mediaDevices?.getUserMedia && streamRef.current) {
+      if (Platform.OS === 'web' && isRecording && navigator.mediaDevices?.getUserMedia && streamRef.current) {
         try {
           const newVidStream = await navigator.mediaDevices
             .getUserMedia({
@@ -1165,6 +1257,45 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 transform: `${cameraFacing === 'user' ? 'scaleX(-1) ' : ''}scale(${zoomLevel})`,
               }}
             />
+          ) : Platform.OS !== 'web' ? (
+            cameraPermission?.granted ? (
+              <CameraView
+                ref={nativeCameraRef}
+                style={StyleSheet.absoluteFillObject}
+                facing={cameraFacing === 'user' ? 'front' : 'back'}
+                mode={studioDuration === 'PHOTO' ? 'picture' : 'video'}
+                zoom={zoomLevel === 2 ? 0.35 : zoomLevel === 1.5 ? 0.18 : 0}
+                mirror={cameraFacing === 'user'}
+                onCameraReady={() => {
+                  setNativeCameraReady(true);
+                  setCameraPreviewReady(true);
+                  setCameraError(null);
+                }}
+                onMountError={(e) => {
+                  setNativeCameraReady(false);
+                  setCameraError(e?.message || 'Unable to connect to device camera');
+                }}
+              />
+            ) : (
+              <LinearGradient
+                colors={['#1E1B3A', '#110D24', '#080612']}
+                style={[StyleSheet.absoluteFillObject, { justifyContent: 'center', alignItems: 'center', padding: 24 }]}
+              >
+                <Camera size={40} color="rgba(255,255,255,0.75)" style={{ marginBottom: 12 }} />
+                <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700', textAlign: 'center', marginBottom: 12 }}>
+                  Camera permission is needed to connect to your camera
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    void requestCameraPermission();
+                    void requestMicPermission();
+                  }}
+                  style={{ backgroundColor: '#FE2C55', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 999 }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>Enable Camera</Text>
+                </TouchableOpacity>
+              </LinearGradient>
+            )
           ) : (
             <LinearGradient
               colors={['#1E1B3A', '#110D24', '#080612']}
