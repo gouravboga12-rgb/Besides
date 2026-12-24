@@ -916,23 +916,91 @@ router.get('/reports', requireAdmin, async (_req: Request, res: Response) => {
       orderBy: { createdAt: 'desc' },
       take: 80,
     });
+
     const reporterIds = Array.from(new Set(reports.map((r) => r.reporterId)));
-    const reporters = reporterIds.length
-      ? await prisma.user.findMany({
-          where: { id: { in: reporterIds } },
-          select: { id: true, username: true, fullName: true },
-        })
-      : [];
+    const videoIds = Array.from(new Set(reports.filter((r) => r.targetType === 'video').map((r) => r.targetId)));
+    const replyIds = Array.from(new Set(reports.filter((r) => r.targetType === 'reply').map((r) => r.targetId)));
+    const commentIds = Array.from(new Set(reports.filter((r) => r.targetType === 'comment').map((r) => r.targetId)));
+    const userTargetIds = Array.from(new Set(reports.filter((r) => r.targetType === 'user').map((r) => r.targetId)));
+
+    const [reporters, targetVideos, targetReplies, targetComments, targetUsers, actions] = await Promise.all([
+      reporterIds.length
+        ? prisma.user.findMany({ where: { id: { in: reporterIds } }, select: { id: true, username: true, fullName: true } })
+        : Promise.resolve([]),
+      videoIds.length
+        ? prisma.video.findMany({
+            where: { id: { in: videoIds } },
+            select: { id: true, caption: true, title: true, videoUrl: true, thumbnailUrl: true, mediaType: true, status: true, user: { select: { username: true, fullName: true } } },
+          })
+        : Promise.resolve([]),
+      replyIds.length
+        ? prisma.videoReply.findMany({
+            where: { id: { in: replyIds } },
+            select: { id: true, videoUrl: true, thumbnailUrl: true, user: { select: { username: true, fullName: true } } },
+          })
+        : Promise.resolve([]),
+      commentIds.length
+        ? prisma.comment.findMany({
+            where: { id: { in: commentIds } },
+            select: { id: true, content: true, user: { select: { username: true, fullName: true } } },
+          })
+        : Promise.resolve([]),
+      userTargetIds.length
+        ? prisma.user.findMany({ where: { id: { in: userTargetIds } }, select: { id: true, username: true, fullName: true } })
+        : Promise.resolve([]),
+      prisma.moderationAction.findMany({ orderBy: { createdAt: 'desc' }, take: 30 }),
+    ]);
+
     const reporterMap = new Map(reporters.map((u) => [u.id, u]));
+    const videoMap = new Map(targetVideos.map((v) => [v.id, v]));
+    const replyMap = new Map(targetReplies.map((rp) => [rp.id, rp]));
+    const commentMap = new Map(targetComments.map((c) => [c.id, c]));
+    const targetUserMap = new Map(targetUsers.map((u) => [u.id, u]));
 
-    const formatted = reports.map((r) => ({
-      ...r,
-      reporterUsername: reporterMap.get(r.reporterId)?.username || 'user',
-    }));
+    const formatted = reports.map((r) => {
+      let targetSummary = r.targetId;
+      let targetOwnerUsername: string | null = null;
+      let mediaUrl: string | null = null;
+      let thumbnailUrl: string | null = null;
 
-    const actions = await prisma.moderationAction.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: 30,
+      if (r.targetType === 'video') {
+        const v = videoMap.get(r.targetId);
+        if (v) {
+          targetSummary = v.caption || v.title || 'Reported Reel';
+          targetOwnerUsername = v.user?.username || null;
+          mediaUrl = v.videoUrl;
+          thumbnailUrl = v.thumbnailUrl || null;
+        }
+      } else if (r.targetType === 'reply') {
+        const rp = replyMap.get(r.targetId);
+        if (rp) {
+          targetSummary = `Video Reply by @${rp.user?.username || 'user'}`;
+          targetOwnerUsername = rp.user?.username || null;
+          mediaUrl = rp.videoUrl;
+          thumbnailUrl = rp.thumbnailUrl || null;
+        }
+      } else if (r.targetType === 'comment') {
+        const c = commentMap.get(r.targetId);
+        if (c) {
+          targetSummary = c.content;
+          targetOwnerUsername = c.user?.username || null;
+        }
+      } else if (r.targetType === 'user') {
+        const tu = targetUserMap.get(r.targetId);
+        if (tu) {
+          targetSummary = `${tu.fullName} (@${tu.username})`;
+          targetOwnerUsername = tu.username;
+        }
+      }
+
+      return {
+        ...r,
+        reporterUsername: reporterMap.get(r.reporterId)?.username || 'user',
+        targetSummary,
+        targetOwnerUsername,
+        mediaUrl,
+        thumbnailUrl,
+      };
     });
 
     return res.json({ success: true, reports: formatted, actions });
@@ -995,7 +1063,7 @@ router.post('/reports/:id/action', requireAdmin, async (req: Request, res: Respo
       targetUserId = msg?.senderId || report.targetId;
     }
 
-    if (targetUserId && (action === 'WARN' || action === 'SUSPEND' || action === 'BAN')) {
+    if (targetUserId && (action === 'WARN' || action === 'SUSPEND' || action === 'BAN' || action === 'REMOVE_CONTENT')) {
       if (action === 'WARN') {
         await prisma.user.update({ where: { id: targetUserId }, data: { warningCount: { increment: 1 } } });
       } else if (action === 'SUSPEND') {
@@ -1004,22 +1072,37 @@ router.post('/reports/:id/action', requireAdmin, async (req: Request, res: Respo
           data: { status: 'suspended', tokenVersion: { increment: 1 } },
         });
         invalidateUserAuthCache(targetUserId);
+        try {
+          req.app.locals.io?.to(`user:${targetUserId}`)?.emit('auth:session_revoked', { reason: 'ACCOUNT_SUSPENDED' });
+        } catch {}
       } else if (action === 'BAN') {
         await prisma.user.update({
           where: { id: targetUserId },
           data: { status: 'blocked', tokenVersion: { increment: 1 } },
         });
         invalidateUserAuthCache(targetUserId);
+        try {
+          req.app.locals.io?.to(`user:${targetUserId}`)?.emit('auth:session_revoked', { reason: 'ACCOUNT_BLOCKED' });
+        } catch {}
       }
 
-      await prisma.notification.create({
+      const notif = await prisma.notification.create({
         data: {
           userId: targetUserId,
           type: 'admin_announcement',
-          title: `Moderation Notice (${action})`,
+          title:
+            action === 'REMOVE_CONTENT'
+              ? 'Content Removed by Moderation'
+              : `Moderation Notice (${action})`,
           body: notes || `Action ${action} was taken on your account/content.`,
         },
-      }).catch(() => {});
+      }).catch(() => null);
+
+      if (notif) {
+        try {
+          req.app.locals.io?.to(`user:${targetUserId}`)?.emit('notification:new', notif);
+        } catch {}
+      }
     }
 
     const updated = await prisma.report.update({

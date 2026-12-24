@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   TextInput,
   Switch,
+  Image,
 } from 'react-native';
 import {
   MessageCircle,
@@ -16,10 +17,12 @@ import {
   ShieldCheck,
   Ban,
   CheckCircle2,
+  Play,
   Plus,
   Trash2,
   Send,
   AlertTriangle,
+  X,
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { adminStyles, statusColors } from './adminStyles';
@@ -593,6 +596,7 @@ export const ReportsComplaintsView: React.FC<{
 }> = ({ complaints, onUpdateComplaint }) => {
   const [filter, setFilter] = useState<'all' | 'open' | 'warned' | 'suspended' | 'resolved'>('all');
   const [liveReports, setLiveReports] = useState<any[] | null>(null);
+  const [previewReport, setPreviewReport] = useState<any | null>(null);
 
   const loadReports = async () => {
     try {
@@ -602,7 +606,10 @@ export const ReportsComplaintsView: React.FC<{
           res.reports.map((r: any) => ({
             id: r.id,
             targetType: (r.targetType || 'Content').toUpperCase(),
-            targetName: r.targetId,
+            targetName: r.targetSummary || r.targetId,
+            targetOwnerUsername: r.targetOwnerUsername || null,
+            mediaUrl: r.mediaUrl || null,
+            thumbnailUrl: r.thumbnailUrl || null,
             reportedBy: `@${r.reporterUsername || 'user'}`,
             reason: r.reason,
             severity: 'High',
@@ -622,7 +629,7 @@ export const ReportsComplaintsView: React.FC<{
   const sourceList = liveReports !== null ? liveReports : complaints;
   const filtered = sourceList.filter((c: any) => (filter === 'all' ? true : c.status === filter));
 
-  const handleAction = async (id: string, action: 'WARN' | 'SUSPEND' | 'RESOLVE', localStatus: AdminComplaint['status'], note: string) => {
+  const handleAction = async (id: string, action: 'WARN' | 'SUSPEND' | 'REMOVE_CONTENT' | 'RESOLVE', localStatus: AdminComplaint['status'], note: string) => {
     try {
       await adminApi.actionReport(id, action, note);
       await loadReports();
@@ -671,36 +678,64 @@ export const ReportsComplaintsView: React.FC<{
           const st = statusColors[c.status] || statusColors.open;
           return (
             <View key={c.id} style={adminStyles.rowItem}>
-              <View style={{ flex: 1, minWidth: 200, maxWidth: '100%' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Flag size={14} color={darkPalette.primaryLight} />
-                  <Text style={adminStyles.itemTitle}>
-                    [{c.targetType}] {c.targetName}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 220, maxWidth: '100%' }}>
+                {c.thumbnailUrl ? (
+                  <TouchableOpacity onPress={() => c.mediaUrl && setPreviewReport(c)} activeOpacity={0.85}>
+                    <Image
+                      source={{ uri: c.thumbnailUrl }}
+                      style={{ width: 54, height: 72, borderRadius: 10, backgroundColor: '#1E1B2E' }}
+                    />
+                  </TouchableOpacity>
+                ) : null}
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <Flag size={14} color={darkPalette.primaryLight} />
+                    <Text style={adminStyles.itemTitle} numberOfLines={1}>
+                      [{c.targetType}] {c.targetName}
+                    </Text>
+                    {c.targetOwnerUsername ? (
+                      <Text style={{ color: darkPalette.accentCyan, fontSize: 11.5, fontWeight: '700' }}>
+                        @{c.targetOwnerUsername}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <Text style={adminStyles.itemSub}>
+                    Reason: {c.reason} • Reported by {c.reportedBy} • {c.createdAt}
                   </Text>
-                  <Text style={{ color: '#F87171', fontSize: 11, fontWeight: '700' }}>
-                    {c.severity} Severity
-                  </Text>
+                  {c.resolutionNote && (
+                    <Text style={{ color: darkPalette.success, fontSize: 11.5, marginTop: 2 }}>
+                      Resolution: {c.resolutionNote}
+                    </Text>
+                  )}
                 </View>
-                <Text style={adminStyles.itemSub}>
-                  Reason: {c.reason} • Reported by {c.reportedBy} • {c.createdAt}
-                </Text>
-                {c.resolutionNote && (
-                  <Text style={{ color: darkPalette.success, fontSize: 11.5, marginTop: 2 }}>
-                    Resolution: {c.resolutionNote}
-                  </Text>
-                )}
               </View>
 
               <View style={adminStyles.actionRow}>
                 <View style={[adminStyles.badge, { backgroundColor: st.bg }]}>
                   <Text style={[adminStyles.badgeText, { color: st.text }]}>{c.status}</Text>
                 </View>
+                {c.mediaUrl ? (
+                  <TouchableOpacity
+                    style={[adminStyles.smallBtn, { borderColor: 'rgba(0, 210, 255, 0.45)' }]}
+                    onPress={() => setPreviewReport(c)}
+                  >
+                    <Play size={13} color={darkPalette.accentCyan} />
+                    <Text style={adminStyles.smallBtnText}>Play Video</Text>
+                  </TouchableOpacity>
+                ) : null}
                 <TouchableOpacity
                   style={adminStyles.smallBtn}
                   onPress={() => handleAction(c.id, 'WARN', 'warned', 'Official warning sent to user')}
                 >
                   <AlertTriangle size={13} color="#FBBF24" />
                   <Text style={adminStyles.smallBtnText}>Warn</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[adminStyles.smallBtn, { borderColor: 'rgba(239, 68, 68, 0.45)' }]}
+                  onPress={() => handleAction(c.id, 'REMOVE_CONTENT', 'resolved', 'Reported content removed by moderation')}
+                >
+                  <Trash2 size={13} color="#F87171" />
+                  <Text style={adminStyles.smallBtnText}>Remove Video</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={adminStyles.smallBtn}
@@ -722,6 +757,38 @@ export const ReportsComplaintsView: React.FC<{
         })
         )}
       </View>
+
+      {previewReport && previewReport.mediaUrl && (
+        <View style={adminStyles.modalOverlay}>
+          <View style={adminStyles.modalBox}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={adminStyles.panelTitle} numberOfLines={1}>
+                  {previewReport.targetName}
+                </Text>
+                <Text style={adminStyles.itemSub}>
+                  {previewReport.targetOwnerUsername ? `@${previewReport.targetOwnerUsername} • ` : ''}
+                  Reason: {previewReport.reason}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setPreviewReport(null)}>
+                <X size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+            <View style={{ width: '100%', height: 340, borderRadius: 14, overflow: 'hidden', backgroundColor: '#000000' }}>
+              {/* @ts-ignore web video playback inside admin modal */}
+              <video
+                src={previewReport.mediaUrl}
+                poster={previewReport.thumbnailUrl || undefined}
+                controls
+                autoPlay
+                playsInline
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+              />
+            </View>
+          </View>
+        </View>
+      )}
     </View>
   );
 };
