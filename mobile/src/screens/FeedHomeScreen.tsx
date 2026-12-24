@@ -7,6 +7,7 @@ import {
   Image,
   TouchableOpacity,
   Dimensions,
+  Platform,
 } from 'react-native';
 import { MobileModal } from '../components/MobileModal';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -146,7 +147,7 @@ export const FeedHomeScreen: React.FC<FeedHomeScreenProps> = ({
     } catch {}
 
     const handleFocus = () => syncLiveContent();
-    if (typeof window !== 'undefined') {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.addEventListener('focus', handleFocus);
     }
 
@@ -157,7 +158,7 @@ export const FeedHomeScreen: React.FC<FeedHomeScreenProps> = ({
         socket.off('follow:removed', syncLiveContent);
         socket.off('follow_request:accepted', syncLiveContent);
       }
-      if (typeof window !== 'undefined') {
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
         window.removeEventListener('focus', handleFocus);
       }
     };

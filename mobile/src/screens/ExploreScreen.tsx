@@ -672,6 +672,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         });
       }
     };
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
   }, [nearbyPeople, userCoords.lat, userCoords.lng, distanceFilter, selectedLocationMeta?.city]);

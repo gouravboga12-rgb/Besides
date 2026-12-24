@@ -2,7 +2,14 @@
   "expo": {
     "name": "Besides",
     "slug": "besides",
+    "scheme": "besides",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/6d389e1f-06ab-41d8-8e8e-71df2afd3ff5"
+    },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",

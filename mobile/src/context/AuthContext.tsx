@@ -1,8 +1,14 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as WebBrowser from 'expo-web-browser';
+import * as AuthSession from 'expo-auth-session';
 import api, { getSyncSocket, setAuthToken, setSessionRevokedHandler } from '../services/api';
 import { AccountChoiceItem } from '../components/AccountChooserModal';
+
+if (Platform.OS !== 'web') {
+  WebBrowser.maybeCompleteAuthSession();
+}
 
 export interface UserLocationPayload {
   latitude: number;
@@ -445,17 +451,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const startGoogleAuth = async (flow: 'login' | 'signup'): Promise<AuthResult> => {
-    const clientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
+    const androidClientId = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '';
+    const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
+    const clientId = Platform.OS === 'web' ? webClientId : androidClientId || webClientId;
 
     if (!clientId) {
       return {
         success: false,
-        message: 'Google Sign-In is not configured. Set EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID in environment variables.',
+        message: 'Google Sign-In is not configured. Set EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID or EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID.',
       };
     }
 
-    if (Platform.OS !== 'web' || typeof window === 'undefined') {
-      return { success: false, message: 'Google Sign-In is currently configured for Web.' };
+    if (Platform.OS !== 'web') {
+      setIsLoading(true);
+      try {
+        const redirectUri = AuthSession.makeRedirectUri({ scheme: 'besides' });
+        const discovery = {
+          authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+          tokenEndpoint: 'https://oauth2.googleapis.com/token',
+        };
+        const request = new AuthSession.AuthRequest({
+          clientId,
+          scopes: ['openid', 'email', 'profile'],
+          redirectUri,
+          responseType: AuthSession.ResponseType.Token,
+          usePKCE: false,
+          extraParams: { prompt: 'select_account' },
+        });
+        const result = await request.promptAsync(discovery);
+        if (result.type === 'success' && result.params?.access_token) {
+          return await completeGoogleFlow(result.params.access_token, flow);
+        }
+        return { success: false, message: 'Google sign-in was cancelled.' };
+      } catch (err: any) {
+        return {
+          success: false,
+          message: err?.message || 'Google sign-in failed on device.',
+        };
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    if (typeof window === 'undefined') {
+      return { success: false, message: 'Google Sign-In unavailable.' };
     }
 
     try {

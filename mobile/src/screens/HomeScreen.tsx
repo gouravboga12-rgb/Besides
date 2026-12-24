@@ -302,7 +302,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const onFocus = () => {
       if (isVisible) void syncHomeFeed();
     };
-    if (typeof window !== 'undefined') window.addEventListener('focus', onFocus);
+    if (Platform.OS === 'web' && typeof window !== 'undefined') window.addEventListener('focus', onFocus);
 
     return () => {
       if (socket) {
@@ -313,7 +313,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         socket.off('notification:new', onNewNotif);
         socket.off('feed:new', onFeedNew);
       }
-      if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
     };
   }, [activeTab, selectedTopic, authUser?.id, authToken, isVisible, refreshKey, focusedVideoId, focusedReplyId]);
 
