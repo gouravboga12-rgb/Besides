@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   TextInput,
   Platform,
+  Image,
 } from 'react-native';
 import {
   Video,
@@ -13,8 +14,10 @@ import {
   Trash2,
   Plus,
   Play,
+  Search,
   TrendingUp,
   RefreshCw,
+  X,
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { adminStyles } from './adminStyles';
@@ -27,7 +30,8 @@ export const RepliesCommentsView: React.FC = () => {
   const [tab, setTab] = useState<'replies' | 'comments'>('replies');
   const [videoReplies, setVideoReplies] = useState<any[]>([]);
   const [textComments, setTextComments] = useState<any[]>([]);
-  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [previewReply, setPreviewReply] = useState<any | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const loadData = async () => {
@@ -63,13 +67,32 @@ export const RepliesCommentsView: React.FC = () => {
     } catch {}
   };
 
+  const q = searchQuery.trim().toLowerCase();
+  const filteredReplies = videoReplies.filter(
+    (r) =>
+      !q ||
+      String(r.user?.username || '').toLowerCase().includes(q) ||
+      String(r.comment?.video?.caption || '').toLowerCase().includes(q)
+  );
+  const filteredComments = textComments.filter(
+    (c) =>
+      !q ||
+      String(c.user?.username || '').toLowerCase().includes(q) ||
+      String(c.content || '').toLowerCase().includes(q) ||
+      String(c.video?.caption || '').toLowerCase().includes(q)
+  );
+  const uniqueCreators = new Set([
+    ...videoReplies.map((r) => r.user?.username).filter(Boolean),
+    ...textComments.map((c) => c.user?.username).filter(Boolean),
+  ]).size;
+
   return (
     <View>
       <View style={adminStyles.sectionHeader}>
         <View>
-          <Text style={adminStyles.sectionTitle}>Video Replies & Comments</Text>
+          <Text style={adminStyles.sectionTitle}>Video Replies &amp; Comments</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Play 10-second video replies, review parent Reels, and moderate text comments
+            Play up to 60-second video replies, review parent Reels, and moderate text comments
           </Text>
         </View>
         <View style={adminStyles.actionRow}>
@@ -85,13 +108,53 @@ export const RepliesCommentsView: React.FC = () => {
         </View>
       </View>
 
+      <View style={adminStyles.statsGrid}>
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(224, 40, 125, 0.3)' }]}>
+          <View style={adminStyles.statTopRow}>
+            <Text style={adminStyles.statLabel}>Video Replies</Text>
+            <Video size={16} color={darkPalette.primaryLight} />
+          </View>
+          <Text style={adminStyles.statValue}>{videoReplies.length}</Text>
+          <Text style={adminStyles.statDelta}>Up to 60s video comments</Text>
+        </View>
+
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(0, 210, 255, 0.3)' }]}>
+          <View style={adminStyles.statTopRow}>
+            <Text style={adminStyles.statLabel}>Text Comments</Text>
+            <MessageSquare size={16} color={darkPalette.accentCyan} />
+          </View>
+          <Text style={adminStyles.statValue}>{textComments.length}</Text>
+          <Text style={adminStyles.statDelta}>Live moderation queue</Text>
+        </View>
+
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(168, 85, 247, 0.3)' }]}>
+          <View style={adminStyles.statTopRow}>
+            <Text style={adminStyles.statLabel}>Active Reply Creators</Text>
+            <TrendingUp size={16} color="#C084FC" />
+          </View>
+          <Text style={adminStyles.statValue}>{uniqueCreators}</Text>
+          <Text style={adminStyles.statDelta}>Contributing users</Text>
+        </View>
+      </View>
+
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+        <Search size={16} color={darkPalette.textMuted} />
+        <TextInput
+          style={[adminStyles.textInputBox, { flex: 1 }]}
+          placeholder="Search by @username, comment text, or parent Reel..."
+          placeholderTextColor={darkPalette.textMuted}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+        />
+      </View>
+
       <View style={adminStyles.filterBar}>
         <TouchableOpacity
           onPress={() => setTab('replies')}
           style={[adminStyles.chipBtn, tab === 'replies' && adminStyles.chipBtnActive]}
         >
           <Text style={[adminStyles.chipText, tab === 'replies' && adminStyles.chipTextActive]}>
-            Video Replies ({videoReplies.length})
+            Video Replies ({filteredReplies.length})
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -99,43 +162,70 @@ export const RepliesCommentsView: React.FC = () => {
           style={[adminStyles.chipBtn, tab === 'comments' && adminStyles.chipBtnActive]}
         >
           <Text style={[adminStyles.chipText, tab === 'comments' && adminStyles.chipTextActive]}>
-            Text Comments ({textComments.length})
+            Text Comments ({filteredComments.length})
           </Text>
         </TouchableOpacity>
       </View>
 
       <View style={adminStyles.panelCard}>
         {tab === 'replies' ? (
-          videoReplies.length === 0 ? (
-            <Text style={{ color: darkPalette.textMuted, paddingVertical: 16 }}>No video replies found.</Text>
+          filteredReplies.length === 0 ? (
+            <View style={{ paddingVertical: 28, alignItems: 'center' }}>
+              <Video size={28} color={darkPalette.textMuted} />
+              <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700', marginTop: 10 }}>
+                No video replies found
+              </Text>
+              <Text style={{ color: darkPalette.textMuted, fontSize: 12.5, marginTop: 4 }}>
+                Video replies posted on Reels will appear here for review.
+              </Text>
+            </View>
           ) : (
-            videoReplies.map((r) => (
+            filteredReplies.map((r) => (
               <View key={r.id} style={adminStyles.rowItem}>
-                <View style={{ flex: 1, minWidth: 220 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Video size={14} color={darkPalette.primaryLight} />
-                    <Text style={adminStyles.itemTitle}>
-                      @{r.user?.username || 'user'} • {r.durationSec || 10}s
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 220 }}>
+                  <TouchableOpacity
+                    onPress={() => r.videoUrl && setPreviewReply(r)}
+                    activeOpacity={0.85}
+                    style={{
+                      width: 48,
+                      height: 64,
+                      borderRadius: 10,
+                      overflow: 'hidden',
+                      backgroundColor: '#1E1B2E',
+                      borderWidth: 1,
+                      borderColor: 'rgba(224, 40, 125, 0.35)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {r.thumbnailUrl ? (
+                      <Image source={{ uri: r.thumbnailUrl }} style={{ width: '100%', height: '100%' }} />
+                    ) : (
+                      <Video size={18} color={darkPalette.primaryLight} />
+                    )}
+                  </TouchableOpacity>
+                  <View style={{ flex: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Text style={adminStyles.itemTitle}>@{r.user?.username || 'user'}</Text>
+                      <View style={{ backgroundColor: 'rgba(0, 210, 255, 0.14)', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
+                        <Text style={{ color: '#38BDF8', fontSize: 10.5, fontWeight: '800' }}>
+                          {Math.round(r.duration || r.durationSec || 10)}s
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={adminStyles.itemSub} numberOfLines={1}>
+                      On Reel: "{r.comment?.video?.caption || 'Untitled'}" (@{r.comment?.video?.user?.username || 'creator'})
                     </Text>
                   </View>
-                  <Text style={adminStyles.itemSub}>
-                    On Reel: "{r.comment?.video?.caption || 'Untitled'}" (@{r.comment?.video?.user?.username || 'creator'})
-                  </Text>
-                  {Platform.OS === 'web' && playingId === r.id && r.videoUrl ? (
-                    <View style={{ marginTop: 8, maxWidth: 260, borderRadius: 10, overflow: 'hidden' }}>
-                      {/* @ts-ignore */}
-                      <video src={r.videoUrl} controls autoPlay style={{ width: '100%', maxHeight: 220 }} />
-                    </View>
-                  ) : null}
                 </View>
 
                 <View style={adminStyles.actionRow}>
                   <TouchableOpacity
-                    style={adminStyles.smallBtn}
-                    onPress={() => setPlayingId(playingId === r.id ? null : r.id)}
+                    style={[adminStyles.smallBtn, { borderColor: 'rgba(0, 210, 255, 0.45)' }]}
+                    onPress={() => r.videoUrl && setPreviewReply(r)}
                   >
-                    <Play size={13} color="#FFFFFF" />
-                    <Text style={adminStyles.smallBtnText}>{playingId === r.id ? 'Hide' : 'Play'}</Text>
+                    <Play size={13} color={darkPalette.accentCyan} />
+                    <Text style={adminStyles.smallBtnText}>Play</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={[adminStyles.smallBtn, { borderColor: 'rgba(239,68,68,0.5)' }]}
@@ -148,10 +238,18 @@ export const RepliesCommentsView: React.FC = () => {
               </View>
             ))
           )
-        ) : textComments.length === 0 ? (
-          <Text style={{ color: darkPalette.textMuted, paddingVertical: 16 }}>No text comments found.</Text>
+        ) : filteredComments.length === 0 ? (
+          <View style={{ paddingVertical: 28, alignItems: 'center' }}>
+            <MessageSquare size={28} color={darkPalette.textMuted} />
+            <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700', marginTop: 10 }}>
+              No text comments found
+            </Text>
+            <Text style={{ color: darkPalette.textMuted, fontSize: 12.5, marginTop: 4 }}>
+              Text comments posted on Reels will appear here for moderation.
+            </Text>
+          </View>
         ) : (
-          textComments.map((c) => (
+          filteredComments.map((c) => (
             <View key={c.id} style={adminStyles.rowItem}>
               <View style={{ flex: 1, minWidth: 220 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -172,6 +270,37 @@ export const RepliesCommentsView: React.FC = () => {
           ))
         )}
       </View>
+
+      {previewReply && previewReply.videoUrl && (
+        <View style={adminStyles.modalOverlay}>
+          <View style={adminStyles.modalBox}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={adminStyles.panelTitle}>
+                  Video Reply by @{previewReply.user?.username || 'user'}
+                </Text>
+                <Text style={adminStyles.itemSub} numberOfLines={1}>
+                  On Reel: "{previewReply.comment?.video?.caption || 'Untitled'}"
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setPreviewReply(null)}>
+                <X size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+            <View style={{ width: '100%', height: 340, borderRadius: 14, overflow: 'hidden', backgroundColor: '#000000' }}>
+              {/* @ts-ignore */}
+              <video
+                src={previewReply.videoUrl}
+                poster={previewReply.thumbnailUrl || undefined}
+                controls
+                autoPlay
+                playsInline
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+              />
+            </View>
+          </View>
+        </View>
+      )}
     </View>
   );
 };
