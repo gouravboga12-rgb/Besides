@@ -835,9 +835,10 @@ router.get(
 
       const replies = await prisma.videoReply.findMany({
         where: {
+          userId: targetUser.id,
           comment: {
             video: {
-              userId: targetUser.id,
+              userId: { not: targetUser.id },
             },
           },
         },
