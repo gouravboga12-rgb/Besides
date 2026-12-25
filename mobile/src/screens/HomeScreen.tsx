@@ -606,6 +606,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [heartBursts, setHeartBursts] = useState<DoubleTapHeartBurstItem[]>([]);
   const lastVideoTapRef = useRef<number>(0);
   const singleTapTimerRef = useRef<any>(null);
+  const [deckHeartBursts, setDeckHeartBursts] = useState<DoubleTapHeartBurstItem[]>([]);
+  const lastDeckTapRef = useRef<number>(0);
+  const singleDeckTapTimerRef = useRef<any>(null);
   const [deckBufferingById, setDeckBufferingById] = useState<Record<string, boolean>>({});
   const lastReelPosByIdRef = useRef<Record<string, number>>({});
   const lastDeckPosByIdRef = useRef<Record<string, number>>({});
@@ -1084,6 +1087,51 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       return;
     }
     toggleLike(index);
+  };
+
+  const ensureDeckLike = (replyItem: any, index: number) => {
+    if (deckSource !== 'comments') {
+      ensureLike(index);
+      return;
+    }
+    const parentId = videos[currentIndex]?.id;
+    const targetReplyId = replyItem?.id;
+    if (!parentId || !targetReplyId) return;
+    const existingList = repliesByVideoId[parentId] || [];
+    const cur = existingList.find((r) => r.id === targetReplyId) || replyItem;
+    if (!cur || cur.isLiked) return;
+
+    setRepliesByVideoId((prev) => {
+      const list = [...(prev[parentId] || [])];
+      const idx = list.findIndex((r) => r.id === targetReplyId);
+      if (idx >= 0 && !list[idx].isLiked) {
+        list[idx] = {
+          ...list[idx],
+          isLiked: true,
+          likeCount: (list[idx].likeCount || 0) + 1,
+        };
+      }
+      return { ...prev, [parentId]: list };
+    });
+
+    toggleLikeVideoReply(parentId, targetReplyId)
+      .then((res) => {
+        if (res?.success) {
+          setRepliesByVideoId((prev) => {
+            const list = [...(prev[parentId] || [])];
+            const idx = list.findIndex((r) => r.id === targetReplyId);
+            if (idx >= 0) {
+              list[idx] = {
+                ...list[idx],
+                isLiked: Boolean(res.isLiked),
+                likeCount: typeof res.likeCount === 'number' ? res.likeCount : list[idx].likeCount,
+              };
+            }
+            return { ...prev, [parentId]: list };
+          });
+        }
+      })
+      .catch(() => {});
   };
 
   const toggleSave = (index: number) => {
@@ -2220,9 +2268,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               shadowColor: '#000000',
             },
           ]}
-          onPress={() => {
+          onPress={(e: any) => {
             if (isActive) {
-              setIsDeckPaused((prev) => !prev);
+              const now = Date.now();
+              if (now - lastDeckTapRef.current < 260) {
+                lastDeckTapRef.current = 0;
+                if (singleDeckTapTimerRef.current) {
+                  clearTimeout(singleDeckTapTimerRef.current);
+                  singleDeckTapTimerRef.current = null;
+                }
+                const locX = e?.nativeEvent?.locationX;
+                const locY = e?.nativeEvent?.locationY;
+                const x = typeof locX === 'number' && locX > 0 ? locX : 155;
+                const y = typeof locY === 'number' && locY > 0 ? locY : 215;
+                const burstId = `deck_${item.id}_${now}_${Math.random().toString(36).slice(2, 6)}`;
+                setDeckHeartBursts((prev) => [...prev.slice(-4), { id: burstId, videoId: item.id, x, y }]);
+                ensureDeckLike(item, index);
+              } else {
+                lastDeckTapRef.current = now;
+                if (singleDeckTapTimerRef.current) clearTimeout(singleDeckTapTimerRef.current);
+                singleDeckTapTimerRef.current = setTimeout(() => {
+                  singleDeckTapTimerRef.current = null;
+                  setIsDeckPaused((prev) => !prev);
+                }, 260);
+              }
             } else if (diff > 0) {
               nextCard();
             } else {
@@ -2231,6 +2300,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }}
           activeOpacity={isActive ? 0.95 : 0.85}
         >
+          {/* Double-Tap Cyan-Pink Gradient Heart Bursts on Video Comment Card */}
+          {isActive &&
+            deckHeartBursts
+              .filter((b) => b.videoId === item.id)
+              .map((burst) => (
+                <DoubleTapHeartBurst
+                  key={burst.id}
+                  x={burst.x}
+                  y={burst.y}
+                  onComplete={() => {
+                    setDeckHeartBursts((prev) => prev.filter((b) => b.id !== burst.id));
+                  }}
+                />
+              ))}
           {/* Card Media Preview (Sharp on all cards, transparent video so thumbnails never go black) */}
           {item.thumbnailUrl ? (
             <Image
