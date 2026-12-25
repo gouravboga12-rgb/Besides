@@ -607,6 +607,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const lastVideoTapRef = useRef<number>(0);
   const singleTapTimerRef = useRef<any>(null);
   const [deckBufferingById, setDeckBufferingById] = useState<Record<string, boolean>>({});
+  const lastReelPosByIdRef = useRef<Record<string, number>>({});
+  const lastDeckPosByIdRef = useRef<Record<string, number>>({});
 
   const togglePlayPause = () => {
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
@@ -1286,6 +1288,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             isMuted={isMuted || isDeckMode || !isVisible || hasOverlayModalOpen}
             useNativeControls={false}
             onLoadStart={() => {
+              lastReelPosByIdRef.current[item.id] = -1;
               setBufferingById((prev) => ({ ...prev, [item.id]: true }));
               setErrorById((prev) => ({ ...prev, [item.id]: false }));
             }}
@@ -1298,13 +1301,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             }}
             onPlaybackStatusUpdate={(st: any) => {
               if (st?.isLoaded) {
+                const pos = typeof st.positionMillis === 'number' ? st.positionMillis : 0;
+                const prevPos = lastReelPosByIdRef.current[item.id] ?? -1;
+                const isAdvancing = pos > prevPos && pos > 0;
+                lastReelPosByIdRef.current[item.id] = pos;
+                const shouldShowLoader = Boolean(st.isBuffering) && !isAdvancing && !isPaused;
                 setBufferingById((prev) =>
-                  prev[item.id] === Boolean(st.isBuffering)
+                  prev[item.id] === shouldShowLoader
                     ? prev
-                    : { ...prev, [item.id]: Boolean(st.isBuffering) }
+                    : { ...prev, [item.id]: shouldShowLoader }
                 );
                 if (isFocused && st?.durationMillis > 0) {
-                  setPlaybackProgress(Math.min(1, Math.max(0, st.positionMillis / st.durationMillis)));
+                  setPlaybackProgress(Math.min(1, Math.max(0, pos / st.durationMillis)));
                 }
               }
             }}
@@ -2266,10 +2274,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 muted={isMuted || !isDeckMode || !isVisible || hasOverlayModalOpen}
                 playsInline
                 onLoadStart={() => {
+                  lastDeckPosByIdRef.current[item.id] = -1;
                   setDeckBufferingById((prev) => ({ ...prev, [item.id]: true }));
                 }}
-                onWaiting={() => {
-                  setDeckBufferingById((prev) => ({ ...prev, [item.id]: true }));
+                onWaiting={(e: any) => {
+                  const el = e?.currentTarget;
+                  if (el && !el.paused && el.readyState < 3) {
+                    setDeckBufferingById((prev) => ({ ...prev, [item.id]: true }));
+                  }
                 }}
                 onLoadedData={(e: any) => {
                   setDeckBufferingById((prev) => ({ ...prev, [item.id]: false }));
@@ -2329,6 +2341,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 isMuted={isMuted || !isDeckMode || !isVisible || hasOverlayModalOpen}
                 useNativeControls={false}
                 onLoadStart={() => {
+                  lastDeckPosByIdRef.current[item.id] = -1;
                   setDeckBufferingById((prev) => ({ ...prev, [item.id]: true }));
                 }}
                 onReadyForDisplay={() => {
@@ -2339,13 +2352,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 }}
                 onPlaybackStatusUpdate={(st: any) => {
                   if (st?.isLoaded) {
+                    const pos = typeof st.positionMillis === 'number' ? st.positionMillis : 0;
+                    const prevPos = lastDeckPosByIdRef.current[item.id] ?? -1;
+                    const isAdvancing = pos > prevPos && pos > 0;
+                    lastDeckPosByIdRef.current[item.id] = pos;
+                    const shouldShowLoader = Boolean(st.isBuffering) && !isAdvancing && !isDeckPaused;
                     setDeckBufferingById((prev) =>
-                      prev[item.id] === Boolean(st.isBuffering)
+                      prev[item.id] === shouldShowLoader
                         ? prev
-                        : { ...prev, [item.id]: Boolean(st.isBuffering) }
+                        : { ...prev, [item.id]: shouldShowLoader }
                     );
                     if (typeof st.positionMillis === 'number') {
-                      setDeckElapsedSec(Math.floor(st.positionMillis / 1000));
+                      setDeckElapsedSec(Math.floor(pos / 1000));
                     }
                   }
                 }}
