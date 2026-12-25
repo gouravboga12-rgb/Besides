@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import { Video, ResizeMode } from 'expo-av';
 import { LinearGradient } from 'expo-linear-gradient';
+import { DoubleTapHeartBurst, DoubleTapHeartBurstItem } from '../components/DoubleTapHeartBurst';
 import {
   Heart,
   LayoutGrid,
@@ -600,6 +601,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [deckElapsedSec, setDeckElapsedSec] = useState(0);
   const [playPauseFlash, setPlayPauseFlash] = useState<'play' | 'pause' | null>(null);
   const flashTimerRef = useRef<any>(null);
+  const [heartBursts, setHeartBursts] = useState<DoubleTapHeartBurstItem[]>([]);
+  const lastVideoTapRef = useRef<number>(0);
+  const singleTapTimerRef = useRef<any>(null);
 
   const togglePlayPause = () => {
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
@@ -1022,6 +1026,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     });
   };
 
+  const ensureLike = (index: number) => {
+    setVideos((prev) => {
+      const updated = [...prev];
+      const cur = updated[index];
+      if (!cur || cur.isLiked) return prev;
+      updated[index] = {
+        ...cur,
+        isLiked: true,
+        likeCount: cur.likeCount + 1,
+      };
+      toggleLikeVideo(cur.id).catch(() => {});
+      return updated;
+    });
+  };
+
   const toggleDeckLike = (replyItem: any, index: number) => {
     if (deckSource === 'comments') {
       const parentId = videos[currentIndex]?.id;
@@ -1327,14 +1346,49 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 setReelPlaybackSpeed(item.id, false);
               }
             }}
-            onPress={() => {
+            onPress={(e: any) => {
               if (wasLongPressRef.current) {
                 wasLongPressRef.current = false;
                 return;
               }
-              togglePlayPause();
+              const now = Date.now();
+              if (now - lastVideoTapRef.current < 260) {
+                lastVideoTapRef.current = 0;
+                if (singleTapTimerRef.current) {
+                  clearTimeout(singleTapTimerRef.current);
+                  singleTapTimerRef.current = null;
+                }
+                const locX = e?.nativeEvent?.locationX;
+                const locY = e?.nativeEvent?.locationY;
+                const x = typeof locX === 'number' && locX > 0 ? locX : WINDOW_WIDTH / 2;
+                const y = typeof locY === 'number' && locY > 0 ? locY : WINDOW_HEIGHT / 2;
+                const burstId = `${item.id}_${now}_${Math.random().toString(36).slice(2, 6)}`;
+                setHeartBursts((prev) => [...prev.slice(-4), { id: burstId, videoId: item.id, x, y }]);
+                ensureLike(index);
+              } else {
+                lastVideoTapRef.current = now;
+                if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+                singleTapTimerRef.current = setTimeout(() => {
+                  singleTapTimerRef.current = null;
+                  togglePlayPause();
+                }, 260);
+              }
             }}
           >
+            {/* Double-Tap Cyan-Pink Gradient Heart Bursts */}
+            {heartBursts
+              .filter((b) => b.videoId === item.id)
+              .map((burst) => (
+                <DoubleTapHeartBurst
+                  key={burst.id}
+                  x={burst.x}
+                  y={burst.y}
+                  onComplete={() => {
+                    setHeartBursts((prev) => prev.filter((b) => b.id !== burst.id));
+                  }}
+                />
+              ))}
+
             {/* 2x Speed Indicator Pill while holding */}
             {isFocused && isFastForward ? (
               <View
