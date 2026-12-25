@@ -21,6 +21,7 @@ import { Video, ResizeMode } from 'expo-av';
 import { LinearGradient } from 'expo-linear-gradient';
 import { DoubleTapHeartBurst, DoubleTapHeartBurstItem } from '../components/DoubleTapHeartBurst';
 import { GradientPlayIcon } from '../components/GradientPlayIcon';
+import { VideoSkeletonLoader } from '../components/VideoSkeletonLoader';
 import {
   Heart,
   LayoutGrid,
@@ -605,6 +606,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [heartBursts, setHeartBursts] = useState<DoubleTapHeartBurstItem[]>([]);
   const lastVideoTapRef = useRef<number>(0);
   const singleTapTimerRef = useRef<any>(null);
+  const [deckBufferingById, setDeckBufferingById] = useState<Record<string, boolean>>({});
 
   const togglePlayPause = () => {
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
@@ -1295,17 +1297,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               setErrorById((prev) => ({ ...prev, [item.id]: true }));
             }}
             onPlaybackStatusUpdate={(st: any) => {
-              if (isFocused && st?.isLoaded && st?.durationMillis > 0) {
-                setPlaybackProgress(Math.min(1, Math.max(0, st.positionMillis / st.durationMillis)));
+              if (st?.isLoaded) {
+                setBufferingById((prev) =>
+                  prev[item.id] === Boolean(st.isBuffering)
+                    ? prev
+                    : { ...prev, [item.id]: Boolean(st.isBuffering) }
+                );
+                if (isFocused && st?.durationMillis > 0) {
+                  setPlaybackProgress(Math.min(1, Math.max(0, st.positionMillis / st.durationMillis)));
+                }
               }
             }}
           />
         )}
 
         {isFocused && bufferingById[item.id] && !errorById[item.id] && (
-          <View style={styles.centerPlayPauseOverlay} pointerEvents="none">
-            <ActivityIndicator size="large" color="#FFFFFF" />
-          </View>
+          <VideoSkeletonLoader variant="reel" />
         )}
 
         {isFocused && errorById[item.id] && (
@@ -2258,19 +2265,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 preload="auto"
                 muted={isMuted || !isDeckMode || !isVisible || hasOverlayModalOpen}
                 playsInline
+                onLoadStart={() => {
+                  setDeckBufferingById((prev) => ({ ...prev, [item.id]: true }));
+                }}
+                onWaiting={() => {
+                  setDeckBufferingById((prev) => ({ ...prev, [item.id]: true }));
+                }}
                 onLoadedData={(e: any) => {
+                  setDeckBufferingById((prev) => ({ ...prev, [item.id]: false }));
                   const el = e?.currentTarget;
                   if (isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen && el?.paused) {
                     safePlayWebVideo(el);
                   }
                 }}
                 onCanPlay={(e: any) => {
+                  setDeckBufferingById((prev) => ({ ...prev, [item.id]: false }));
                   const el = e?.currentTarget;
                   if (isDeckMode && isVisible && appState === 'active' && !isDeckPaused && !hasOverlayModalOpen && el?.paused) {
                     safePlayWebVideo(el);
                   }
                 }}
+                onPlaying={() => {
+                  setDeckBufferingById((prev) => ({ ...prev, [item.id]: false }));
+                }}
+                onError={() => {
+                  setDeckBufferingById((prev) => ({ ...prev, [item.id]: false }));
+                }}
                 onTimeUpdate={(e: any) => {
+                  setDeckBufferingById((prev) => (prev[item.id] ? { ...prev, [item.id]: false } : prev));
                   const el = e?.currentTarget;
                   if (el && Number.isFinite(el.currentTime)) {
                     setDeckElapsedSec(Math.floor(el.currentTime));
@@ -2306,13 +2328,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 isLooping
                 isMuted={isMuted || !isDeckMode || !isVisible || hasOverlayModalOpen}
                 useNativeControls={false}
+                onLoadStart={() => {
+                  setDeckBufferingById((prev) => ({ ...prev, [item.id]: true }));
+                }}
+                onReadyForDisplay={() => {
+                  setDeckBufferingById((prev) => ({ ...prev, [item.id]: false }));
+                }}
+                onError={() => {
+                  setDeckBufferingById((prev) => ({ ...prev, [item.id]: false }));
+                }}
                 onPlaybackStatusUpdate={(st: any) => {
-                  if (st?.isLoaded && typeof st.positionMillis === 'number') {
-                    setDeckElapsedSec(Math.floor(st.positionMillis / 1000));
+                  if (st?.isLoaded) {
+                    setDeckBufferingById((prev) =>
+                      prev[item.id] === Boolean(st.isBuffering)
+                        ? prev
+                        : { ...prev, [item.id]: Boolean(st.isBuffering) }
+                    );
+                    if (typeof st.positionMillis === 'number') {
+                      setDeckElapsedSec(Math.floor(st.positionMillis / 1000));
+                    }
                   }
                 }}
               />
             ) : null
+          )}
+
+          {isActive && deckBufferingById[item.id] && (
+            <VideoSkeletonLoader variant="card" />
           )}
 
           {/* Vignette */}
