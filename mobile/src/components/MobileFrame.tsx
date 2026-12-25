@@ -37,7 +37,7 @@ export const MobileFrame: React.FC<MobileFrameProps> = ({ children }) => {
     const webWidth = Math.min(430, windowWidth || 430);
 
     return (
-      <View style={styles.desktopOuterContainer}>
+      <View style={[styles.desktopOuterContainer, { backgroundColor: isDark ? '#06040B' : '#EEF1F7' }]}>
         <View
           style={{
             width: webWidth,
@@ -48,7 +48,7 @@ export const MobileFrame: React.FC<MobileFrameProps> = ({ children }) => {
             position: 'relative',
             borderLeftWidth: 1,
             borderRightWidth: 1,
-            borderColor: 'rgba(255, 255, 255, 0.08)',
+            borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : colors.cardBorder,
           }}
         >
           {children}

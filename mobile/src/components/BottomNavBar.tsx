@@ -19,13 +19,33 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   userAvatarUrl = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
   unreadCount = 2,
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
+  const inactiveColor = isDark ? '#94A3B8' : '#475569';
 
   const isDockedHome = currentTab === 'home';
 
   return (
-    <View style={isDockedHome ? styles.dockedWrapper : styles.floatingWrapper} pointerEvents="box-none">
-      <View style={isDockedHome ? styles.dockedContainer : styles.container}>
+    <View
+      style={[
+        isDockedHome ? styles.dockedWrapper : styles.floatingWrapper,
+        isDockedHome && { backgroundColor: isDark ? '#000000' : colors.tabBar },
+      ]}
+      pointerEvents="box-none"
+    >
+      <View
+        style={[
+          isDockedHome ? styles.dockedContainer : styles.container,
+          isDockedHome
+            ? {
+                backgroundColor: isDark ? '#000000' : colors.tabBar,
+                borderTopColor: isDark ? 'rgba(255, 255, 255, 0.1)' : colors.tabBarBorder,
+              }
+            : {
+                backgroundColor: isDark ? 'rgba(20, 16, 32, 0.72)' : 'rgba(255, 255, 255, 0.92)',
+                borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : colors.tabBarBorder,
+              },
+        ]}
+      >
         {/* 1. Home Tab */}
         <TouchableOpacity
           style={styles.tabButton}
@@ -34,13 +54,13 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         >
           <Home
             size={22}
-            color={currentTab === 'home' ? colors.primary : '#94A3B8'}
+            color={currentTab === 'home' ? colors.primary : inactiveColor}
             strokeWidth={currentTab === 'home' ? 2.6 : 2}
           />
           <Text
             style={[
               styles.tabLabel,
-              { color: currentTab === 'home' ? colors.primary : '#94A3B8', fontWeight: currentTab === 'home' ? '800' : '600' },
+              { color: currentTab === 'home' ? colors.primary : inactiveColor, fontWeight: currentTab === 'home' ? '800' : '600' },
             ]}
           >
             Home
@@ -56,13 +76,13 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         >
           <Compass
             size={22}
-            color={currentTab === 'explore' ? colors.primary : '#94A3B8'}
+            color={currentTab === 'explore' ? colors.primary : inactiveColor}
             strokeWidth={currentTab === 'explore' ? 2.6 : 2}
           />
           <Text
             style={[
               styles.tabLabel,
-              { color: currentTab === 'explore' ? colors.primary : '#94A3B8', fontWeight: currentTab === 'explore' ? '800' : '600' },
+              { color: currentTab === 'explore' ? colors.primary : inactiveColor, fontWeight: currentTab === 'explore' ? '800' : '600' },
             ]}
           >
             Explore
@@ -95,7 +115,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           <View style={styles.iconBadgeWrapper}>
             <MessageCircle
               size={22}
-              color={currentTab === 'chat' ? colors.primary : '#94A3B8'}
+              color={currentTab === 'chat' ? colors.primary : inactiveColor}
               strokeWidth={currentTab === 'chat' ? 2.6 : 2}
             />
             {unreadCount > 0 && <View style={styles.unreadDot} />}
@@ -103,7 +123,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           <Text
             style={[
               styles.tabLabel,
-              { color: currentTab === 'chat' ? colors.primary : '#94A3B8', fontWeight: currentTab === 'chat' ? '800' : '600' },
+              { color: currentTab === 'chat' ? colors.primary : inactiveColor, fontWeight: currentTab === 'chat' ? '800' : '600' },
             ]}
           >
             Chats
@@ -130,7 +150,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           <Text
             style={[
               styles.tabLabel,
-              { color: currentTab === 'me' ? colors.primary : '#94A3B8', fontWeight: currentTab === 'me' ? '800' : '600' },
+              { color: currentTab === 'me' ? colors.primary : inactiveColor, fontWeight: currentTab === 'me' ? '800' : '600' },
             ]}
           >
             Me

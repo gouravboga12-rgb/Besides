@@ -109,7 +109,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onMessageUser,
   onOpenProfile,
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { user: authUser, updateUser, setSessionToken } = useAuth();
 
   const isOtherUser = !!userId && userId !== authUser?.id && userId !== authUser?.username;
@@ -696,31 +696,37 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: '#0B0814' }]}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* 1. TOP HEADER (Center Username, Right Settings Button, Left Back Button if provided) */}
       <View style={styles.header}>
         {onBack ? (
           <TouchableOpacity
-            style={styles.backButton}
+            style={[
+              styles.backButton,
+              !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+            ]}
             onPress={onBack}
             activeOpacity={0.8}
           >
-            <ChevronLeft size={20} color="#FFFFFF" />
+            <ChevronLeft size={20} color={colors.text} />
           </TouchableOpacity>
         ) : null}
 
         <View style={styles.headerCenter}>
-          <Text style={styles.headerUsername}>
+          <Text style={[styles.headerUsername, { color: colors.text }]}>
             {isOtherUser && loadingProfile ? 'Profile' : profileData.username}
           </Text>
         </View>
 
         <TouchableOpacity
-          style={styles.settingsButton}
+          style={[
+            styles.settingsButton,
+            !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+          ]}
           onPress={onOpenSettings}
           activeOpacity={0.8}
         >
-          <Settings size={18} color="#FFFFFF" strokeWidth={2.2} />
+          <Settings size={18} color={colors.text} strokeWidth={2.2} />
         </TouchableOpacity>
       </View>
 
@@ -790,7 +796,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           {/* Name, Handle, and Voice Bio Pill */}
           <View style={styles.heroMeta}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Text style={styles.fullNameText}>{profileData.fullName}</Text>
+              <Text style={[styles.fullNameText, { color: colors.text }]}>{profileData.fullName}</Text>
               <View
                 style={{
                   backgroundColor: '#22C55E',
@@ -806,7 +812,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </View>
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Text style={styles.handleText}>@{profileData.username}</Text>
+              <Text style={[styles.handleText, { color: colors.textSecondary }]}>@{profileData.username}</Text>
               {profileData.accountType === 'private' && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(245,158,11,0.16)', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8 }}>
                   <Lock size={10} color="#FDE68A" style={{ marginRight: 3 }} />
@@ -974,18 +980,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           {/* B. Share Profile Button */}
           {!isOtherUser && (
             <TouchableOpacity
-              style={styles.shareProfileButton}
+              style={[
+                styles.shareProfileButton,
+                !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+              ]}
               onPress={handleShareProfile}
               activeOpacity={0.8}
             >
-              <Share2 size={15} color="#FFFFFF" strokeWidth={2.2} style={{ marginRight: 6 }} />
-              <Text style={styles.shareProfileText}>Share Profile</Text>
+              <Share2 size={15} color={colors.text} strokeWidth={2.2} style={{ marginRight: 6 }} />
+              <Text style={[styles.shareProfileText, { color: colors.text }]}>Share Profile</Text>
             </TouchableOpacity>
           )}
         </View>
 
         {/* 5. TABS BAR (Moments, Video Comments, Liked) */}
-        <View style={styles.tabsBar}>
+        <View style={[styles.tabsBar, !isDark && { borderBottomColor: colors.cardBorder }]}>
           {/* Tab 1: Moments */}
           <TouchableOpacity
             style={styles.tabButton}

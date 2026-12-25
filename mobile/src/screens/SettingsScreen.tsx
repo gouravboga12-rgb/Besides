@@ -26,6 +26,8 @@ import {
   CheckCheck,
   MessageSquare,
   Sparkles,
+  Sun,
+  Moon,
   Trash2,
   X,
 } from 'lucide-react-native';
@@ -40,7 +42,7 @@ interface SettingsScreenProps {
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout }) => {
-  const { colors } = useTheme();
+  const { colors, isDark, toggleTheme } = useTheme();
   const { user, updateUser } = useAuth();
 
   const [isPrivateAccount, setIsPrivateAccount] = useState(
@@ -331,6 +333,25 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
               setReadReceiptsEnabled(val);
               updateChatPref({ readReceiptsEnabled: val });
             }}
+            trackColor={{ false: colors.surfaceLight, true: colors.primary }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+
+        <View style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}>
+          <View style={styles.iconLabelRow}>
+            {isDark ? (
+              <Moon size={18} color={colors.text} style={styles.rowIcon} />
+            ) : (
+              <Sun size={18} color="#F59E0B" style={styles.rowIcon} />
+            )}
+            <Text style={[styles.rowLabel, { color: colors.text }]}>
+              {isDark ? 'Dark Theme (Switch to Light)' : 'Light Theme (Switch to Dark)'}
+            </Text>
+          </View>
+          <Switch
+            value={!isDark}
+            onValueChange={() => toggleTheme()}
             trackColor={{ false: colors.surfaceLight, true: colors.primary }}
             thumbColor="#FFFFFF"
           />

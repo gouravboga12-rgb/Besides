@@ -163,7 +163,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   onPublishSuccess,
   initialMusicTrack = null,
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
 
   // Step 1: Capture / Select video
   const [videoUri, setVideoUri] = useState<string | null>(null);
@@ -1800,21 +1800,21 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
 
   // ==================== VIEW 2: EDIT, TAG, PRIVACY & PUBLISH ====================
   return (
-    <View style={styles.container}>
-      <View style={styles.topHeader}>
+    <View style={[styles.container, !isDark && { backgroundColor: colors.background }]}>
+      <View style={[styles.topHeader, !isDark && { borderBottomColor: colors.cardBorder }]}>
         <TouchableOpacity
           onPress={() => {
             setVideoUri(null);
             setVideoFile(null);
             setThumbBlob(null);
           }}
-          style={styles.iconBtn}
+          style={[styles.iconBtn, !isDark && { backgroundColor: colors.surface }]}
         >
-          <RotateCcw size={18} color="#FFFFFF" />
+          <RotateCcw size={18} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Edit & Publish Reel</Text>
-        <TouchableOpacity onPress={onClose} style={styles.iconBtn}>
-          <X size={20} color="#FFFFFF" />
+        <Text style={[styles.headerTitle, !isDark && { color: colors.text }]}>Edit & Publish Reel</Text>
+        <TouchableOpacity onPress={onClose} style={[styles.iconBtn, !isDark && { backgroundColor: colors.surface }]}>
+          <X size={20} color={colors.text} />
         </TouchableOpacity>
       </View>
 

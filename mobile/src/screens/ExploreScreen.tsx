@@ -75,7 +75,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onOpenLocationPicker,
   onFollowChanged,
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { user: authUser, updateUser } = useAuth();
 
   // Top header toggle: 'following' | 'for_you'
@@ -758,7 +758,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const isMapVisible = isLocationEnabled && (segmentTab === 'nearby' || segmentTab === 'map');
 
   return (
-    <View style={[styles.container, { backgroundColor: '#0B0814' }]}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Floating Top Chrome (Transparent over Map on Nearby & Map tabs) */}
       <View
         style={
@@ -801,7 +801,12 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
         {/* 2. THREE-SEGMENT SWITCHER PILL (Nearby | Map | People) */}
         <View style={styles.switcherContainer}>
-          <View style={styles.switcherTrack}>
+          <View
+            style={[
+              styles.switcherTrack,
+              !isDark && { backgroundColor: 'rgba(255, 255, 255, 0.94)', borderColor: colors.cardBorder },
+            ]}
+          >
             {/* A. Nearby Tab */}
             <TouchableOpacity
               style={styles.segmentButton}
@@ -1275,7 +1280,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       container: 'map',
       style: '${mapLayer}' === 'satellite'
         ? 'mapbox://styles/mapbox/satellite-streets-v12'
-        : 'mapbox://styles/mapbox/dark-v11',
+        : '${isDark ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/light-v11'}',
       center: [${initialMapConfigRef.current.lng}, ${initialMapConfigRef.current.lat}],
       zoom: ${initialMapConfigRef.current.zoom},
       pitch: 0,
@@ -1413,7 +1418,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                 {Platform.OS === 'web' ? (
                   <iframe
                     ref={mapIframeRef}
-                    key={mapLayer}
+                    key={`${mapLayer}-${isDark ? 'dark' : 'light'}`}
                     title="Besides Mapbox Interactive Map"
                     style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
                     srcDoc={mapboxHtml}
@@ -1421,7 +1426,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                 ) : (
                   <WebView
                     ref={nativeWebViewRef}
-                    key={mapLayer}
+                    key={`${mapLayer}-${isDark ? 'dark' : 'light'}`}
                     originWhitelist={['*']}
                     source={{ html: mapboxHtml }}
                     javaScriptEnabled
@@ -1920,7 +1925,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             {isLocationActive ? (
               <>
                 <View style={styles.peopleHeaderSection}>
-                  <Text style={styles.peopleListTitle}>
+                  <Text style={[styles.peopleListTitle, { color: colors.text }]}>
                     People nearby {filteredPeople.length}
                   </Text>
                 </View>
@@ -1928,7 +1933,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                 {filteredPeople.map((person) => (
                   <TouchableOpacity
                     key={person.id}
-                    style={styles.peopleCard}
+                    style={[
+                      styles.peopleCard,
+                      !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+                    ]}
                     onPress={() => onOpenProfile && onOpenProfile(person.id)}
                     activeOpacity={0.8}
                   >

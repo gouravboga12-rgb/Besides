@@ -117,7 +117,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onFollowChanged,
   onUseSound,
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { user: authUser, token: authToken } = useAuth();
 
   // Top header tab: 'following' | 'for_you'
@@ -2700,7 +2700,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <View
-      style={styles.container}
+      style={[styles.container, !isDark && { backgroundColor: colors.background }]}
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
         const innerH = Math.max(400, height - 60);
@@ -2738,7 +2738,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           )}
 
           {/* Center: Following | For You Switcher */}
-          <View style={styles.segmentedSwitcher}>
+          <View
+            style={[
+              styles.segmentedSwitcher,
+              !isDark && { backgroundColor: 'rgba(255,255,255,0.92)', borderColor: colors.cardBorder },
+            ]}
+          >
             <TouchableOpacity
               style={[
                 styles.switchTab,
@@ -2757,7 +2762,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <Text style={styles.activeTabText}>Following</Text>
                 </LinearGradient>
               ) : (
-                <Text style={styles.inactiveTabText}>Following</Text>
+                <Text style={[styles.inactiveTabText, !isDark && { color: colors.textSecondary }]}>Following</Text>
               )}
             </TouchableOpacity>
 
