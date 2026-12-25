@@ -20,6 +20,7 @@ import {
 import { Video, ResizeMode } from 'expo-av';
 import { LinearGradient } from 'expo-linear-gradient';
 import { DoubleTapHeartBurst, DoubleTapHeartBurstItem } from '../components/DoubleTapHeartBurst';
+import { GradientPlayIcon } from '../components/GradientPlayIcon';
 import {
   Heart,
   LayoutGrid,
@@ -1412,12 +1413,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </View>
             ) : null}
 
-            {/* Center Frosted Play Badge when paused (compact & clean) */}
+            {/* Center Pink-Purple-Blue Gradient Play Icon when paused */}
             {isFocused && isPaused && !isFastForward ? (
               <View style={styles.centerPlayPauseOverlay} pointerEvents="none">
-                <View style={styles.centerPlayPauseCircle}>
-                  <Play size={20} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
-                </View>
+                <GradientPlayIcon size={76} />
               </View>
             ) : null}
           </TouchableOpacity>

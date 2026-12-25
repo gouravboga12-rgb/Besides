@@ -46,6 +46,7 @@ import { useTheme } from '../theme/ThemeContext';
 import api, { ensureMusicTrack, fetchChallenges, fetchMusicTracks, presignReelUpload, publishReel, resolveMusicStreamUrl, uploadToPresignedUrlWithRetry } from '../services/api';
 import { LocationAutocompleteField, SelectedLocationValue } from '../components/LocationAutocompleteField';
 import { MusicPickerModal, MusicTrackItem } from '../components/MusicPickerModal';
+import { GradientPlayIcon } from '../components/GradientPlayIcon';
 
 interface CreateVideoScreenProps {
   onClose: () => void;
@@ -181,6 +182,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [cameraPreviewReady, setCameraPreviewReady] = useState(false);
   const previewStreamRef = useRef<MediaStream | null>(null);
   const [studioDuration, setStudioDuration] = useState<'3m' | '60s' | '15s' | 'PHOTO' | 'TEXT'>('15s');
+  const [previewPaused, setPreviewPaused] = useState(false);
   const [capturedMediaType, setCapturedMediaType] = useState<'video' | 'image'>('video');
   const [textModeContent, setTextModeContent] = useState('');
   const [textModeBgIdx, setTextModeBgIdx] = useState(0);
@@ -1689,7 +1691,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 ...(Platform.OS === 'web' ? { filter: activeCssFilter } : {}),
               } as any}
               resizeMode={ResizeMode.CONTAIN}
-              shouldPlay
+              shouldPlay={!previewPaused}
               isLooping
               volume={Math.max(0, Math.min(1, originalVolume / 100))}
               isMuted={originalVolume === 0}
@@ -1697,6 +1699,26 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             />
           )}
           <View style={[StyleSheet.absoluteFillObject, { backgroundColor: selectedFilter.color }]} pointerEvents="none" />
+          {capturedMediaType !== 'image' && (
+            <TouchableOpacity
+              activeOpacity={1}
+              onPress={() => {
+                setPreviewPaused((prev) => {
+                  const next = !prev;
+                  try {
+                    if (editAudioRef.current) {
+                      if (next) editAudioRef.current.pause();
+                      else editAudioRef.current.play?.().catch(() => {});
+                    }
+                  } catch {}
+                  return next;
+                });
+              }}
+              style={[StyleSheet.absoluteFillObject, { justifyContent: 'center', alignItems: 'center' }]}
+            >
+              {previewPaused ? <GradientPlayIcon size={64} /> : null}
+            </TouchableOpacity>
+          )}
           {textOverlay.trim() ? (
             <View style={styles.overlayTextPill} pointerEvents="none">
               <Text style={styles.overlayText}>{textOverlay}</Text>
