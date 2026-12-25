@@ -15,6 +15,7 @@ import { Audio, Video as VideoPlayer, ResizeMode } from 'expo-av';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system';
 import {
   Camera,
   Check,
@@ -43,7 +44,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import api, { ensureMusicTrack, fetchChallenges, fetchMusicTracks, presignReelUpload, publishReel, resolveMusicStreamUrl, uploadToPresignedUrlWithRetry } from '../services/api';
+import api, { ensureMusicTrack, fetchChallenges, fetchMusicTracks, getAuthToken, presignReelUpload, publishReel, resolveMusicStreamUrl, uploadToPresignedUrlWithRetry } from '../services/api';
 import { LocationAutocompleteField, SelectedLocationValue } from '../components/LocationAutocompleteField';
 import { MusicPickerModal, MusicTrackItem } from '../components/MusicPickerModal';
 import { GradientPlayIcon } from '../components/GradientPlayIcon';
@@ -903,14 +904,93 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 ? 'mov'
                 : 'mp4';
         if (Platform.OS !== 'web' && !blobToUpload) {
-          formData.append(
-            'video',
-            {
-              uri: videoUri,
-              name: `reel_${Date.now()}.${ext}`,
-              type: contentType,
-            } as any
-          );
+          let fallbackUri = videoUri;
+          let tempFallbackUri: string | null = null;
+          try {
+            if (fallbackUri.startsWith('content://') && FileSystem.cacheDirectory) {
+              tempFallbackUri = `${FileSystem.cacheDirectory}besides_fallback_${Date.now()}.${ext}`;
+              await FileSystem.copyAsync({ from: fallbackUri, to: tempFallbackUri });
+              fallbackUri = tempFallbackUri;
+            }
+            const token = getAuthToken();
+            const params: Record<string, string> = {
+              caption: caption.trim() || 'Shared on Besides',
+              category: selectedCategory,
+              mediaType: capturedMediaType,
+              filterId: selectedFilter.id,
+              beautyEnabled: String(beautyEnabled),
+              duration: String(Math.max(1, trimEnd - trimStart)),
+              width: String(dimensions.width),
+              height: String(dimensions.height),
+              originalVolume: String(originalVolume),
+              trimStart: String(trimStart),
+              trimEnd: String(trimEnd),
+              audience,
+              commentsEnabled: String(commentsEnabled),
+              sharingEnabled: String(sharingEnabled),
+              downloadsEnabled: String(downloadsEnabled),
+              remixEnabled: String(remixEnabled),
+              status: asDraft ? 'draft' : 'published',
+            };
+            if (title.trim()) params.title = title.trim();
+            if (locationVal?.address || locationVal?.city) {
+              params.locationName = locationVal.address || locationVal.city || '';
+            }
+            if (locationVal?.latitude !== undefined) params.latitude = String(locationVal.latitude);
+            if (locationVal?.longitude !== undefined) params.longitude = String(locationVal.longitude);
+            if (selectedChallengeId) params.challengeId = selectedChallengeId;
+            if (selectedMusicId) params.musicTrackId = selectedMusicId;
+            if (selectedMusicTrack) {
+              params.musicAudioUrl = selectedMusicTrack.audioUrl;
+              params.musicTitle = selectedMusicTrack.title;
+              params.musicArtist = selectedMusicTrack.artist;
+              if (selectedMusicTrack.coverUrl) params.musicCoverUrl = selectedMusicTrack.coverUrl;
+              params.musicDuration = String(selectedMusicTrack.duration || 30);
+              params.musicStartOffset = String(musicStartOffset);
+              params.musicVolume = String(musicVolume);
+            }
+            if (taggedUsers.length > 0) {
+              params.taggedUserIds = JSON.stringify(taggedUsers.map((u) => u.id));
+            }
+            if (customHashtags.length > 0) {
+              params.hashtags = customHashtags.join(',');
+            }
+            const directRes = await FileSystem.uploadAsync(
+              'http://16.170.255.17:5000/api/videos/upload',
+              fallbackUri,
+              {
+                httpMethod: 'POST',
+                uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+                fieldName: 'video',
+                mimeType: contentType,
+                parameters: params,
+                headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+              }
+            );
+            const parsed = JSON.parse(directRes.body || '{}');
+            setUploadProgress(100);
+            if (directRes.status >= 200 && directRes.status < 300 && parsed?.success) {
+              if (asDraft) {
+                setDraftSavedNotice(true);
+                setTimeout(() => {
+                  onPublishSuccess?.(parsed?.video?.id, true);
+                  onClose();
+                }, 900);
+              } else {
+                setPublishedNotice(true);
+                setTimeout(() => {
+                  onPublishSuccess?.(parsed?.video?.id, false);
+                  onClose();
+                }, 1100);
+              }
+              return;
+            }
+            throw new Error(parsed?.message || s3UploadError || `Upload failed (HTTP ${directRes.status})`);
+          } finally {
+            if (tempFallbackUri) {
+              void FileSystem.deleteAsync(tempFallbackUri, { idempotent: true }).catch(() => {});
+            }
+          }
         } else {
           formData.append('video', blobToUpload as any, `reel_${Date.now()}.${ext}`);
         }

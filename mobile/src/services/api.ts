@@ -659,7 +659,7 @@ export const uploadToPresignedUrlWithRetry = async (
   body: Blob | File | string,
   contentType: string,
   onProgress?: (fraction: number) => void,
-  maxRetries = 2
+  maxRetries = 3
 ): Promise<{ ok: boolean; status: number }> => {
   let lastError: any = null;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -669,7 +669,8 @@ export const uploadToPresignedUrlWithRetry = async (
         let tempCopyUri: string | null = null;
         try {
           if (uploadUri.startsWith('content://') && FileSystem.cacheDirectory) {
-            tempCopyUri = `${FileSystem.cacheDirectory}besides_upload_${Date.now()}_${attempt}.tmp`;
+            const ext = contentType.includes('image') ? 'jpg' : 'mp4';
+            tempCopyUri = `${FileSystem.cacheDirectory}besides_upload_${Date.now()}_${attempt}.${ext}`;
             await FileSystem.copyAsync({ from: uploadUri, to: tempCopyUri });
             uploadUri = tempCopyUri;
           }
@@ -699,7 +700,7 @@ export const uploadToPresignedUrlWithRetry = async (
               setTimeout(() => {
                 void task.cancelAsync().catch(() => {});
                 reject(new Error('Upload timed out on slow mobile network'));
-              }, 120000)
+              }, 180000)
             ),
           ]);
           const status = res?.status ?? 0;
