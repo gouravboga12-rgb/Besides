@@ -1779,7 +1779,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           );
         }
         return (
-          <View style={{ width: '100%', height: '100%', backgroundColor: '#130E24', position: 'relative' }}>
+          <View key={`mini-native-${replyItem.id || replyItem.videoUrl}`} style={{ width: '100%', height: '100%', backgroundColor: '#130E24', position: 'relative' }}>
             {replyItem?.thumbnailUrl ? (
               <Image
                 source={{ uri: replyItem.thumbnailUrl }}
@@ -1788,6 +1788,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               />
             ) : null}
             <Video
+              key={replyItem.id || replyItem.videoUrl}
               source={{ uri: replyItem.videoUrl }}
               style={StyleSheet.absoluteFillObject}
               resizeMode={ResizeMode.COVER}
@@ -2386,9 +2387,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {/* Center Play Indicator on Active Card when paused */}
           {isActive && isDeckPaused && (
             <View style={styles.centerPlayPauseOverlay} pointerEvents="none">
-              <View style={styles.centerPlayPauseCircle}>
-                <Play size={20} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
-              </View>
+              <GradientPlayIcon size={64} />
             </View>
           )}
 
