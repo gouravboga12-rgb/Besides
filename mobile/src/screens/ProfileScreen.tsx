@@ -35,7 +35,7 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Audio } from 'expo-av';
+import { Audio, Video, ResizeMode } from 'expo-av';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth, UserLocationPayload } from '../context/AuthContext';
 import api, {
@@ -1207,6 +1207,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       preload="metadata"
                       style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', backgroundColor: '#130E24' }}
                     />
+                  ) : item.videoUrl ? (
+                    <Video
+                      source={{ uri: item.videoUrl }}
+                      style={styles.gridThumb}
+                      resizeMode={ResizeMode.COVER}
+                      shouldPlay={false}
+                      isMuted
+                      positionMillis={400}
+                      useNativeControls={false}
+                    />
                   ) : (
                     <View style={[styles.gridThumb, { backgroundColor: '#1B1433', alignItems: 'center', justifyContent: 'center' }]}>
                       <Play size={22} color="#FFFFFF" />
@@ -1424,6 +1434,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       playsInline
                       preload="metadata"
                       style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', backgroundColor: '#130E24' }}
+                    />
+                  ) : item.videoUrl ? (
+                    <Video
+                      source={{ uri: item.videoUrl }}
+                      style={styles.gridThumb}
+                      resizeMode={ResizeMode.COVER}
+                      shouldPlay={false}
+                      isMuted
+                      positionMillis={400}
+                      useNativeControls={false}
                     />
                   ) : (
                     <View style={[styles.gridThumb, { backgroundColor: '#1B1433', alignItems: 'center', justifyContent: 'center' }]}>

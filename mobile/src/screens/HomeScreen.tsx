@@ -1580,6 +1580,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <TouchableOpacity
                   onPress={() => toggleFollow(index)}
                   activeOpacity={0.85}
+                  style={[
+                    { borderRadius: 999, overflow: 'hidden' },
+                    item.isFollowing && { borderWidth: 1, borderColor: '#10B981' },
+                    item.relationshipStatus === 'REQUESTED' && { borderWidth: 1, borderColor: '#F59E0B' },
+                  ]}
                 >
                   <LinearGradient
                     colors={
@@ -1591,11 +1596,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     }
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 0 }}
-                    style={[
-                      styles.followButtonGradient,
-                      item.isFollowing && { borderWidth: 1, borderColor: '#10B981' },
-                      item.relationshipStatus === 'REQUESTED' && { borderWidth: 1, borderColor: '#F59E0B' },
-                    ]}
+                    style={styles.followButtonGradient}
                   >
                     {item.isFollowing ? (
                       <View style={styles.followingRow}>

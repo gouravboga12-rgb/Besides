@@ -32,6 +32,7 @@ import {
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { postVideoReply, presignReelUpload, uploadToPresignedUrlWithRetry } from '../services/api';
+import { UploadProgressButton } from '../components/UploadProgressButton';
 import { MobileModal } from '../components/MobileModal';
 
 interface NewReplyModalProps {
@@ -199,6 +200,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
     }
   }, [visible, hasRecordedMedia, cameraPermission?.granted, cameraPermission?.canAskAgain, micPermission?.granted, micPermission?.canAskAgain]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [replyUploadProgress, setReplyUploadProgress] = useState(0);
   const [isSuccess, setIsSuccess] = useState(false);
 
   const timerRef = useRef<any>(null);
@@ -566,6 +568,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
 
     isSubmittingRef.current = true;
     setIsSubmitting(true);
+    setReplyUploadProgress(15);
     try {
       const safeDuration = Math.max(1, Math.min(60, videoDurationSec || 5));
       const safeCaption = caption.trim() || 'Video Reply';
@@ -591,10 +594,12 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         const thumbPublicUrl = presign?.thumbnail?.publicUrl || presign?.thumbnailPublicUrl;
 
         if (vidUploadUrl && vidPublicUrl) {
+          setReplyUploadProgress(40);
           const putVideo = await uploadToPresignedUrlWithRetry(
             vidUploadUrl,
             nativeReplyUri || (videoBlob as Blob | File),
-            vidMime
+            vidMime,
+            (fraction) => setReplyUploadProgress(40 + Math.round(fraction * 45))
           );
           if (putVideo.ok) {
             let uploadedThumbUrl: string | null = null;
@@ -1210,34 +1215,18 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
               />
             </View>
 
-            <TouchableOpacity
-              style={[styles.postReplyBtn, (!hasRecordedMedia || isSubmitting) && { opacity: 0.7 }]}
+            <UploadProgressButton
               onPress={handlePostReply}
-              disabled={isSubmitting || isSuccess}
-              activeOpacity={0.85}
-            >
-              <LinearGradient
-                colors={
-                  isSuccess
-                    ? ['#10B981', '#059669']
-                    : [colors.gradientStart || '#E0287D', colors.gradientEnd || '#8A2BE2']
-                }
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.postReplyGradient}
-              >
-                {isSubmitting ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : isSuccess ? (
-                  <View style={styles.successRow}>
-                    <Check size={18} color="#FFFFFF" strokeWidth={3} style={{ marginRight: 6 }} />
-                    <Text style={styles.postReplyText}>Reply Posted!</Text>
-                  </View>
-                ) : (
-                  <Text style={styles.postReplyText}>Post Reply</Text>
-                )}
-              </LinearGradient>
-            </TouchableOpacity>
+              disabled={!hasRecordedMedia || isSubmitting}
+              isUploading={isSubmitting}
+              isDone={isSuccess}
+              progress={replyUploadProgress}
+              idleLabel="Post Reply"
+              uploadingLabel="Uploading Reply"
+              doneLabel="Reply Posted!"
+              gradientColors={[colors.gradientStart || '#E0287D', colors.gradientEnd || '#8A2BE2']}
+              style={[styles.postReplyBtn, (!hasRecordedMedia || isSubmitting) && !isSubmitting && { opacity: 0.7 }]}
+            />
           </ScrollView>
         </View>
       </View>

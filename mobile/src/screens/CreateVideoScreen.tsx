@@ -47,6 +47,7 @@ import api, { ensureMusicTrack, fetchChallenges, fetchMusicTracks, presignReelUp
 import { LocationAutocompleteField, SelectedLocationValue } from '../components/LocationAutocompleteField';
 import { MusicPickerModal, MusicTrackItem } from '../components/MusicPickerModal';
 import { GradientPlayIcon } from '../components/GradientPlayIcon';
+import { UploadProgressButton } from '../components/UploadProgressButton';
 
 interface CreateVideoScreenProps {
   onClose: () => void;
@@ -2128,35 +2129,17 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             )}
           </TouchableOpacity>
 
-          <TouchableOpacity
+          <UploadProgressButton
             onPress={() => handlePublish(false)}
             disabled={publishing}
-            style={{ flex: 1, borderRadius: 14, overflow: 'hidden' }}
-          >
-            <LinearGradient
-              colors={[colors.gradientStart, colors.gradientEnd]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.publishGrad}
-            >
-              {publishedNotice ? (
-                <>
-                  <Check size={16} color="#FFFFFF" style={{ marginRight: 8 }} />
-                  <Text style={styles.publishText}>Posted!</Text>
-                </>
-              ) : publishing && publishMode === 'publish' ? (
-                <>
-                  <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 8 }} />
-                  <Text style={styles.publishText}>Uploading {uploadProgress}%</Text>
-                </>
-              ) : (
-                <>
-                  <Send size={16} color="#FFFFFF" style={{ marginRight: 8 }} />
-                  <Text style={styles.publishText}>Publish Reel</Text>
-                </>
-              )}
-            </LinearGradient>
-          </TouchableOpacity>
+            isUploading={publishing && publishMode === 'publish'}
+            isDone={publishedNotice}
+            progress={uploadProgress}
+            idleLabel="Publish Reel"
+            uploadingLabel="Uploading Post"
+            doneLabel="Posted!"
+            gradientColors={[colors.gradientStart, colors.gradientEnd]}
+          />
         </View>
       </ScrollView>
       {musicModalNode}
