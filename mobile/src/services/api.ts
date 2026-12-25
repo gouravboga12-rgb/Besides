@@ -29,7 +29,10 @@ export const API_BASE_URL =
   }) ||
   'http://localhost:5000/api';
 
-export const SOCKET_URL = API_BASE_URL.replace(/\/api$/, '');
+export const SOCKET_URL =
+  Platform.OS !== 'web' && !ENV_API_URL
+    ? 'http://16.170.255.17:5000'
+    : API_BASE_URL.replace(/\/api$/, '');
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -108,7 +111,7 @@ let socketInstance: Socket | null = null;
 export const getSyncSocket = (): Socket => {
   if (!socketInstance) {
     socketInstance = io(SOCKET_URL, {
-      transports: ['websocket', 'polling'],
+      transports: Platform.OS === 'web' ? ['polling'] : ['websocket', 'polling'],
       autoConnect: true,
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -662,28 +665,55 @@ export const uploadToPresignedUrlWithRetry = async (
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       if (Platform.OS !== 'web' && typeof body === 'string') {
-        const task = FileSystem.createUploadTask(
-          uploadUrl,
-          body,
-          {
-            httpMethod: 'PUT',
-            uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-            headers: { 'Content-Type': contentType },
-          },
-          (data) => {
-            if (onProgress && data.totalBytesExpectedToSend > 0) {
-              onProgress(Math.min(1, Math.max(0, data.totalBytesSent / data.totalBytesExpectedToSend)));
-            }
+        let uploadUri = body;
+        let tempCopyUri: string | null = null;
+        try {
+          if (uploadUri.startsWith('content://') && FileSystem.cacheDirectory) {
+            tempCopyUri = `${FileSystem.cacheDirectory}besides_upload_${Date.now()}_${attempt}.tmp`;
+            await FileSystem.copyAsync({ from: uploadUri, to: tempCopyUri });
+            uploadUri = tempCopyUri;
           }
-        );
-        const res = await task.uploadAsync();
-        const status = res?.status ?? 0;
-        const result = { ok: status >= 200 && status < 300, status };
-        if (result.ok || (result.status >= 400 && result.status < 500)) {
-          return result;
+          const info: any = await FileSystem.getInfoAsync(uploadUri).catch(() => null);
+          const fallbackSize = typeof info?.size === 'number' && info.size > 0 ? info.size : 0;
+
+          const task = FileSystem.createUploadTask(
+            uploadUrl,
+            uploadUri,
+            {
+              httpMethod: 'PUT',
+              uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+              headers: { 'Content-Type': contentType },
+            },
+            (data) => {
+              const total =
+                data.totalBytesExpectedToSend > 0 ? data.totalBytesExpectedToSend : fallbackSize;
+              if (onProgress && total > 0) {
+                onProgress(Math.min(1, Math.max(0, data.totalBytesSent / total)));
+              }
+            }
+          );
+
+          const res: any = await Promise.race([
+            task.uploadAsync(),
+            new Promise((_, reject) =>
+              setTimeout(() => {
+                void task.cancelAsync().catch(() => {});
+                reject(new Error('Upload timed out on slow mobile network'));
+              }, 120000)
+            ),
+          ]);
+          const status = res?.status ?? 0;
+          const result = { ok: status >= 200 && status < 300, status };
+          if (result.ok || (result.status >= 400 && result.status < 500)) {
+            return result;
+          }
+          lastError = new Error(`S3 upload failed (HTTP ${status})`);
+          continue;
+        } finally {
+          if (tempCopyUri) {
+            void FileSystem.deleteAsync(tempCopyUri, { idempotent: true }).catch(() => {});
+          }
         }
-        lastError = new Error(`S3 upload failed (HTTP ${status})`);
-        continue;
       }
 
       const result = await new Promise<{ ok: boolean; status: number }>((resolve, reject) => {

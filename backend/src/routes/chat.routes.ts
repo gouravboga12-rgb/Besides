@@ -415,6 +415,14 @@ router.get('/media/:mediaId/url', authenticateToken, async (req: AuthenticatedRe
 router.get('/conversations', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.userId!;
+    const now = new Date();
+    void prisma.userChatSettings
+      .upsert({
+        where: { userId },
+        update: { lastSeenAt: now },
+        create: { userId, lastSeenAt: now },
+      })
+      .catch(() => {});
     const filter = (req.query.filter as string) || 'all'; // 'all' | 'direct' | 'groups' | 'requests'
     const search = ((req.query.q as string) || '').trim().toLowerCase();
 

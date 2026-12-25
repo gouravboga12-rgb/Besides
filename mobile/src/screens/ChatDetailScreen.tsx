@@ -69,7 +69,13 @@ const formatLastSeen = (iso?: string | null) => {
   if (!iso) return 'Offline';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'Offline';
-  return `Last seen ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const now = new Date();
+  const isToday = d.toDateString() === now.toDateString();
+  if (isToday) return `Last seen today at ${time}`;
+  const yesterday = new Date(now.getTime() - 86400000);
+  if (d.toDateString() === yesterday.toDateString()) return `Last seen yesterday at ${time}`;
+  return `Last seen ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${time}`;
 };
 
 export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
