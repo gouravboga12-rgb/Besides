@@ -11,7 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Video as VideoPlayer, ResizeMode } from 'expo-av';
+import { Audio, Video as VideoPlayer, ResizeMode } from 'expo-av';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
@@ -232,6 +232,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [musicVolume, setMusicVolume] = useState(75);
   const recordAudioRef = useRef<HTMLAudioElement | null>(null);
   const editAudioRef = useRef<HTMLAudioElement | null>(null);
+  const nativeEditSoundRef = useRef<Audio.Sound | null>(null);
   const [locationVal, setLocationVal] = useState<SelectedLocationValue | null>(null);
 
   // People Tagging
@@ -1046,8 +1047,21 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     }
   };
 
+  const stopNativeEditSound = async () => {
+    const snd = nativeEditSoundRef.current;
+    nativeEditSoundRef.current = null;
+    if (snd) {
+      try {
+        await snd.stopAsync();
+      } catch {}
+      try {
+        await snd.unloadAsync();
+      } catch {}
+    }
+  };
+
   useEffect(() => {
-    if (Platform.OS !== 'web' || !videoUri || musicModalVisible || publishing || !selectedMusicTrack?.audioUrl || musicVolume <= 0) {
+    if (!videoUri || musicModalVisible || publishing || !selectedMusicTrack?.audioUrl || musicVolume <= 0) {
       try {
         if (editAudioRef.current) {
           editAudioRef.current.pause();
@@ -1055,31 +1069,62 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           editAudioRef.current = null;
         }
       } catch {}
+      void stopNativeEditSound();
       return;
     }
+
     const editMusicUrl = resolveMusicStreamUrl(selectedMusicTrack);
-    if (editMusicUrl && typeof window !== 'undefined' && typeof window.Audio !== 'undefined') {
-      try {
-        const audio = new window.Audio(editMusicUrl);
-        audio.preload = 'auto';
-        if (musicStartOffset > 0) {
-          audio.addEventListener(
-            'loadedmetadata',
-            () => {
-              try {
-                audio.currentTime = musicStartOffset;
-              } catch {}
-            },
-            { once: true }
+    if (!editMusicUrl) return;
+
+    let cancelled = false;
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && typeof window.Audio !== 'undefined') {
+        try {
+          const audio = new window.Audio(editMusicUrl);
+          audio.preload = 'auto';
+          if (musicStartOffset > 0) {
+            audio.addEventListener(
+              'loadedmetadata',
+              () => {
+                try {
+                  audio.currentTime = musicStartOffset;
+                } catch {}
+              },
+              { once: true }
+            );
+          }
+          audio.volume = Math.max(0, Math.min(1, musicVolume / 100));
+          audio.loop = true;
+          editAudioRef.current = audio;
+          if (!previewPaused) {
+            audio.play().catch(() => {});
+          }
+        } catch {}
+      }
+    } else {
+      void stopNativeEditSound().then(async () => {
+        if (cancelled) return;
+        try {
+          const { sound } = await Audio.Sound.createAsync(
+            { uri: editMusicUrl },
+            {
+              shouldPlay: !previewPaused,
+              isLooping: true,
+              volume: Math.max(0, Math.min(1, musicVolume / 100)),
+              positionMillis: Math.max(0, Math.round(musicStartOffset * 1000)),
+            }
           );
-        }
-        audio.volume = Math.max(0, Math.min(1, musicVolume / 100));
-        audio.loop = true;
-        editAudioRef.current = audio;
-        audio.play().catch(() => {});
-      } catch {}
+          if (cancelled) {
+            await sound.unloadAsync().catch(() => {});
+            return;
+          }
+          nativeEditSoundRef.current = sound;
+        } catch {}
+      });
     }
+
     return () => {
+      cancelled = true;
       try {
         if (editAudioRef.current) {
           editAudioRef.current.pause();
@@ -1087,8 +1132,34 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           editAudioRef.current = null;
         }
       } catch {}
+      void stopNativeEditSound();
     };
-  }, [videoUri, musicModalVisible, publishing, selectedMusicTrack?.id, musicStartOffset, musicVolume]);
+  }, [videoUri, musicModalVisible, publishing, selectedMusicTrack?.id, selectedMusicTrack?.audioUrl, musicStartOffset]);
+
+  useEffect(() => {
+    const vol = Math.max(0, Math.min(1, musicVolume / 100));
+    if (Platform.OS === 'web' && editAudioRef.current) {
+      try {
+        editAudioRef.current.volume = vol;
+        if (previewPaused || vol <= 0) {
+          editAudioRef.current.pause();
+        } else {
+          editAudioRef.current.play().catch(() => {});
+        }
+      } catch {}
+    } else if (Platform.OS !== 'web' && nativeEditSoundRef.current) {
+      void (async () => {
+        try {
+          await nativeEditSoundRef.current?.setVolumeAsync(vol);
+          if (previewPaused || vol <= 0) {
+            await nativeEditSoundRef.current?.pauseAsync();
+          } else {
+            await nativeEditSoundRef.current?.playAsync();
+          }
+        } catch {}
+      })();
+    }
+  }, [previewPaused, musicVolume]);
 
   const musicModalNode = (
     <MusicPickerModal
@@ -1710,6 +1781,10 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                     if (editAudioRef.current) {
                       if (next) editAudioRef.current.pause();
                       else editAudioRef.current.play?.().catch(() => {});
+                    }
+                    if (nativeEditSoundRef.current) {
+                      if (next) void nativeEditSoundRef.current.pauseAsync().catch(() => {});
+                      else void nativeEditSoundRef.current.playAsync().catch(() => {});
                     }
                   } catch {}
                   return next;
