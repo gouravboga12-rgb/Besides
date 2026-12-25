@@ -834,15 +834,15 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       let s3UploadError: string | null = null;
 
       let blobToUpload: Blob | File | null = null;
-      let contentType = 'video/mp4';
+      let contentType = capturedMediaType === 'image' ? 'image/jpeg' : 'video/mp4';
 
       if (!isExternalUrl) {
         const nativeUploadTarget = Platform.OS !== 'web' && !videoFile && videoUri ? videoUri : null;
         if (!nativeUploadTarget) {
           blobToUpload = videoFile || (await (await fetch(videoUri)).blob());
         }
-        const rawContentType = blobToUpload?.type || 'video/mp4';
-        contentType = rawContentType.split(';')[0].trim().toLowerCase() || 'video/mp4';
+        const rawContentType = blobToUpload?.type || (capturedMediaType === 'image' ? 'image/jpeg' : 'video/mp4');
+        contentType = rawContentType.split(';')[0].trim().toLowerCase() || (capturedMediaType === 'image' ? 'image/jpeg' : 'video/mp4');
 
         // 1. Try direct S3 pre-signed PUT upload first (FileSystem binary stream on native, XHR on web)
         try {
@@ -889,8 +889,27 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           throw new Error(s3UploadError || 'Video is larger than 4 MB and direct S3 upload failed. Please retry.');
         }
         const formData = new FormData();
-        const ext = contentType.includes('webm') ? 'webm' : contentType.includes('quicktime') ? 'mov' : 'mp4';
-        formData.append('video', blobToUpload as any, `reel_${Date.now()}.${ext}`);
+        const ext = contentType.includes('jpeg') || contentType.includes('jpg')
+          ? 'jpg'
+          : contentType.includes('png')
+            ? 'png'
+            : contentType.includes('webm')
+              ? 'webm'
+              : contentType.includes('quicktime')
+                ? 'mov'
+                : 'mp4';
+        if (Platform.OS !== 'web' && !blobToUpload) {
+          formData.append(
+            'video',
+            {
+              uri: videoUri,
+              name: `reel_${Date.now()}.${ext}`,
+              type: contentType,
+            } as any
+          );
+        } else {
+          formData.append('video', blobToUpload as any, `reel_${Date.now()}.${ext}`);
+        }
         if (thumbBlob) {
           formData.append('thumbnail', thumbBlob as any, `thumb_${Date.now()}.jpg`);
         }

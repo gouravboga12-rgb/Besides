@@ -575,11 +575,13 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
 
       // Fast direct-to-S3 presigned upload (bypasses proxy size limits & speeds up 60s uploads)
       try {
-        const videoBlob =
-          Platform.OS === 'web' && selectedVideoFile
+        const nativeReplyUri = Platform.OS !== 'web' ? recordedVideoUri : null;
+        const videoBlob = nativeReplyUri
+          ? null
+          : Platform.OS === 'web' && selectedVideoFile
             ? selectedVideoFile
             : await (await fetch(recordedVideoUri)).blob();
-        const mime = videoBlob.type || (Platform.OS === 'web' ? 'video/webm' : 'video/mp4');
+        const mime = videoBlob?.type || (Platform.OS === 'web' ? 'video/webm' : 'video/mp4');
         const presign = await presignReelUpload(mime, 'image/jpeg');
 
         const vidUploadUrl = presign?.video?.uploadUrl || presign?.videoUploadUrl;
@@ -589,7 +591,11 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         const thumbPublicUrl = presign?.thumbnail?.publicUrl || presign?.thumbnailPublicUrl;
 
         if (vidUploadUrl && vidPublicUrl) {
-          const putVideo = await uploadToPresignedUrlWithRetry(vidUploadUrl, videoBlob, vidMime);
+          const putVideo = await uploadToPresignedUrlWithRetry(
+            vidUploadUrl,
+            nativeReplyUri || (videoBlob as Blob | File),
+            vidMime
+          );
           if (putVideo.ok) {
             let uploadedThumbUrl: string | null = null;
             const thumbBlob = selectedThumbBlob || latestThumbRef.current;
