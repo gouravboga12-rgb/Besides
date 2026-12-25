@@ -103,36 +103,7 @@ const MainNavigator: React.FC = () => {
     }
   }, [user, isGoogleSession, currentScreen]);
 
-  // On entering main app with no saved location, auto-detect browser GPS or ask once
-  useEffect(() => {
-    if (currentScreen !== 'main' || !user?.id || hasAutoCheckedLocRef.current) return;
-    if (user.userLocation?.latitude && user.userLocation?.longitude) {
-      hasAutoCheckedLocRef.current = true;
-      return;
-    }
-    hasAutoCheckedLocRef.current = true;
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const resolved = await reverseGeocodeCoords(pos.coords.latitude, pos.coords.longitude);
-          try {
-            await Promise.all([
-              api.put('/users/profile', { location: resolved }),
-              api.post('/maps/visibility', { enabled: true }).catch(() => {}),
-            ]);
-          } catch {}
-          updateUser({ userLocation: resolved });
-          setFollowRefreshKey((k) => k + 1);
-        },
-        () => {
-          setShowLocationPicker(true);
-        },
-        { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 }
-      );
-    } else {
-      setShowLocationPicker(true);
-    }
-  }, [currentScreen, user?.id]);
+  // Location is requested lazily when the user opens Explore -> Nearby, not on the Home screen.
 
   // If Google OAuth returned a verified profile for a new user, navigate straight to Sign Up
   useEffect(() => {

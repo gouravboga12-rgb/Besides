@@ -104,13 +104,13 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   const [selectedLocationMeta, setSelectedLocationMeta] = useState<SelectedLocationValue | null>(() =>
     authUser?.userLocation
       ? {
-          latitude: authUser.userLocation.latitude,
-          longitude: authUser.userLocation.longitude,
-          address: authUser.userLocation.address || null,
-          city: authUser.userLocation.city || null,
-          state: authUser.userLocation.state || null,
-          country: authUser.userLocation.country || null,
-        }
+        latitude: authUser.userLocation.latitude,
+        longitude: authUser.userLocation.longitude,
+        address: authUser.userLocation.address || null,
+        city: authUser.userLocation.city || null,
+        state: authUser.userLocation.state || null,
+        country: authUser.userLocation.country || null,
+      }
       : null
   );
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>(() => ({
@@ -209,7 +209,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           }
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [isVisible]);
 
   const postToMapboxIframe = (payload: any) => {
@@ -219,7 +219,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       } else {
         nativeWebViewRef.current?.postMessage(JSON.stringify(payload));
       }
-    } catch {}
+    } catch { }
   };
 
   const applyLocationSelection = (loc: SelectedLocationValue | null) => {
@@ -235,7 +235,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       zoom: radiusToMapboxZoom(distanceFilter),
       label: loc.city || loc.address || 'Selected Location',
     });
-    api.put('/users/profile', { location: loc }).catch(() => {});
+    api.put('/users/profile', { location: loc }).catch(() => { });
     if (updateUser) {
       updateUser({ userLocation: loc });
     }
@@ -276,7 +276,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       lastProfileSyncAtRef.current = now;
       const resolved = await reverseGeocodeCoords(lat, lng);
       setSelectedLocationMeta(resolved);
-      api.put('/users/profile', { location: resolved }).catch(() => {});
+      api.put('/users/profile', { location: resolved }).catch(() => { });
       if (updateUser) {
         updateUser({ userLocation: resolved });
       }
@@ -291,7 +291,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         if (perm.status !== 'granted') return;
         const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
         await applyLiveGpsCoords(pos.coords.latitude, pos.coords.longitude, true);
-      } catch {}
+      } catch { }
       return;
     }
 
@@ -300,7 +300,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         (pos) => {
           void applyLiveGpsCoords(pos.coords.latitude, pos.coords.longitude, true);
         },
-        () => {},
+        () => { },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
     }
@@ -331,14 +331,14 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
               void applyLiveGpsCoords(pos.coords.latitude, pos.coords.longitude, false);
             }
           );
-        } catch {}
+        } catch { }
       })();
     } else if (typeof navigator !== 'undefined' && navigator.geolocation) {
       watchId = navigator.geolocation.watchPosition(
         (pos) => {
           void applyLiveGpsCoords(pos.coords.latitude, pos.coords.longitude, false);
         },
-        () => {},
+        () => { },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 2000 }
       );
     }
@@ -383,7 +383,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             }))
         );
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [authUser?.id, isVisible, refreshKey]);
 
   useEffect(() => {
@@ -444,7 +444,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           })
         );
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [userCoords.lat, userCoords.lng, selectedLocationMeta?.city, distanceFilter, isLocationEnabled, isDiscoverable, isVisible, refreshKey]);
 
   const handleFollowTogglePerson = async (person: any) => {
@@ -488,7 +488,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         onFollowChanged?.();
         showExploreToast(r.isFollowing ? `✓ Following @${person.username}` : `Requested @${person.username}`);
       }
-    } catch {}
+    } catch { }
   };
 
   // Dynamic radar radius and avatar spacing according to selected distance
@@ -602,9 +602,21 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     })
   ).current;
 
+  const hasPromptedLocationInExploreRef = useRef(false);
+
+  // Ask for location only when user opens Explore -> Nearby and has no saved location
+  useEffect(() => {
+    if (!isVisible || segmentTab !== 'nearby' || hasPromptedLocationInExploreRef.current) return;
+    if (authUser?.userLocation?.latitude && authUser?.userLocation?.longitude) {
+      hasPromptedLocationInExploreRef.current = true;
+      return;
+    }
+    hasPromptedLocationInExploreRef.current = true;
+    onOpenLocationPicker?.();
+  }, [isVisible, segmentTab, authUser?.userLocation?.latitude, authUser?.userLocation?.longitude]);
+
   // Sync Mapbox center/zoom & creator pins dynamically whenever location or nearby list changes
   useEffect(() => {
-    if (Platform.OS !== 'web') return;
     postToMapboxIframe({
       type: 'flyTo',
       lat: userCoords.lat,
@@ -615,34 +627,33 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     });
   }, [userCoords.lat, userCoords.lng, distanceFilter]);
 
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
+  const syncMapboxUsers = () => {
     const activeRadius = parseRadiusMeters(distanceFilter);
     const markersPayload = isLocationEnabled && isDiscoverable
       ? nearbyPeople.slice(0, 25).map((u) => {
-          if (!randomOffsetsRef.current[u.id]) {
-            randomOffsetsRef.current[u.id] = {
-              angleRad: Math.random() * Math.PI * 2,
-              ratio: 0.28 + Math.random() * 0.58,
-            };
-          }
-          const { angleRad, ratio } = randomOffsetsRef.current[u.id];
-          const baseDist = Math.min(activeRadius * 0.88, Math.max(25, Number(u.distanceMeters) || activeRadius * 0.5));
-          const dist = Math.max(20, Math.min(activeRadius * 0.88, baseDist * ratio + activeRadius * 0.12));
-          const latOffset = (dist * Math.cos(angleRad)) / 111320;
-          const cosLat = Math.max(0.2, Math.cos((userCoords.lat * Math.PI) / 180));
-          const lngOffset = (dist * Math.sin(angleRad)) / (111320 * cosLat);
-          return {
-            id: u.id,
-            username: u.username,
-            fullName: u.fullName,
-            initial: u.initial,
-            avatarUrl: u.avatarUrl || '',
-            lat: userCoords.lat + latOffset,
-            lng: userCoords.lng + lngOffset,
-            distanceLabel: u.shortDistance || 'Nearby',
+        if (!randomOffsetsRef.current[u.id]) {
+          randomOffsetsRef.current[u.id] = {
+            angleRad: Math.random() * Math.PI * 2,
+            ratio: 0.28 + Math.random() * 0.58,
           };
-        })
+        }
+        const { angleRad, ratio } = randomOffsetsRef.current[u.id];
+        const baseDist = Math.min(activeRadius * 0.88, Math.max(25, Number(u.distanceMeters) || activeRadius * 0.5));
+        const dist = Math.max(20, Math.min(activeRadius * 0.88, baseDist * ratio + activeRadius * 0.12));
+        const latOffset = (dist * Math.cos(angleRad)) / 111320;
+        const cosLat = Math.max(0.2, Math.cos((userCoords.lat * Math.PI) / 180));
+        const lngOffset = (dist * Math.sin(angleRad)) / (111320 * cosLat);
+        return {
+          id: u.id,
+          username: u.username,
+          fullName: u.fullName,
+          initial: u.initial,
+          avatarUrl: u.avatarUrl || '',
+          lat: userCoords.lat + latOffset,
+          lng: userCoords.lng + lngOffset,
+          distanceLabel: u.shortDistance || 'Nearby',
+        };
+      })
       : [];
     postToMapboxIframe({
       type: 'setUsers',
@@ -656,6 +667,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         initial: (authUser?.fullName || authUser?.username || 'Y').charAt(0).toUpperCase(),
       },
     });
+  };
+
+  useEffect(() => {
+    syncMapboxUsers();
   }, [nearbyPeople, isLocationEnabled, isDiscoverable, userCoords.lat, userCoords.lng, distanceFilter, authUser?.profile?.avatarUrl]);
 
   const handleMapboxPayload = (data: any) => {
@@ -673,6 +688,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         avatarUrl: authUser?.profile?.avatarUrl || '',
         initial: (authUser?.fullName || authUser?.username || 'Y').charAt(0).toUpperCase(),
       });
+      syncMapboxUsers();
     }
   };
 
@@ -695,32 +711,14 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   // Recenter (⌖)
   const handleRecenter = () => {
-    if (Platform.OS === 'web') {
-      postToMapboxIframe({
-        type: 'flyTo',
-        lat: userCoords.lat,
-        lng: userCoords.lng,
-        zoom: radiusToMapboxZoom(distanceFilter),
-        label: selectedLocationMeta?.city || 'Current Location',
-      });
-      return;
-    }
-    panOffset.current = { x: 0, y: 0 };
-    setMapZoom(1.0);
-    Animated.parallel([
-      Animated.spring(panAnim, {
-        toValue: { x: 0, y: 0 },
-        friction: 6,
-        tension: 50,
-        useNativeDriver: false,
-      }),
-      Animated.spring(zoomAnim, {
-        toValue: 1.0,
-        friction: 6,
-        tension: 50,
-        useNativeDriver: false,
-      }),
-    ]).start();
+    postToMapboxIframe({
+      type: 'flyTo',
+      lat: userCoords.lat,
+      lng: userCoords.lng,
+      zoom: radiusToMapboxZoom(distanceFilter),
+      radiusMeters: parseRadiusMeters(distanceFilter),
+      label: selectedLocationMeta?.city || 'Current Location',
+    });
   };
 
   // Cycle distance filter across admin-configured radius options (100m -> 12km)
@@ -735,7 +733,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     setIsLocationEnabled(true);
     setIsDiscoverable(true);
     requestLiveLocation();
-    api.post('/maps/visibility', { enabled: true }).catch(() => {});
+    api.post('/maps/visibility', { enabled: true }).catch(() => { });
   };
 
   // Only reveal nearby people if location discovery is enabled and discoverable!
@@ -766,13 +764,13 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         style={
           isMapVisible
             ? {
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                right: 0,
-                zIndex: 90,
-                backgroundColor: 'transparent',
-              }
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              zIndex: 90,
+              backgroundColor: 'transparent',
+            }
             : undefined
         }
         pointerEvents="box-none"
@@ -784,129 +782,129 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             pointerEvents="none"
           />
         )}
-      {/* Top header removed on Explore/Maps page per UI update */}
+        {/* Top header removed on Explore/Maps page per UI update */}
 
-      {/* Optional Search Bar Input */}
-      {showSearchBar && (
-        <View style={styles.searchBarContainer}>
-          <Search size={16} color="#94A3B8" style={{ marginRight: 8 }} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search nearby users, hashtags, places..."
-            placeholderTextColor="#64748B"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            autoFocus
-          />
-        </View>
-      )}
-
-      {/* 2. THREE-SEGMENT SWITCHER PILL (Nearby | Map | People) */}
-      <View style={styles.switcherContainer}>
-        <View style={styles.switcherTrack}>
-          {/* A. Nearby Tab */}
-          <TouchableOpacity
-            style={styles.segmentButton}
-            onPress={() => setSegmentTab('nearby')}
-            activeOpacity={0.85}
-          >
-            {segmentTab === 'nearby' ? (
-              <LinearGradient
-                colors={[colors.gradientStart, colors.gradientEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.segmentActiveGradient}
-              >
-                <Compass size={17} color="#FFFFFF" strokeWidth={2.4} style={{ marginRight: 6 }} />
-                <Text style={styles.segmentActiveText}>Nearby</Text>
-              </LinearGradient>
-            ) : (
-              <View style={styles.segmentInactiveWrapper}>
-                <Compass size={17} color="#94A3B8" strokeWidth={2} style={{ marginRight: 6 }} />
-                <Text style={styles.segmentInactiveText}>Nearby</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-
-          {/* B. Map Tab */}
-          <TouchableOpacity
-            style={styles.segmentButton}
-            onPress={() => setSegmentTab('map')}
-            activeOpacity={0.85}
-          >
-            {segmentTab === 'map' ? (
-              <LinearGradient
-                colors={[colors.gradientStart, colors.gradientEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.segmentActiveGradient}
-              >
-                <MapIcon size={17} color="#FFFFFF" strokeWidth={2.4} style={{ marginRight: 6 }} />
-                <Text style={styles.segmentActiveText}>Map</Text>
-              </LinearGradient>
-            ) : (
-              <View style={styles.segmentInactiveWrapper}>
-                <MapIcon size={17} color="#94A3B8" strokeWidth={2} style={{ marginRight: 6 }} />
-                <Text style={styles.segmentInactiveText}>Map</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-
-          {/* C. People Tab */}
-          <TouchableOpacity
-            style={styles.segmentButton}
-            onPress={() => setSegmentTab('people')}
-            activeOpacity={0.85}
-          >
-            {segmentTab === 'people' ? (
-              <LinearGradient
-                colors={[colors.gradientStart, colors.gradientEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.segmentActiveGradient}
-              >
-                <Users size={17} color="#FFFFFF" strokeWidth={2.4} style={{ marginRight: 6 }} />
-                <Text style={styles.segmentActiveText}>People</Text>
-              </LinearGradient>
-            ) : (
-              <View style={styles.segmentInactiveWrapper}>
-                <Users size={17} color="#94A3B8" strokeWidth={2} style={{ marginRight: 6 }} />
-                <Text style={styles.segmentInactiveText}>People</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* 3. SUB-FILTER BADGES (Within 100m • Discoverable) - Shown on Nearby, Map & People once enabled */}
-      {isLocationEnabled && (
-        <View style={styles.filtersRow}>
-          <TouchableOpacity
-            style={styles.filterPill}
-            onPress={() => setShowDiscoverySettings(true)}
-            activeOpacity={0.8}
-          >
-            <Compass size={13} color={colors.primary} style={{ marginRight: 5 }} />
-            <Text style={styles.filterPillText}>{distanceFilter}</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.filterPill, { marginLeft: 8 }]}
-            onPress={() => setIsDiscoverable(!isDiscoverable)}
-            activeOpacity={0.8}
-          >
-            <View
-              style={[
-                styles.statusDot,
-                { backgroundColor: isDiscoverable ? '#00F2FE' : '#64748B' },
-              ]}
+        {/* Optional Search Bar Input */}
+        {showSearchBar && (
+          <View style={styles.searchBarContainer}>
+            <Search size={16} color="#94A3B8" style={{ marginRight: 8 }} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search nearby users, hashtags, places..."
+              placeholderTextColor="#64748B"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              autoFocus
             />
-            <Text style={styles.filterPillText}>
-              {isDiscoverable ? 'Discoverable' : 'Hidden'}
-            </Text>
-          </TouchableOpacity>
+          </View>
+        )}
+
+        {/* 2. THREE-SEGMENT SWITCHER PILL (Nearby | Map | People) */}
+        <View style={styles.switcherContainer}>
+          <View style={styles.switcherTrack}>
+            {/* A. Nearby Tab */}
+            <TouchableOpacity
+              style={styles.segmentButton}
+              onPress={() => setSegmentTab('nearby')}
+              activeOpacity={0.85}
+            >
+              {segmentTab === 'nearby' ? (
+                <LinearGradient
+                  colors={[colors.gradientStart, colors.gradientEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.segmentActiveGradient}
+                >
+                  <Compass size={17} color="#FFFFFF" strokeWidth={2.4} style={{ marginRight: 6 }} />
+                  <Text style={styles.segmentActiveText}>Nearby</Text>
+                </LinearGradient>
+              ) : (
+                <View style={styles.segmentInactiveWrapper}>
+                  <Compass size={17} color="#94A3B8" strokeWidth={2} style={{ marginRight: 6 }} />
+                  <Text style={styles.segmentInactiveText}>Nearby</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+
+            {/* B. Map Tab */}
+            <TouchableOpacity
+              style={styles.segmentButton}
+              onPress={() => setSegmentTab('map')}
+              activeOpacity={0.85}
+            >
+              {segmentTab === 'map' ? (
+                <LinearGradient
+                  colors={[colors.gradientStart, colors.gradientEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.segmentActiveGradient}
+                >
+                  <MapIcon size={17} color="#FFFFFF" strokeWidth={2.4} style={{ marginRight: 6 }} />
+                  <Text style={styles.segmentActiveText}>Map</Text>
+                </LinearGradient>
+              ) : (
+                <View style={styles.segmentInactiveWrapper}>
+                  <MapIcon size={17} color="#94A3B8" strokeWidth={2} style={{ marginRight: 6 }} />
+                  <Text style={styles.segmentInactiveText}>Map</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+
+            {/* C. People Tab */}
+            <TouchableOpacity
+              style={styles.segmentButton}
+              onPress={() => setSegmentTab('people')}
+              activeOpacity={0.85}
+            >
+              {segmentTab === 'people' ? (
+                <LinearGradient
+                  colors={[colors.gradientStart, colors.gradientEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.segmentActiveGradient}
+                >
+                  <Users size={17} color="#FFFFFF" strokeWidth={2.4} style={{ marginRight: 6 }} />
+                  <Text style={styles.segmentActiveText}>People</Text>
+                </LinearGradient>
+              ) : (
+                <View style={styles.segmentInactiveWrapper}>
+                  <Users size={17} color="#94A3B8" strokeWidth={2} style={{ marginRight: 6 }} />
+                  <Text style={styles.segmentInactiveText}>People</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
         </View>
-      )}
+
+        {/* 3. SUB-FILTER BADGES (Within 100m • Discoverable) - Shown on Nearby, Map & People once enabled */}
+        {isLocationEnabled && (
+          <View style={styles.filtersRow}>
+            <TouchableOpacity
+              style={styles.filterPill}
+              onPress={() => setShowDiscoverySettings(true)}
+              activeOpacity={0.8}
+            >
+              <Compass size={13} color={colors.primary} style={{ marginRight: 5 }} />
+              <Text style={styles.filterPillText}>{distanceFilter}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.filterPill, { marginLeft: 8 }]}
+              onPress={() => setIsDiscoverable(!isDiscoverable)}
+              activeOpacity={0.8}
+            >
+              <View
+                style={[
+                  styles.statusDot,
+                  { backgroundColor: isDiscoverable ? '#00F2FE' : '#64748B' },
+                ]}
+              />
+              <Text style={styles.filterPillText}>
+                {isDiscoverable ? 'Discoverable' : 'Hidden'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
 
       {exploreToast && (
@@ -1199,8 +1197,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                           backgroundColor: isFollowingPerson
                             ? 'rgba(34,197,94,0.18)'
                             : isRequested
-                            ? 'rgba(245,158,11,0.18)'
-                            : 'rgba(224,40,125,0.22)',
+                              ? 'rgba(245,158,11,0.18)'
+                              : 'rgba(224,40,125,0.22)',
                           borderWidth: 1,
                           borderColor: isFollowingPerson ? '#22C55E' : isRequested ? '#F59E0B' : '#EC4899',
                         }}
@@ -1209,10 +1207,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                           {isFollowingPerson
                             ? 'Following'
                             : isRequested
-                            ? 'Requested'
-                            : person.relationshipStatus === 'FOLLOWED_BY'
-                            ? 'Follow Back'
-                            : '+ Follow'}
+                              ? 'Requested'
+                              : person.relationshipStatus === 'FOLLOWED_BY'
+                                ? 'Follow Back'
+                                : '+ Follow'}
                         </Text>
                       </TouchableOpacity>
                       <TouchableOpacity
@@ -1410,139 +1408,139 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 </body>
 </html>`;
           return (
-          <View style={styles.mapViewWrapper}>
-            <View style={styles.mapCanvas}>
-              {Platform.OS === 'web' ? (
-                <iframe
-                  ref={mapIframeRef}
-                  key={mapLayer}
-                  title="Besides Mapbox Interactive Map"
-                  style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
-                  srcDoc={mapboxHtml}
-                />
-              ) : (
-                <WebView
-                  ref={nativeWebViewRef}
-                  key={mapLayer}
-                  originWhitelist={['*']}
-                  source={{ html: mapboxHtml }}
-                  javaScriptEnabled
-                  domStorageEnabled
-                  onMessage={(e) => {
-                    try {
-                      handleMapboxPayload(JSON.parse(e.nativeEvent.data));
-                    } catch {}
-                  }}
-                  style={{ flex: 1, backgroundColor: '#0A0718' }}
-                />
-              )}
-            </View>
-            {false && (
-            <View
-              style={styles.mapCanvas}
-              {...mapPanResponder.panHandlers}
-            >
-              {/* Scalable & Pannable Cartography Surface (Native) */}
-              <Animated.View
-                style={[
-                  styles.animatedMapSurface,
-                  {
-                    transform: [
-                      { translateX: panAnim.x },
-                      { translateY: panAnim.y },
-                      { scale: zoomAnim },
-                    ],
-                  },
-                ]}
-              >
-                  <View style={styles.mapGridStreets}>
-                    <View style={[styles.mapRoadLine, { top: '20%', left: -200, right: -200, transform: [{ rotate: '18deg' }] }]} />
-                    <View style={[styles.mapRoadLine, { top: '45%', left: -200, right: -200, transform: [{ rotate: '-12deg' }] }]} />
-                    <View style={[styles.mapRoadLine, { top: '70%', left: -200, right: -200, transform: [{ rotate: '8deg' }] }]} />
-                    <View style={[styles.mapRoadLine, { left: '30%', top: -200, bottom: -200, transform: [{ rotate: '15deg' }] }]} />
-                    <View style={[styles.mapRoadLine, { left: '65%', top: -200, bottom: -200, transform: [{ rotate: '-25deg' }] }]} />
-                    <View style={styles.mapWaterBody} />
-                    <View style={styles.mapParkArea} />
-                  </View>
-
-                {/* Central Glowing Radar Circle & User Indicator */}
-                <View style={styles.centralRadarContainer} pointerEvents="box-none">
-                  <View
-                    style={[
-                      styles.radarOuterWave,
-                      {
-                        width: waveSize,
-                        height: waveSize,
-                        borderRadius: waveSize / 2,
-                      },
-                    ]}
+            <View style={styles.mapViewWrapper}>
+              <View style={styles.mapCanvas}>
+                {Platform.OS === 'web' ? (
+                  <iframe
+                    ref={mapIframeRef}
+                    key={mapLayer}
+                    title="Besides Mapbox Interactive Map"
+                    style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+                    srcDoc={mapboxHtml}
                   />
-                  <View
+                ) : (
+                  <WebView
+                    ref={nativeWebViewRef}
+                    key={mapLayer}
+                    originWhitelist={['*']}
+                    source={{ html: mapboxHtml }}
+                    javaScriptEnabled
+                    domStorageEnabled
+                    onMessage={(e) => {
+                      try {
+                        handleMapboxPayload(JSON.parse(e.nativeEvent.data));
+                      } catch { }
+                    }}
+                    style={{ flex: 1, backgroundColor: '#0A0718' }}
+                  />
+                )}
+              </View>
+              {false && (
+                <View
+                  style={styles.mapCanvas}
+                  {...mapPanResponder.panHandlers}
+                >
+                  {/* Scalable & Pannable Cartography Surface (Native) */}
+                  <Animated.View
                     style={[
-                      styles.centralRadarBoundary,
+                      styles.animatedMapSurface,
                       {
-                        width: radarSize,
-                        height: radarSize,
-                        borderRadius: radarSize / 2,
+                        transform: [
+                          { translateX: panAnim.x },
+                          { translateY: panAnim.y },
+                          { scale: zoomAnim },
+                        ],
                       },
                     ]}
                   >
-                    <View style={styles.userCenterDot}>
-                      <View style={styles.userCenterInnerDot} />
+                    <View style={styles.mapGridStreets}>
+                      <View style={[styles.mapRoadLine, { top: '20%', left: -200, right: -200, transform: [{ rotate: '18deg' }] }]} />
+                      <View style={[styles.mapRoadLine, { top: '45%', left: -200, right: -200, transform: [{ rotate: '-12deg' }] }]} />
+                      <View style={[styles.mapRoadLine, { top: '70%', left: -200, right: -200, transform: [{ rotate: '8deg' }] }]} />
+                      <View style={[styles.mapRoadLine, { left: '30%', top: -200, bottom: -200, transform: [{ rotate: '15deg' }] }]} />
+                      <View style={[styles.mapRoadLine, { left: '65%', top: -200, bottom: -200, transform: [{ rotate: '-25deg' }] }]} />
+                      <View style={styles.mapWaterBody} />
+                      <View style={styles.mapParkArea} />
                     </View>
-                  </View>
-                </View>
 
-                {/* Clustered User Pins (Only rendered when Location Discovery is active!) */}
-                {isLocationActive && (
-                  <View style={styles.pinsClusterContainer} pointerEvents="box-none">
-                    {filteredPeople.map((person, idx) => {
-                      const isSelected = selectedUser?.id === person.id;
-                      const angles = [-65, -15, 50, 130, 210];
-                      const radiusRatio = [1.0, 1.15, 0.95, 1.1, 0.9][idx % 5];
-                      const radius = baseRadius * radiusRatio;
-                      const angle = (angles[idx % angles.length] * Math.PI) / 180;
-                      const offsetX = Math.cos(angle) * radius;
-                      const offsetY = Math.sin(angle) * radius;
+                    {/* Central Glowing Radar Circle & User Indicator */}
+                    <View style={styles.centralRadarContainer} pointerEvents="box-none">
+                      <View
+                        style={[
+                          styles.radarOuterWave,
+                          {
+                            width: waveSize,
+                            height: waveSize,
+                            borderRadius: waveSize / 2,
+                          },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          styles.centralRadarBoundary,
+                          {
+                            width: radarSize,
+                            height: radarSize,
+                            borderRadius: radarSize / 2,
+                          },
+                        ]}
+                      >
+                        <View style={styles.userCenterDot}>
+                          <View style={styles.userCenterInnerDot} />
+                        </View>
+                      </View>
+                    </View>
 
-                      return (
-                        <TouchableOpacity
-                          key={person.id}
-                          style={[
-                            styles.mapPinItem,
-                            {
-                              transform: [{ translateX: offsetX }, { translateY: offsetY }],
-                              zIndex: isSelected ? 30 : 10 + idx,
-                            },
-                          ]}
-                          onPress={() => setSelectedUser(person)}
-                          activeOpacity={0.85}
-                        >
-                          <View
-                            style={[
-                              styles.pinAvatarRing,
-                              isSelected && styles.pinAvatarRingActive,
-                            ]}
-                          >
-                            {person.isInitialAvatar ? (
-                              <View style={styles.pinInitialCircle}>
-                                <Text style={styles.pinInitialLetter}>{person.initial}</Text>
+                    {/* Clustered User Pins (Only rendered when Location Discovery is active!) */}
+                    {isLocationActive && (
+                      <View style={styles.pinsClusterContainer} pointerEvents="box-none">
+                        {filteredPeople.map((person, idx) => {
+                          const isSelected = selectedUser?.id === person.id;
+                          const angles = [-65, -15, 50, 130, 210];
+                          const radiusRatio = [1.0, 1.15, 0.95, 1.1, 0.9][idx % 5];
+                          const radius = baseRadius * radiusRatio;
+                          const angle = (angles[idx % angles.length] * Math.PI) / 180;
+                          const offsetX = Math.cos(angle) * radius;
+                          const offsetY = Math.sin(angle) * radius;
+
+                          return (
+                            <TouchableOpacity
+                              key={person.id}
+                              style={[
+                                styles.mapPinItem,
+                                {
+                                  transform: [{ translateX: offsetX }, { translateY: offsetY }],
+                                  zIndex: isSelected ? 30 : 10 + idx,
+                                },
+                              ]}
+                              onPress={() => setSelectedUser(person)}
+                              activeOpacity={0.85}
+                            >
+                              <View
+                                style={[
+                                  styles.pinAvatarRing,
+                                  isSelected && styles.pinAvatarRingActive,
+                                ]}
+                              >
+                                {person.isInitialAvatar ? (
+                                  <View style={styles.pinInitialCircle}>
+                                    <Text style={styles.pinInitialLetter}>{person.initial}</Text>
+                                  </View>
+                                ) : (
+                                  <Image source={{ uri: person.avatarUrl }} style={styles.pinPhoto} />
+                                )}
                               </View>
-                            ) : (
-                              <Image source={{ uri: person.avatarUrl }} style={styles.pinPhoto} />
-                            )}
-                          </View>
-                          <View style={styles.pinSelectedHandlePill}>
-                            <Text style={styles.pinSelectedHandleText}>@{person.username}</Text>
-                          </View>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                )}
-              </Animated.View>
-            </View>
-            )}
+                              <View style={styles.pinSelectedHandlePill}>
+                                <Text style={styles.pinSelectedHandleText}>@{person.username}</Text>
+                              </View>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </Animated.View>
+                </View>
+              )}
 
               {/* Privacy Mode: When Location Discovery is OFF */}
               {!isLocationActive && (
@@ -1610,305 +1608,305 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                 </TouchableOpacity>
               </View>
 
-            {/* Map Dismiss Backdrop: tapping anywhere on the map outside the card closes the Profile Preview Sheet */}
-            {selectedUser && (
-              <Pressable
-                style={styles.mapDismissBackdrop}
-                onPress={() => setSelectedUser(null)}
-                {...(Platform.OS === 'web'
-                  ? {
+              {/* Map Dismiss Backdrop: tapping anywhere on the map outside the card closes the Profile Preview Sheet */}
+              {selectedUser && (
+                <Pressable
+                  style={styles.mapDismissBackdrop}
+                  onPress={() => setSelectedUser(null)}
+                  {...(Platform.OS === 'web'
+                    ? {
                       onClick: () => setSelectedUser(null),
                     }
-                  : {})}
-              />
-            )}
+                    : {})}
+                />
+              )}
 
-            {/* Bottom Sheet Overlay: Shown on Nearby tab (transparent) or when a user pin is tapped */}
-            {(segmentTab === 'nearby' || Boolean(selectedUser)) && (
-            <View
-              style={[
-                styles.mapBottomSheet,
-                !selectedUser && segmentTab === 'nearby' && {
-                  backgroundColor: 'rgba(10, 7, 24, 0.24)',
-                  borderTopColor: 'rgba(255, 255, 255, 0.12)',
-                },
-              ]}
-              onStartShouldSetResponder={() => true}
-              onTouchEnd={(e) => e.stopPropagation?.()}
-              {...(Platform.OS === 'web'
-                ? {
-                    onMouseDown: (e: any) => e.stopPropagation?.(),
-                    onTouchStart: (e: any) => e.stopPropagation?.(),
-                    onWheel: (e: any) => e.stopPropagation?.(),
-                  }
-                : {})}
-            >
-                {selectedUser ? (
-                  /* ======================================================= */
-                  /* USER PROFILE PREVIEW CARD (Matching Video Reference)   */
-                  /* ======================================================= */
-                  <View style={styles.previewCardContainer}>
-                    <TouchableOpacity
-                      activeOpacity={0.7}
-                      onPress={() => setSelectedUser(null)}
-                      style={styles.settingsDragBarTouchable}
-                    >
-                      <View style={styles.settingsDragIndicator} />
-                    </TouchableOpacity>
-
-                    {/* Top Row: Avatar, Name + Verified Badge, Distance, Close */}
-                    <View style={styles.previewHeaderRow}>
+              {/* Bottom Sheet Overlay: Shown on Nearby tab (transparent) or when a user pin is tapped */}
+              {(segmentTab === 'nearby' || Boolean(selectedUser)) && (
+                <View
+                  style={[
+                    styles.mapBottomSheet,
+                    !selectedUser && segmentTab === 'nearby' && {
+                      backgroundColor: 'rgba(10, 7, 24, 0.24)',
+                      borderTopColor: 'rgba(255, 255, 255, 0.12)',
+                    },
+                  ]}
+                  onStartShouldSetResponder={() => true}
+                  onTouchEnd={(e) => e.stopPropagation?.()}
+                  {...(Platform.OS === 'web'
+                    ? {
+                      onMouseDown: (e: any) => e.stopPropagation?.(),
+                      onTouchStart: (e: any) => e.stopPropagation?.(),
+                      onWheel: (e: any) => e.stopPropagation?.(),
+                    }
+                    : {})}
+                >
+                  {selectedUser ? (
+                    /* ======================================================= */
+                    /* USER PROFILE PREVIEW CARD (Matching Video Reference)   */
+                    /* ======================================================= */
+                    <View style={styles.previewCardContainer}>
                       <TouchableOpacity
-                        onPress={() => onOpenProfile && onOpenProfile(selectedUser.id)}
-                        activeOpacity={0.85}
+                        activeOpacity={0.7}
+                        onPress={() => setSelectedUser(null)}
+                        style={styles.settingsDragBarTouchable}
                       >
-                        <View style={styles.previewAvatarRing}>
-                          {selectedUser.isInitialAvatar ? (
-                            <View style={styles.previewInitialCircle}>
-                              <Text style={styles.previewInitialText}>{selectedUser.initial}</Text>
-                            </View>
-                          ) : (
-                            <Image
-                              source={{ uri: selectedUser.avatarUrl }}
-                              style={styles.previewAvatarImg}
-                            />
-                          )}
-                        </View>
+                        <View style={styles.settingsDragIndicator} />
                       </TouchableOpacity>
 
-                      <View style={styles.previewHeaderTextCol}>
+                      {/* Top Row: Avatar, Name + Verified Badge, Distance, Close */}
+                      <View style={styles.previewHeaderRow}>
                         <TouchableOpacity
                           onPress={() => onOpenProfile && onOpenProfile(selectedUser.id)}
                           activeOpacity={0.85}
                         >
-                          <View style={styles.previewNameRow}>
-                            <Text style={styles.previewNameText}>{selectedUser.fullName}</Text>
-                            <BadgeCheck size={16} color="#00F2FE" style={{ marginLeft: 5 }} />
-                          </View>
-                          <Text style={styles.previewHandleText}>
-                            @{selectedUser.username} • {selectedUser.distanceLabel || 'Nearby'}
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-
-                      {/* Close button to return to 5 people nearby list */}
-                      <TouchableOpacity
-                        onPress={() => setSelectedUser(null)}
-                        style={styles.previewCloseBtn}
-                        activeOpacity={0.7}
-                      >
-                        <X size={18} color="#94A3B8" />
-                      </TouchableOpacity>
-                    </View>
-
-                    {/* Stats Row: Audience | Interests | Moments */}
-                    <View style={styles.previewStatsRow}>
-                      <View style={styles.previewStatItem}>
-                        <Text style={styles.previewStatValue}>{selectedUser.followerCount ?? 0}</Text>
-                        <Text style={styles.previewStatLabel}>Audience</Text>
-                      </View>
-                      <View style={styles.previewStatDivider} />
-                      <View style={styles.previewStatItem}>
-                        <Text style={styles.previewStatValue}>{selectedUser.followingCount ?? 0}</Text>
-                        <Text style={styles.previewStatLabel}>Interests</Text>
-                      </View>
-                      <View style={styles.previewStatDivider} />
-                      <View style={styles.previewStatItem}>
-                        <Text style={styles.previewStatValue}>{selectedUser.momentsCount ?? 0}</Text>
-                        <Text style={styles.previewStatLabel}>Moments</Text>
-                      </View>
-                    </View>
-
-                    {/* Location Row */}
-                    <View style={styles.previewLocationRow}>
-                      <MapPin size={13} color={colors.primary} style={{ marginRight: 6 }} />
-                      <Text style={styles.previewLocationText}>
-                        {selectedUser.city
-                          ? `${selectedUser.city} • ${selectedUser.shortDistance || 'Nearby'}`
-                          : selectedUser.shortDistance || 'Nearby radar'}
-                      </Text>
-                    </View>
-
-                    {/* Action Buttons: Follow + Message */}
-                    <View style={styles.previewActionsRow}>
-                      <TouchableOpacity
-                        style={[
-                          styles.previewFollowBtn,
-                          (selectedUser.isFollowing || selectedUser.relationshipStatus === 'REQUESTED') &&
-                            styles.previewFollowBtnActive,
-                        ]}
-                        onPress={() => handleFollowTogglePerson(selectedUser)}
-                        activeOpacity={0.85}
-                      >
-                        <LinearGradient
-                          colors={
-                            selectedUser.isFollowing || selectedUser.relationshipStatus === 'REQUESTED'
-                              ? ['#332D4D', '#251F3D']
-                              : [colors.gradientStart, colors.gradientEnd]
-                          }
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 0 }}
-                          style={styles.previewFollowGradient}
-                        >
-                          <UserPlus size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
-                          <Text style={styles.previewFollowBtnText}>
-                            {selectedUser.isFollowing
-                              ? 'Following'
-                              : selectedUser.relationshipStatus === 'REQUESTED'
-                                ? 'Requested'
-                                : selectedUser.relationshipStatus === 'FOLLOWED_BY'
-                                ? 'Follow Back'
-                                : '+ Follow'}
-                          </Text>
-                        </LinearGradient>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={styles.previewMessageBtn}
-                        onPress={() => {
-                          if (onMessageUser) onMessageUser(selectedUser.id);
-                          else if (onOpenChat) onOpenChat();
-                        }}
-                        activeOpacity={0.85}
-                      >
-                        <MessageCircle size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
-                        <Text style={styles.previewMessageBtnText}>Message</Text>
-                      </TouchableOpacity>
-                    </View>
-
-                    {/* View profile link */}
-                    <TouchableOpacity
-                      style={styles.viewProfileLinkBtn}
-                      onPress={() => onOpenProfile && onOpenProfile(selectedUser.id)}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={styles.viewProfileLinkText}>View profile</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <>
-                    <View style={styles.bottomSheetHeader}>
-                      <Text style={styles.peopleNearbyTitle} numberOfLines={1}>
-                        {isLocationActive
-                          ? `${filteredPeople.length} people nearby`
-                          : '0 people nearby'}
-                      </Text>
-                      {isLocationActive ? (
-                        <TouchableOpacity
-                          onPress={() => setSegmentTab(filteredPeople.length > 0 ? 'people' : 'nearby')}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={styles.seePeopleLink}>
-                            {filteredPeople.length > 0 ? 'See people' : 'Details'}
-                          </Text>
-                        </TouchableOpacity>
-                      ) : (
-                        <TouchableOpacity onPress={handleEnableLocation}>
-                          <Text style={[styles.seePeopleLink, { color: colors.primary }]}>Enable</Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
-
-                    {/* Horizontal scroll cards */}
-                    {isLocationActive ? (
-                      filteredPeople.length > 0 || nearbyVideos.length > 0 ? (
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={styles.bottomCardsScroll}
-                      >
-                        {filteredPeople.map((person) => {
-                          return (
-                            <TouchableOpacity
-                              key={person.id}
-                              style={styles.mapUserCard}
-                              onPress={() => setSelectedUser(person)}
-                              activeOpacity={0.8}
-                            >
-                              {person.isInitialAvatar ? (
-                                <View
-                                  style={[
-                                    styles.cardInitialCircle,
-                                    { backgroundColor: '#1F1937', borderColor: colors.primary },
-                                  ]}
-                                >
-                                  <Text style={[styles.cardInitialText, { color: colors.primary }]}>
-                                    {person.initial}
-                                  </Text>
-                                </View>
-                              ) : (
-                                <View
-                                  style={[
-                                    styles.cardPhotoWrapper,
-                                    { borderColor: colors.primary },
-                                  ]}
-                                >
-                                  <Image
-                                    source={{ uri: person.avatarUrl }}
-                                    style={styles.cardPhoto}
-                                  />
-                                </View>
-                              )}
-                              <View style={styles.cardInfo}>
-                                <View style={styles.nameRow}>
-                                  <Text style={styles.cardNameText}>{person.fullName}</Text>
-                                </View>
-                                <Text style={styles.cardDistanceText}>
-                                  {person.distanceLabel || 'Nearby'}
-                                </Text>
+                          <View style={styles.previewAvatarRing}>
+                            {selectedUser.isInitialAvatar ? (
+                              <View style={styles.previewInitialCircle}>
+                                <Text style={styles.previewInitialText}>{selectedUser.initial}</Text>
                               </View>
-                            </TouchableOpacity>
-                          );
-                        })}
-                        {nearbyVideos.map((rv) => (
+                            ) : (
+                              <Image
+                                source={{ uri: selectedUser.avatarUrl }}
+                                style={styles.previewAvatarImg}
+                              />
+                            )}
+                          </View>
+                        </TouchableOpacity>
+
+                        <View style={styles.previewHeaderTextCol}>
                           <TouchableOpacity
-                            key={`map-reel-${rv.id}`}
-                            style={[styles.mapUserCard, { borderColor: 'rgba(0, 242, 254, 0.32)' }]}
-                            onPress={() => onSelectVideo?.(rv)}
+                            onPress={() => onOpenProfile && onOpenProfile(selectedUser.id)}
                             activeOpacity={0.85}
                           >
-                            <View style={[styles.cardInitialCircle, { backgroundColor: '#130E26', borderColor: '#00F2FE' }]}>
-                              <Text style={{ color: '#00F2FE', fontSize: 12, fontWeight: '800' }}>▶</Text>
+                            <View style={styles.previewNameRow}>
+                              <Text style={styles.previewNameText}>{selectedUser.fullName}</Text>
+                              <BadgeCheck size={16} color="#00F2FE" style={{ marginLeft: 5 }} />
                             </View>
-                            <View style={styles.cardInfo}>
-                              <Text style={styles.cardNameText} numberOfLines={1}>
-                                {rv.caption || 'Local Reel'}
-                              </Text>
-                              <Text style={styles.cardDistanceText} numberOfLines={1}>
-                                @{rv.user?.username || 'creator'}
-                              </Text>
-                            </View>
+                            <Text style={styles.previewHandleText}>
+                              @{selectedUser.username} • {selectedUser.distanceLabel || 'Nearby'}
+                            </Text>
                           </TouchableOpacity>
-                        ))}
-                      </ScrollView>
-                      ) : (
-                        <View style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
-                          <Text style={{ color: '#94A3B8', fontSize: 12 }}>
-                            No creators or local Reels in this exact radius yet. Tap Change or widen distance.
-                          </Text>
                         </View>
-                      )
-                    ) : (
-                      <View style={{ paddingHorizontal: 16, paddingVertical: 10 }}>
-                        <Text style={{ color: '#94A3B8', fontSize: 12 }}>
-                          Enable location discovery to see nearby members here.
+
+                        {/* Close button to return to 5 people nearby list */}
+                        <TouchableOpacity
+                          onPress={() => setSelectedUser(null)}
+                          style={styles.previewCloseBtn}
+                          activeOpacity={0.7}
+                        >
+                          <X size={18} color="#94A3B8" />
+                        </TouchableOpacity>
+                      </View>
+
+                      {/* Stats Row: Audience | Interests | Moments */}
+                      <View style={styles.previewStatsRow}>
+                        <View style={styles.previewStatItem}>
+                          <Text style={styles.previewStatValue}>{selectedUser.followerCount ?? 0}</Text>
+                          <Text style={styles.previewStatLabel}>Audience</Text>
+                        </View>
+                        <View style={styles.previewStatDivider} />
+                        <View style={styles.previewStatItem}>
+                          <Text style={styles.previewStatValue}>{selectedUser.followingCount ?? 0}</Text>
+                          <Text style={styles.previewStatLabel}>Interests</Text>
+                        </View>
+                        <View style={styles.previewStatDivider} />
+                        <View style={styles.previewStatItem}>
+                          <Text style={styles.previewStatValue}>{selectedUser.momentsCount ?? 0}</Text>
+                          <Text style={styles.previewStatLabel}>Moments</Text>
+                        </View>
+                      </View>
+
+                      {/* Location Row */}
+                      <View style={styles.previewLocationRow}>
+                        <MapPin size={13} color={colors.primary} style={{ marginRight: 6 }} />
+                        <Text style={styles.previewLocationText}>
+                          {selectedUser.city
+                            ? `${selectedUser.city} • ${selectedUser.shortDistance || 'Nearby'}`
+                            : selectedUser.shortDistance || 'Nearby radar'}
                         </Text>
                       </View>
-                    )}
 
-                    {/* Map attribution notice */}
-                    <View style={styles.mapAttribution}>
-                      <Text style={styles.mapAttributionText}>
-                        Mapbox GL • © Mapbox • © OpenStreetMap contributors
-                      </Text>
+                      {/* Action Buttons: Follow + Message */}
+                      <View style={styles.previewActionsRow}>
+                        <TouchableOpacity
+                          style={[
+                            styles.previewFollowBtn,
+                            (selectedUser.isFollowing || selectedUser.relationshipStatus === 'REQUESTED') &&
+                            styles.previewFollowBtnActive,
+                          ]}
+                          onPress={() => handleFollowTogglePerson(selectedUser)}
+                          activeOpacity={0.85}
+                        >
+                          <LinearGradient
+                            colors={
+                              selectedUser.isFollowing || selectedUser.relationshipStatus === 'REQUESTED'
+                                ? ['#332D4D', '#251F3D']
+                                : [colors.gradientStart, colors.gradientEnd]
+                            }
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={styles.previewFollowGradient}
+                          >
+                            <UserPlus size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
+                            <Text style={styles.previewFollowBtnText}>
+                              {selectedUser.isFollowing
+                                ? 'Following'
+                                : selectedUser.relationshipStatus === 'REQUESTED'
+                                  ? 'Requested'
+                                  : selectedUser.relationshipStatus === 'FOLLOWED_BY'
+                                    ? 'Follow Back'
+                                    : '+ Follow'}
+                            </Text>
+                          </LinearGradient>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={styles.previewMessageBtn}
+                          onPress={() => {
+                            if (onMessageUser) onMessageUser(selectedUser.id);
+                            else if (onOpenChat) onOpenChat();
+                          }}
+                          activeOpacity={0.85}
+                        >
+                          <MessageCircle size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
+                          <Text style={styles.previewMessageBtnText}>Message</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      {/* View profile link */}
+                      <TouchableOpacity
+                        style={styles.viewProfileLinkBtn}
+                        onPress={() => onOpenProfile && onOpenProfile(selectedUser.id)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={styles.viewProfileLinkText}>View profile</Text>
+                      </TouchableOpacity>
                     </View>
-                  </>
-                )}
-              </View>
-            )}
+                  ) : (
+                    <>
+                      <View style={styles.bottomSheetHeader}>
+                        <Text style={styles.peopleNearbyTitle} numberOfLines={1}>
+                          {isLocationActive
+                            ? `${filteredPeople.length} people nearby`
+                            : '0 people nearby'}
+                        </Text>
+                        {isLocationActive ? (
+                          <TouchableOpacity
+                            onPress={() => setSegmentTab(filteredPeople.length > 0 ? 'people' : 'nearby')}
+                            activeOpacity={0.7}
+                          >
+                            <Text style={styles.seePeopleLink}>
+                              {filteredPeople.length > 0 ? 'See people' : 'Details'}
+                            </Text>
+                          </TouchableOpacity>
+                        ) : (
+                          <TouchableOpacity onPress={handleEnableLocation}>
+                            <Text style={[styles.seePeopleLink, { color: colors.primary }]}>Enable</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+
+                      {/* Horizontal scroll cards */}
+                      {isLocationActive ? (
+                        filteredPeople.length > 0 || nearbyVideos.length > 0 ? (
+                          <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            contentContainerStyle={styles.bottomCardsScroll}
+                          >
+                            {filteredPeople.map((person) => {
+                              return (
+                                <TouchableOpacity
+                                  key={person.id}
+                                  style={styles.mapUserCard}
+                                  onPress={() => setSelectedUser(person)}
+                                  activeOpacity={0.8}
+                                >
+                                  {person.isInitialAvatar ? (
+                                    <View
+                                      style={[
+                                        styles.cardInitialCircle,
+                                        { backgroundColor: '#1F1937', borderColor: colors.primary },
+                                      ]}
+                                    >
+                                      <Text style={[styles.cardInitialText, { color: colors.primary }]}>
+                                        {person.initial}
+                                      </Text>
+                                    </View>
+                                  ) : (
+                                    <View
+                                      style={[
+                                        styles.cardPhotoWrapper,
+                                        { borderColor: colors.primary },
+                                      ]}
+                                    >
+                                      <Image
+                                        source={{ uri: person.avatarUrl }}
+                                        style={styles.cardPhoto}
+                                      />
+                                    </View>
+                                  )}
+                                  <View style={styles.cardInfo}>
+                                    <View style={styles.nameRow}>
+                                      <Text style={styles.cardNameText}>{person.fullName}</Text>
+                                    </View>
+                                    <Text style={styles.cardDistanceText}>
+                                      {person.distanceLabel || 'Nearby'}
+                                    </Text>
+                                  </View>
+                                </TouchableOpacity>
+                              );
+                            })}
+                            {nearbyVideos.map((rv) => (
+                              <TouchableOpacity
+                                key={`map-reel-${rv.id}`}
+                                style={[styles.mapUserCard, { borderColor: 'rgba(0, 242, 254, 0.32)' }]}
+                                onPress={() => onSelectVideo?.(rv)}
+                                activeOpacity={0.85}
+                              >
+                                <View style={[styles.cardInitialCircle, { backgroundColor: '#130E26', borderColor: '#00F2FE' }]}>
+                                  <Text style={{ color: '#00F2FE', fontSize: 12, fontWeight: '800' }}>▶</Text>
+                                </View>
+                                <View style={styles.cardInfo}>
+                                  <Text style={styles.cardNameText} numberOfLines={1}>
+                                    {rv.caption || 'Local Reel'}
+                                  </Text>
+                                  <Text style={styles.cardDistanceText} numberOfLines={1}>
+                                    @{rv.user?.username || 'creator'}
+                                  </Text>
+                                </View>
+                              </TouchableOpacity>
+                            ))}
+                          </ScrollView>
+                        ) : (
+                          <View style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
+                            <Text style={{ color: '#94A3B8', fontSize: 12 }}>
+                              No creators or local Reels in this exact radius yet. Tap Change or widen distance.
+                            </Text>
+                          </View>
+                        )
+                      ) : (
+                        <View style={{ paddingHorizontal: 16, paddingVertical: 10 }}>
+                          <Text style={{ color: '#94A3B8', fontSize: 12 }}>
+                            Enable location discovery to see nearby members here.
+                          </Text>
+                        </View>
+                      )}
+
+                      {/* Map attribution notice */}
+                      <View style={styles.mapAttribution}>
+                        <Text style={styles.mapAttributionText}>
+                          Mapbox GL • © Mapbox • © OpenStreetMap contributors
+                        </Text>
+                      </View>
+                    </>
+                  )}
+                </View>
+              )}
             </View>
           );
-          })()}
+        })()}
 
         {/* ============================================================== */}
         {/* TAB 3: PEOPLE VIEW (Clean vertical list matching screenshot)   */}
@@ -2023,24 +2021,24 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                             backgroundColor: person.isFollowing
                               ? 'rgba(34,197,94,0.18)'
                               : person.relationshipStatus === 'REQUESTED'
-                              ? 'rgba(245,158,11,0.18)'
-                              : 'rgba(224,40,125,0.22)',
+                                ? 'rgba(245,158,11,0.18)'
+                                : 'rgba(224,40,125,0.22)',
                             borderWidth: 1,
                             borderColor: person.isFollowing
                               ? '#22C55E'
                               : person.relationshipStatus === 'REQUESTED'
-                              ? '#F59E0B'
-                              : '#EC4899',
+                                ? '#F59E0B'
+                                : '#EC4899',
                           }}
                         >
                           <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
                             {person.isFollowing
                               ? 'Following'
                               : person.relationshipStatus === 'REQUESTED'
-                              ? 'Requested'
-                              : person.relationshipStatus === 'FOLLOWED_BY'
-                              ? 'Follow Back'
-                              : '+ Follow'}
+                                ? 'Requested'
+                                : person.relationshipStatus === 'FOLLOWED_BY'
+                                  ? 'Follow Back'
+                                  : '+ Follow'}
                           </Text>
                         </TouchableOpacity>
                       </TouchableOpacity>
@@ -2168,7 +2166,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                     value={isDiscoverable}
                     onValueChange={(val) => {
                       setIsDiscoverable(val);
-                      api.post('/maps/visibility', { enabled: val }).catch(() => {});
+                      api.post('/maps/visibility', { enabled: val }).catch(() => { });
                     }}
                     trackColor={{ false: '#2D2548', true: colors.primary }}
                     thumbColor="#FFFFFF"
