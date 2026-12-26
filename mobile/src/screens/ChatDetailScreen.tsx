@@ -713,14 +713,14 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
-            backgroundColor: 'rgba(245, 158, 11, 0.14)',
+            backgroundColor: isDark ? 'rgba(245, 158, 11, 0.14)' : '#FEF3C7',
             borderBottomWidth: 1,
-            borderBottomColor: 'rgba(245, 158, 11, 0.3)',
+            borderBottomColor: isDark ? 'rgba(245, 158, 11, 0.3)' : '#F59E0B',
             paddingHorizontal: 14,
             paddingVertical: 8,
           }}
         >
-          <Text style={{ color: '#FDE68A', fontSize: 12, fontWeight: '600', flex: 1 }}>
+          <Text style={{ color: isDark ? '#FDE68A' : '#92400E', fontSize: 12, fontWeight: '600', flex: 1 }}>
             Message request pending acceptance
           </Text>
           <TouchableOpacity
@@ -733,13 +733,13 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
               }
             }}
             style={{
-              backgroundColor: 'rgba(239, 68, 68, 0.2)',
+              backgroundColor: isDark ? 'rgba(239, 68, 68, 0.2)' : '#FEE2E2',
               paddingHorizontal: 10,
               paddingVertical: 5,
               borderRadius: 8,
             }}
           >
-            <Text style={{ color: '#FCA5A5', fontSize: 11.5, fontWeight: '700' }}>Cancel Request</Text>
+            <Text style={{ color: isDark ? '#FCA5A5' : '#991B1B', fontSize: 11.5, fontWeight: '700' }}>Cancel Request</Text>
           </TouchableOpacity>
         </View>
       ) : null}

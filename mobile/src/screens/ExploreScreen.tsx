@@ -1184,9 +1184,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                       </LinearGradient>
                       <View style={styles.peopleMeta}>
                         <View style={styles.nameRow}>
-                          <Text style={styles.fullNameText}>{person.fullName}</Text>
+                          <Text style={[styles.fullNameText, { color: colors.text }]}>{person.fullName}</Text>
                         </View>
-                        <Text style={styles.usernameText}>@{person.username}</Text>
+                        <Text style={[styles.usernameText, { color: colors.textSecondary }]}>@{person.username}</Text>
                         <Text style={{ color: '#22C55E', fontSize: 11, fontWeight: '700', marginTop: 2 }}>
                           {person.distanceLabel || 'Nearby'}
                         </Text>
@@ -1203,12 +1203,12 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                             ? 'rgba(34,197,94,0.18)'
                             : isRequested
                               ? 'rgba(245,158,11,0.18)'
-                              : 'rgba(224,40,125,0.22)',
+                              : 'rgba(224,40,125,0.16)',
                           borderWidth: 1,
                           borderColor: isFollowingPerson ? '#22C55E' : isRequested ? '#F59E0B' : '#EC4899',
                         }}
                       >
-                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                        <Text style={{ color: isDark ? '#FFFFFF' : (isFollowingPerson ? '#15803D' : isRequested ? '#92400E' : '#BE185D'), fontSize: 11, fontWeight: '700' }}>
                           {isFollowingPerson
                             ? 'Following'
                             : isRequested
@@ -1973,9 +1973,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
                       <View style={styles.peopleMeta}>
                         <View style={styles.nameRow}>
-                          <Text style={styles.fullNameText}>{person.fullName}</Text>
+                          <Text style={[styles.fullNameText, { color: colors.text }]}>{person.fullName}</Text>
                         </View>
-                        <Text style={styles.usernameText}>@{person.username}</Text>
+                        <Text style={[styles.usernameText, { color: colors.textSecondary }]}>@{person.username}</Text>
                       </View>
                     </View>
 
@@ -1987,14 +1987,17 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                 {filteredDirectory.length > 0 && (
                   <>
                     <View style={[styles.peopleHeaderSection, { marginTop: 14 }]}>
-                      <Text style={styles.peopleListTitle}>
+                      <Text style={[styles.peopleListTitle, { color: colors.text }]}>
                         Other Creators on Besides ({filteredDirectory.length})
                       </Text>
                     </View>
                     {filteredDirectory.map((person) => (
                       <TouchableOpacity
                         key={`dir-${person.id}`}
-                        style={styles.peopleCard}
+                        style={[
+                          styles.peopleCard,
+                          !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+                        ]}
                         onPress={() => onOpenProfile && onOpenProfile(person.id)}
                         activeOpacity={0.8}
                       >
@@ -2003,7 +2006,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                             <View
                               style={[
                                 styles.avatarInitialCircle,
-                                { backgroundColor: '#1F1937', borderColor: colors.primary },
+                                { backgroundColor: isDark ? '#1F1937' : colors.surface, borderColor: colors.primary },
                               ]}
                             >
                               <Text style={[styles.avatarInitialLetter, { color: colors.primary }]}>
@@ -2016,8 +2019,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                             </View>
                           )}
                           <View style={styles.peopleMeta}>
-                            <Text style={styles.fullNameText}>{person.fullName}</Text>
-                            <Text style={styles.usernameText}>@{person.username}</Text>
+                            <Text style={[styles.fullNameText, { color: colors.text }]}>{person.fullName}</Text>
+                            <Text style={[styles.usernameText, { color: colors.textSecondary }]}>@{person.username}</Text>
                           </View>
                         </View>
                         <TouchableOpacity
@@ -2030,7 +2033,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                               ? 'rgba(34,197,94,0.18)'
                               : person.relationshipStatus === 'REQUESTED'
                                 ? 'rgba(245,158,11,0.18)'
-                                : 'rgba(224,40,125,0.22)',
+                                : 'rgba(224,40,125,0.16)',
                             borderWidth: 1,
                             borderColor: person.isFollowing
                               ? '#22C55E'
@@ -2039,7 +2042,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                                 : '#EC4899',
                           }}
                         >
-                          <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                          <Text style={{ color: isDark ? '#FFFFFF' : (person.isFollowing ? '#15803D' : person.relationshipStatus === 'REQUESTED' ? '#92400E' : '#BE185D'), fontSize: 11, fontWeight: '700' }}>
                             {person.isFollowing
                               ? 'Following'
                               : person.relationshipStatus === 'REQUESTED'
