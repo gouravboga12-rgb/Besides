@@ -1504,18 +1504,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Right Side: Action Column (Shifted upward above bottom-right Video Replies card) */}
         {!isDeckMode && (
           <View style={[styles.rightActionsColumn, containerHeight < 620 && { gap: 6, bottom: 166 }]}>
-            {/* 1. Three Dots Menu (Moved upward per layout) */}
-            <TouchableOpacity
-              style={styles.actionItem}
-              onPress={() => setMenuReel(item)}
-              activeOpacity={0.8}
-            >
-              <View style={styles.threeDotsBtn}>
-                <MoreVertical size={18} color="#FFFFFF" />
-              </View>
-            </TouchableOpacity>
-
-            {/* 2. Like Heart */}
+            {/* 1. Like Heart */}
             <TouchableOpacity
               style={styles.actionItem}
               onPress={() => toggleLike(index)}
@@ -1523,7 +1512,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             >
               <View style={styles.cameraCircleBtn}>
                 <Heart
-                  size={20}
+                  size={24}
                   color={item.isLiked ? '#EF4444' : '#FFFFFF'}
                   fill={item.isLiked ? '#EF4444' : 'none'}
                   strokeWidth={2}
@@ -1536,7 +1525,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </Text>
             </TouchableOpacity>
 
-            {/* 3. Video Comments / Grid Button -> Opens 3-Column Video Comments Sheet */}
+            {/* 2. Video Comments / Replies Button -> Opens 3-Column Video Comments Sheet */}
             <TouchableOpacity
               style={[styles.actionItem, !item.commentsEnabled && { opacity: 0.45 }]}
               onPress={() => {
@@ -1550,12 +1539,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               activeOpacity={0.85}
             >
               <View style={styles.cameraCircleBtn}>
-                <VideoRepliesStackIcon size={19} color="#FFFFFF" strokeWidth={2} />
+                <VideoRepliesStackIcon size={22} color="#FFFFFF" strokeWidth={2} />
               </View>
               <Text style={styles.actionText}>{item.commentCount ?? 0}</Text>
             </TouchableOpacity>
 
-            {/* 4. Share Paper Airplane (Share Reel directly to Chat without duplicating) */}
+            {/* 3. Share Paper Airplane (Share Reel directly to Chat without duplicating) */}
             <TouchableOpacity
               style={[styles.actionItem, !item.sharingEnabled && { opacity: 0.45 }]}
               onPress={() => {
@@ -1569,7 +1558,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             >
               <View style={styles.cameraCircleBtn}>
                 <Send
-                  size={18}
+                  size={22}
                   color="#FFFFFF"
                   strokeWidth={2}
                 />
@@ -1581,14 +1570,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </Text>
             </TouchableOpacity>
 
-            {/* 5. Video Camera / New Reply Button */}
+            {/* 4. Three Dots Menu (Replaces standalone video reply button) */}
             <TouchableOpacity
               style={styles.actionItem}
-              onPress={() => setSelectedVideoForReply(item)}
+              onPress={() => setMenuReel(item)}
               activeOpacity={0.8}
             >
-              <View style={styles.cameraCircleBtn}>
-                <VideoIcon size={19} color="#FFFFFF" strokeWidth={2} />
+              <View style={styles.threeDotsBtn}>
+                <MoreVertical size={22} color="#FFFFFF" />
               </View>
             </TouchableOpacity>
           </View>
@@ -2733,13 +2722,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </TouchableOpacity>
           )}
 
-          {/* Center: Following | For You Switcher */}
-          <View
-            style={[
-              styles.segmentedSwitcher,
-              !isDark && { backgroundColor: 'rgba(255,255,255,0.92)', borderColor: colors.cardBorder },
-            ]}
-          >
+          {/* Center: Following | For You Switcher (Clean minimal text + underline) */}
+          <View style={styles.segmentedSwitcher}>
             <TouchableOpacity
               style={[
                 styles.switchTab,
@@ -2748,18 +2732,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onPress={() => setActiveTab('following')}
               activeOpacity={0.8}
             >
-              {activeTab === 'following' ? (
-                <LinearGradient
-                  colors={[colors.gradientStart, colors.gradientEnd]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.activeTabGradient}
-                >
-                  <Text style={styles.activeTabText}>Following</Text>
-                </LinearGradient>
-              ) : (
-                <Text style={[styles.inactiveTabText, !isDark && { color: colors.textSecondary }]}>Following</Text>
-              )}
+              <Text style={activeTab === 'following' ? styles.activeTabText : styles.inactiveTabText}>
+                Following
+              </Text>
+              {activeTab === 'following' && <View style={styles.activeTabUnderline} />}
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -2770,18 +2746,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onPress={() => setActiveTab('for_you')}
               activeOpacity={0.8}
             >
-              {activeTab === 'for_you' ? (
-                <LinearGradient
-                  colors={[colors.gradientStart, colors.gradientEnd]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.activeTabGradient}
-                >
-                  <Text style={styles.activeTabText}>For You</Text>
-                </LinearGradient>
-              ) : (
-                <Text style={styles.inactiveTabText}>For You</Text>
-              )}
+              <Text style={activeTab === 'for_you' ? styles.activeTabText : styles.inactiveTabText}>
+                For You
+              </Text>
+              {activeTab === 'for_you' && <View style={styles.activeTabUnderline} />}
             </TouchableOpacity>
           </View>
 
@@ -3783,72 +3751,75 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 8,
+    paddingLeft: 12,
+    paddingRight: 14,
     gap: 4,
   },
   logoCircleWrapper: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
     flexShrink: 0,
   },
   headerLogoImg: {
-    width: 26,
-    height: 26,
+    width: 28,
+    height: 28,
   },
   segmentedSwitcher: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    borderRadius: 18,
-    padding: 2,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: 'transparent',
+    gap: 16,
     flexShrink: 1,
   },
   switchTab: {
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
     paddingVertical: 4,
-    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   switchTabActive: {
     backgroundColor: 'transparent',
   },
-  activeTabGradient: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 14,
+  activeTabUnderline: {
+    marginTop: 4,
+    width: 22,
+    height: 2.5,
+    borderRadius: 2,
+    backgroundColor: '#FFFFFF',
   },
   activeTabText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '800',
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
   inactiveTabText: {
-    color: '#94A3B8',
-    fontSize: 11,
+    color: 'rgba(255, 255, 255, 0.62)',
+    fontSize: 14,
     fontWeight: '600',
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
   rightTopButtons: {
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 1,
-    gap: 4,
+    gap: 6,
   },
   topCircleIconBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
     flexShrink: 0,
   },
 
@@ -3860,12 +3831,10 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 90,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
   },
 
   // RIGHT ACTIONS COLUMN (Shifted upward cleanly above bottom-right Video Replies card)
@@ -3912,14 +3881,12 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(30, 24, 48, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.4,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.65,
     shadowRadius: 4,
     elevation: 4,
   },
@@ -3927,11 +3894,14 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(15, 11, 26, 0.68)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.65,
+    shadowRadius: 4,
+    elevation: 4,
   },
   reelSheetOverlay: {
     ...StyleSheet.absoluteFillObject,

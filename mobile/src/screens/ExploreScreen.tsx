@@ -1550,11 +1550,28 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
               {/* Privacy Mode: When Location Discovery is OFF */}
               {!isLocationActive && (
-                <View style={styles.mapPrivacyOverlay}>
-                  <View style={styles.mapPrivacyCard}>
+                <View
+                  style={[
+                    styles.mapPrivacyOverlay,
+                    !isDark && { backgroundColor: 'rgba(248, 250, 252, 0.72)' },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.mapPrivacyCard,
+                      !isDark && {
+                        backgroundColor: '#FFFFFF',
+                        borderColor: 'rgba(15, 23, 42, 0.1)',
+                        shadowColor: '#0F172A',
+                        shadowOpacity: 0.12,
+                      },
+                    ]}
+                  >
                     <MapPin size={26} color={colors.primary} style={{ marginBottom: 8 }} />
-                    <Text style={styles.mapPrivacyTitle}>Location Discovery is Off</Text>
-                    <Text style={styles.mapPrivacySubtitle}>
+                    <Text style={[styles.mapPrivacyTitle, !isDark && { color: colors.text }]}>
+                      Location Discovery is Off
+                    </Text>
+                    <Text style={[styles.mapPrivacySubtitle, !isDark && { color: colors.textSecondary }]}>
                       Enable location discovery to see nearby people on the map and allow others to find you.
                     </Text>
                     <TouchableOpacity
