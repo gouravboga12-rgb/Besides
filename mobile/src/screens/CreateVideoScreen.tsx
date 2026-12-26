@@ -164,6 +164,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   initialMusicTrack = null,
 }) => {
   const { colors, isDark } = useTheme();
+  const styles = React.useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   // Step 1: Capture / Select video
   const [videoUri, setVideoUri] = useState<string | null>(null);
@@ -234,6 +235,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const recordAudioRef = useRef<HTMLAudioElement | null>(null);
   const editAudioRef = useRef<HTMLAudioElement | null>(null);
   const nativeEditSoundRef = useRef<Audio.Sound | null>(null);
+  const editVideoRef = useRef<VideoPlayer | null>(null);
   const [locationVal, setLocationVal] = useState<SelectedLocationValue | null>(null);
 
   // People Tagging
@@ -1724,18 +1726,18 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           >
             <View
               style={{
-                backgroundColor: '#0D0B16',
+                backgroundColor: colors.card,
                 borderTopLeftRadius: 22,
                 borderTopRightRadius: 22,
                 borderTopWidth: 1,
-                borderColor: 'rgba(236,72,153,0.3)',
+                borderColor: isDark ? 'rgba(236,72,153,0.3)' : colors.cardBorder,
                 padding: 18,
               }}
             >
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>Upload or Add External Video</Text>
+                <Text style={{ color: colors.text, fontSize: 16, fontWeight: '800' }}>Upload or Add External Video</Text>
                 <TouchableOpacity onPress={() => setUploadChoiceVisible(false)}>
-                  <X size={18} color="#94A3B8" />
+                  <X size={18} color={colors.textSecondary} />
                 </TouchableOpacity>
               </View>
 
@@ -1748,7 +1750,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 10,
-                  backgroundColor: 'rgba(236,72,153,0.16)',
+                  backgroundColor: 'rgba(236,72,153,0.14)',
                   borderWidth: 1,
                   borderColor: 'rgba(236,72,153,0.4)',
                   borderRadius: 12,
@@ -1757,10 +1759,10 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 }}
               >
                 <Upload size={18} color="#EC4899" />
-                <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700' }}>Upload Video from Device</Text>
+                <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>Upload Video from Device</Text>
               </TouchableOpacity>
 
-              <Text style={{ color: '#CBD5E1', fontSize: 12, fontWeight: '700', marginBottom: 6 }}>
+              <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 6 }}>
                 Or paste an external video URL (.mp4 / .webm)
               </Text>
               <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
@@ -1834,6 +1836,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             />
           ) : (
             <VideoPlayer
+              ref={editVideoRef}
               source={{ uri: videoUri }}
               style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
               videoStyle={{
@@ -1857,6 +1860,12 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               onPress={() => {
                 setPreviewPaused((prev) => {
                   const next = !prev;
+                  try {
+                    if (editVideoRef.current) {
+                      if (next) void editVideoRef.current.pauseAsync().catch(() => {});
+                      else void editVideoRef.current.playAsync().catch(() => {});
+                    }
+                  } catch {}
                   try {
                     if (editAudioRef.current) {
                       if (next) editAudioRef.current.pause();
@@ -2160,7 +2169,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 }}
                 style={styles.tagRow}
               >
-                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>@{u.username}</Text>
+                <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700' }}>@{u.username}</Text>
                 <Text style={{ color: '#94A3B8', fontSize: 11.5 }}>{u.fullName}</Text>
               </TouchableOpacity>
             ))}
@@ -2174,7 +2183,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 onPress={() => setTaggedUsers((prev) => prev.filter((t) => t.id !== u.id))}
                 style={styles.taggedChip}
               >
-                <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>@{u.username} ✕</Text>
+                <Text style={{ color: isDark ? '#FFFFFF' : colors.primary, fontSize: 12, fontWeight: '700' }}>@{u.username} ✕</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -2278,8 +2287,8 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               </>
             ) : (
               <>
-                <Lock size={15} color="#CBD5E1" style={{ marginRight: 6 }} />
-                <Text style={{ color: '#CBD5E1', fontWeight: '700', fontSize: 13 }}>Save Draft</Text>
+                <Lock size={15} color={colors.textSecondary} style={{ marginRight: 6 }} />
+                <Text style={{ color: colors.textSecondary, fontWeight: '700', fontSize: 13 }}>Save Draft</Text>
               </>
             )}
           </TouchableOpacity>
@@ -2302,8 +2311,9 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0B0814' },
+const createStyles = (colors: any, isDark: boolean) =>
+  StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.background },
   topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2312,18 +2322,18 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 10,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.08)',
+    borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : colors.cardBorder,
   },
   iconBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerPill: { flexDirection: 'row', alignItems: 'center' },
-  headerTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  headerTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
   captureStage: {
     flex: 1,
     margin: 16,
@@ -2412,73 +2422,75 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   metaBadgeText: { color: '#CBD5E1', fontSize: 10.5, fontWeight: '600' },
-  sectionLabel: { color: '#E2E8F0', fontSize: 12.5, fontWeight: '800', marginBottom: 7, marginTop: 4 },
+  sectionLabel: { color: colors.text, fontSize: 12.5, fontWeight: '800', marginBottom: 7, marginTop: 4 },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : colors.card,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: isDark ? 'rgba(255,255,255,0.12)' : colors.cardBorder,
     marginRight: 8,
   },
-  chipActive: { backgroundColor: 'rgba(224,40,125,0.28)', borderColor: '#E0287D' },
-  chipText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  chipActive: { backgroundColor: isDark ? 'rgba(224,40,125,0.28)' : 'rgba(224,40,125,0.14)', borderColor: '#E0287D' },
+  chipText: { color: colors.text, fontSize: 12, fontWeight: '700' },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#161129',
+    backgroundColor: isDark ? '#161129' : colors.inputBg,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: isDark ? 'rgba(255,255,255,0.1)' : colors.inputBorder,
     paddingHorizontal: 12,
     height: 44,
     marginBottom: 12,
   },
-  input: { flex: 1, color: '#FFFFFF', fontSize: 13 },
+  input: { flex: 1, color: colors.text, fontSize: 13 },
   textBox: {
-    backgroundColor: '#161129',
+    backgroundColor: isDark ? '#161129' : colors.inputBg,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: isDark ? 'rgba(255,255,255,0.1)' : colors.inputBorder,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    color: '#FFFFFF',
+    color: colors.text,
     fontSize: 13,
   },
   trimRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#161129',
+    backgroundColor: isDark ? '#161129' : colors.card,
+    borderWidth: isDark ? 0 : 1,
+    borderColor: colors.cardBorder,
     borderRadius: 12,
     padding: 10,
     marginBottom: 8,
   },
-  trimText: { color: '#CBD5E1', fontSize: 12, fontWeight: '700' },
+  trimText: { color: colors.textSecondary, fontSize: 12, fontWeight: '700' },
   stepBtn: {
     width: 26,
     height: 26,
     borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepBtnText: { color: '#FFFFFF', fontWeight: '800' },
+  stepBtnText: { color: colors.text, fontWeight: '800' },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 8,
     borderBottomWidth: 0.5,
-    borderBottomColor: 'rgba(255,255,255,0.08)',
+    borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : colors.cardBorder,
   },
-  switchLabel: { color: '#E2E8F0', fontSize: 13, fontWeight: '600' },
+  switchLabel: { color: colors.text, fontSize: 13, fontWeight: '600' },
   tagDropdown: {
-    backgroundColor: '#161129',
+    backgroundColor: isDark ? '#161129' : colors.card,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: isDark ? 'rgba(255,255,255,0.12)' : colors.cardBorder,
     marginBottom: 8,
   },
   tagRow: {
@@ -2487,7 +2499,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
     borderBottomWidth: 0.5,
-    borderBottomColor: 'rgba(255,255,255,0.06)',
+    borderBottomColor: isDark ? 'rgba(255,255,255,0.06)' : colors.cardBorder,
   },
   taggedChip: {
     backgroundColor: 'rgba(224,40,125,0.22)',
@@ -2503,9 +2515,9 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : colors.card,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: isDark ? 'rgba(255,255,255,0.12)' : colors.cardBorder,
   },
   draftBtn: {
     flexDirection: 'row',
@@ -2513,9 +2525,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 16,
     borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : colors.card,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: isDark ? 'rgba(255,255,255,0.14)' : colors.cardBorder,
   },
   publishGrad: {
     flexDirection: 'row',

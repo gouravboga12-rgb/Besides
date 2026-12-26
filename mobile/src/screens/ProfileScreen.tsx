@@ -842,12 +842,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {isPlayingVoice ? (
                 <Volume2 size={15} color="#22C55E" style={{ marginRight: 6 }} />
               ) : (
-                <Volume2 size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
+                <Volume2 size={15} color={colors.text} style={{ marginRight: 6 }} />
               )}
               <Text
                 style={[
                   styles.voiceBioText,
-                  isPlayingVoice && { color: '#FFFFFF', fontWeight: '700' },
+                  { color: isPlayingVoice ? '#22C55E' : colors.text },
+                  isPlayingVoice && { fontWeight: '700' },
                 ]}
               >
                 {isPlayingVoice ? 'Speaking...' : 'Voice bio • generated voice'}
@@ -857,29 +858,34 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </View>
 
         {/* 3. STATS CARD (Moments | Audience | Interests) */}
-        <View style={styles.statsCard}>
+        <View
+          style={[
+            styles.statsCard,
+            !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+          ]}
+        >
           <View style={styles.statCol}>
-            <Text style={styles.statValue}>{profileData.stats.moments}</Text>
-            <Text style={styles.statLabel}>Moments</Text>
+            <Text style={[styles.statValue, { color: colors.text }]}>{profileData.stats.moments}</Text>
+            <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Moments</Text>
           </View>
 
-          <View style={styles.statDivider} />
+          <View style={[styles.statDivider, !isDark && { backgroundColor: colors.cardBorder }]} />
 
           <TouchableOpacity style={styles.statCol} onPress={() => setFollowModalTab('followers')} activeOpacity={0.75}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Text style={styles.statValue}>{profileData.stats.audience}</Text>
+              <Text style={[styles.statValue, { color: colors.text }]}>{profileData.stats.audience}</Text>
               {!isOtherUser && pendingRequestCount > 0 && (
                 <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary }} />
               )}
             </View>
-            <Text style={styles.statLabel}>Audience</Text>
+            <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Audience</Text>
           </TouchableOpacity>
 
-          <View style={styles.statDivider} />
+          <View style={[styles.statDivider, !isDark && { backgroundColor: colors.cardBorder }]} />
 
           <TouchableOpacity style={styles.statCol} onPress={() => setFollowModalTab('following')} activeOpacity={0.75}>
-            <Text style={styles.statValue}>{profileData.stats.interests}</Text>
-            <Text style={styles.statLabel}>Interests</Text>
+            <Text style={[styles.statValue, { color: colors.text }]}>{profileData.stats.interests}</Text>
+            <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Interests</Text>
           </TouchableOpacity>
         </View>
 
@@ -1874,16 +1880,16 @@ const styles = StyleSheet.create({
   voiceBioPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: 'rgba(224, 40, 125, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: 'rgba(224, 40, 125, 0.25)',
     borderRadius: 18,
     paddingHorizontal: 12,
     paddingVertical: 6,
     alignSelf: 'flex-start',
   },
   voiceBioText: {
-    color: '#FFFFFF',
+    color: '#94A3B8',
     fontSize: 11,
     fontWeight: '600',
   },
