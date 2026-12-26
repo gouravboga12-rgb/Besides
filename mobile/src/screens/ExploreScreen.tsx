@@ -733,6 +733,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     setIsLocationEnabled(true);
     setIsDiscoverable(true);
     requestLiveLocation();
+    onOpenLocationPicker?.();
     api.post('/maps/visibility', { enabled: true }).catch(() => { });
   };
 
@@ -1005,7 +1006,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             </View>
 
             {/* Headline & Subtitle */}
-            <Text style={styles.nearbyHeadline}>People, closer to you.</Text>
+            <Text style={[styles.nearbyHeadline, { color: colors.text }]}>People, closer to you.</Text>
             <Text style={styles.nearbySubtitle}>
               Find your community nearby. Your exact location is never shared.
             </Text>
@@ -1631,9 +1632,13 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                 <View
                   style={[
                     styles.mapBottomSheet,
+                    !isDark && Boolean(selectedUser) && {
+                      backgroundColor: colors.card,
+                      borderTopColor: colors.cardBorder,
+                    },
                     !selectedUser && segmentTab === 'nearby' && {
-                      backgroundColor: 'rgba(10, 7, 24, 0.24)',
-                      borderTopColor: 'rgba(255, 255, 255, 0.12)',
+                      backgroundColor: isDark ? 'rgba(10, 7, 24, 0.24)' : 'rgba(255, 255, 255, 0.88)',
+                      borderTopColor: isDark ? 'rgba(255, 255, 255, 0.12)' : colors.cardBorder,
                     },
                   ]}
                   onStartShouldSetResponder={() => true}
@@ -1685,10 +1690,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                             activeOpacity={0.85}
                           >
                             <View style={styles.previewNameRow}>
-                              <Text style={styles.previewNameText}>{selectedUser.fullName}</Text>
+                              <Text style={[styles.previewNameText, { color: colors.text }]}>{selectedUser.fullName}</Text>
                               <BadgeCheck size={16} color="#00F2FE" style={{ marginLeft: 5 }} />
                             </View>
-                            <Text style={styles.previewHandleText}>
+                            <Text style={[styles.previewHandleText, { color: colors.textSecondary }]}>
                               @{selectedUser.username} • {selectedUser.distanceLabel || 'Nearby'}
                             </Text>
                           </TouchableOpacity>
@@ -1705,20 +1710,25 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                       </View>
 
                       {/* Stats Row: Audience | Interests | Moments */}
-                      <View style={styles.previewStatsRow}>
+                      <View
+                        style={[
+                          styles.previewStatsRow,
+                          !isDark && { backgroundColor: colors.surface, borderColor: colors.cardBorder },
+                        ]}
+                      >
                         <View style={styles.previewStatItem}>
-                          <Text style={styles.previewStatValue}>{selectedUser.followerCount ?? 0}</Text>
-                          <Text style={styles.previewStatLabel}>Audience</Text>
+                          <Text style={[styles.previewStatValue, { color: colors.text }]}>{selectedUser.followerCount ?? 0}</Text>
+                          <Text style={[styles.previewStatLabel, { color: colors.textSecondary }]}>Audience</Text>
                         </View>
-                        <View style={styles.previewStatDivider} />
+                        <View style={[styles.previewStatDivider, !isDark && { backgroundColor: colors.cardBorder }]} />
                         <View style={styles.previewStatItem}>
-                          <Text style={styles.previewStatValue}>{selectedUser.followingCount ?? 0}</Text>
-                          <Text style={styles.previewStatLabel}>Interests</Text>
+                          <Text style={[styles.previewStatValue, { color: colors.text }]}>{selectedUser.followingCount ?? 0}</Text>
+                          <Text style={[styles.previewStatLabel, { color: colors.textSecondary }]}>Interests</Text>
                         </View>
-                        <View style={styles.previewStatDivider} />
+                        <View style={[styles.previewStatDivider, !isDark && { backgroundColor: colors.cardBorder }]} />
                         <View style={styles.previewStatItem}>
-                          <Text style={styles.previewStatValue}>{selectedUser.momentsCount ?? 0}</Text>
-                          <Text style={styles.previewStatLabel}>Moments</Text>
+                          <Text style={[styles.previewStatValue, { color: colors.text }]}>{selectedUser.momentsCount ?? 0}</Text>
+                          <Text style={[styles.previewStatLabel, { color: colors.textSecondary }]}>Moments</Text>
                         </View>
                       </View>
 

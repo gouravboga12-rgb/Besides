@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check, Send } from 'lucide-react-native';
+import { useTheme } from '../theme/ThemeContext';
 
 interface UploadProgressButtonProps {
   onPress: () => void;
@@ -28,6 +29,7 @@ export const UploadProgressButton: React.FC<UploadProgressButtonProps> = ({
   gradientColors = ['#EC4899', '#8B5CF6'],
   style,
 }) => {
+  const { colors, isDark } = useTheme();
   const clampedProgress = Math.max(0, Math.min(100, Math.round(progress)));
   const progressAnim = useRef(new Animated.Value(clampedProgress)).current;
   const dot1 = useRef(new Animated.Value(0.35)).current;
@@ -73,18 +75,29 @@ export const UploadProgressButton: React.FC<UploadProgressButtonProps> = ({
 
   if (isUploading) {
     return (
-      <View style={[styles.uploadingBox, style]}>
+      <View
+        style={[
+          styles.uploadingBox,
+          !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+          style,
+        ]}
+      >
         <View style={styles.uploadingContent}>
           <View style={styles.dotsRow}>
             <Animated.View style={[styles.dot, { backgroundColor: '#EC4899', opacity: dot1 }]} />
             <Animated.View style={[styles.dot, { backgroundColor: '#C084FC', opacity: dot2 }]} />
             <Animated.View style={[styles.dot, { backgroundColor: '#8B5CF6', opacity: dot3 }]} />
           </View>
-          <Text style={styles.uploadingText}>
+          <Text style={[styles.uploadingText, { color: colors.text }]}>
             {uploadingLabel} {clampedProgress}%
           </Text>
         </View>
-        <View style={styles.progressTrack}>
+        <View
+          style={[
+            styles.progressTrack,
+            !isDark && { backgroundColor: colors.surfaceLight },
+          ]}
+        >
           <Animated.View style={[styles.progressFillWrap, { width: barWidth }]}>
             <LinearGradient
               colors={['#EC4899', '#8B5CF6']}

@@ -1617,9 +1617,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         onRequestClose={() => !deletingVideo && setConfirmDeleteVideo(null)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, { maxWidth: 320 }]}>
-            <Text style={[styles.modalTitle, { marginBottom: 8 }]}>Delete Reel?</Text>
-            <Text style={{ color: '#94A3B8', fontSize: 13, lineHeight: 19, marginBottom: 18 }}>
+          <View
+            style={[
+              styles.modalCard,
+              { maxWidth: 320 },
+              !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder, borderWidth: 1 },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { marginBottom: 8, color: colors.text }]}>Delete Reel?</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 18 }}>
               This will permanently delete your posted Reel from Besides.
             </Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -1630,11 +1636,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   flex: 1,
                   paddingVertical: 11,
                   borderRadius: 12,
-                  backgroundColor: 'rgba(255,255,255,0.08)',
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : colors.surface,
                   alignItems: 'center',
                 }}
               >
-                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>Cancel</Text>
+                <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 disabled={deletingVideo}
