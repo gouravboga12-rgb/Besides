@@ -22,6 +22,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { DoubleTapHeartBurst, DoubleTapHeartBurstItem } from '../components/DoubleTapHeartBurst';
 import { GradientPlayIcon } from '../components/GradientPlayIcon';
 import { VideoSkeletonLoader } from '../components/VideoSkeletonLoader';
+import { VideoRepliesStackIcon } from '../components/VideoRepliesStackIcon';
 import {
   Heart,
   LayoutGrid,
@@ -1548,14 +1549,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               }}
               activeOpacity={0.85}
             >
-              <LinearGradient
-                colors={[colors.gradientStart, colors.gradientEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.commentGridBox}
-              >
-                <LayoutGrid size={16} color="#FFFFFF" strokeWidth={2.2} />
-              </LinearGradient>
+              <View style={styles.cameraCircleBtn}>
+                <VideoRepliesStackIcon size={19} color="#FFFFFF" strokeWidth={2} />
+              </View>
               <Text style={styles.actionText}>{item.commentCount ?? 0}</Text>
             </TouchableOpacity>
 
@@ -2575,7 +2571,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   }}
                   activeOpacity={0.8}
                 >
-                  <LayoutGrid size={14} color="#FFFFFF" />
+                  <VideoRepliesStackIcon size={16} color="#FFFFFF" strokeWidth={2} />
                 </TouchableOpacity>
 
                 {/* Volume Button */}
