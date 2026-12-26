@@ -655,9 +655,68 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [heartBursts, setHeartBursts] = useState<DoubleTapHeartBurstItem[]>([]);
   const lastVideoTapRef = useRef<number>(0);
   const singleTapTimerRef = useRef<any>(null);
+  const lastWebTapCoordsRef = useRef<{ x: number; y: number } | null>(null);
   const [deckHeartBursts, setDeckHeartBursts] = useState<DoubleTapHeartBurstItem[]>([]);
   const lastDeckTapRef = useRef<number>(0);
   const singleDeckTapTimerRef = useRef<any>(null);
+  const lastWebDeckTapCoordsRef = useRef<{ x: number; y: number } | null>(null);
+
+  const captureWebPointerCoords = (
+    e: any,
+    coordsRef: React.MutableRefObject<{ x: number; y: number } | null>
+  ) => {
+    if (Platform.OS !== 'web') return;
+    const rect = e?.currentTarget?.getBoundingClientRect?.();
+    const clientX =
+      typeof e?.clientX === 'number'
+        ? e.clientX
+        : e?.nativeEvent?.clientX ?? e?.touches?.[0]?.clientX ?? e?.changedTouches?.[0]?.clientX;
+    const clientY =
+      typeof e?.clientY === 'number'
+        ? e.clientY
+        : e?.nativeEvent?.clientY ?? e?.touches?.[0]?.clientY ?? e?.changedTouches?.[0]?.clientY;
+    if (rect && typeof clientX === 'number' && typeof clientY === 'number') {
+      coordsRef.current = { x: clientX - rect.left, y: clientY - rect.top };
+    }
+  };
+
+  const resolveTapCoords = (
+    e: any,
+    storedRef: React.MutableRefObject<{ x: number; y: number } | null>,
+    fallbackX: number,
+    fallbackY: number
+  ) => {
+    const locX = e?.nativeEvent?.locationX;
+    const locY = e?.nativeEvent?.locationY;
+    if (typeof locX === 'number' && locX > 0 && typeof locY === 'number' && locY > 0) {
+      return { x: locX, y: locY };
+    }
+    if (Platform.OS === 'web') {
+      const rect = e?.currentTarget?.getBoundingClientRect?.();
+      const clientX =
+        e?.nativeEvent?.clientX ??
+        e?.clientX ??
+        e?.nativeEvent?.touches?.[0]?.clientX ??
+        e?.nativeEvent?.changedTouches?.[0]?.clientX;
+      const clientY =
+        e?.nativeEvent?.clientY ??
+        e?.clientY ??
+        e?.nativeEvent?.touches?.[0]?.clientY ??
+        e?.nativeEvent?.changedTouches?.[0]?.clientY;
+      if (rect && typeof clientX === 'number' && typeof clientY === 'number') {
+        return { x: clientX - rect.left, y: clientY - rect.top };
+      }
+      const offX = e?.nativeEvent?.offsetX;
+      const offY = e?.nativeEvent?.offsetY;
+      if (typeof offX === 'number' && offX > 0 && typeof offY === 'number' && offY > 0) {
+        return { x: offX, y: offY };
+      }
+      if (storedRef.current) {
+        return storedRef.current;
+      }
+    }
+    return { x: fallbackX, y: fallbackY };
+  };
   const [deckBufferingById, setDeckBufferingById] = useState<Record<string, boolean>>({});
   const lastReelPosByIdRef = useRef<Record<string, number>>({});
   const lastDeckPosByIdRef = useRef<Record<string, number>>({});
@@ -1364,6 +1423,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               width: '100%',
               height: '100%',
               objectFit: 'cover',
+              pointerEvents: 'none',
               backgroundColor: 'transparent',
             }}
           />
@@ -1450,6 +1510,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             style={StyleSheet.absoluteFillObject}
             activeOpacity={1}
             delayLongPress={250}
+            {...(Platform.OS === 'web'
+              ? ({
+                  onPointerDown: (e: any) => captureWebPointerCoords(e, lastWebTapCoordsRef),
+                } as any)
+              : {})}
             onLongPress={() => {
               wasLongPressRef.current = true;
               setReelPlaybackSpeed(item.id, true);
@@ -1465,16 +1530,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 return;
               }
               const now = Date.now();
-              if (now - lastVideoTapRef.current < 260) {
+              const tapWindowMs = Platform.OS === 'web' ? 360 : 260;
+              if (now - lastVideoTapRef.current < tapWindowMs) {
                 lastVideoTapRef.current = 0;
                 if (singleTapTimerRef.current) {
                   clearTimeout(singleTapTimerRef.current);
                   singleTapTimerRef.current = null;
                 }
-                const locX = e?.nativeEvent?.locationX;
-                const locY = e?.nativeEvent?.locationY;
-                const x = typeof locX === 'number' && locX > 0 ? locX : WINDOW_WIDTH / 2;
-                const y = typeof locY === 'number' && locY > 0 ? locY : WINDOW_HEIGHT / 2;
+                const { x, y } = resolveTapCoords(
+                  e,
+                  lastWebTapCoordsRef,
+                  (containerWidth || WINDOW_WIDTH) / 2,
+                  (containerHeight || WINDOW_HEIGHT) / 2
+                );
                 const burstId = `${item.id}_${now}_${Math.random().toString(36).slice(2, 6)}`;
                 setHeartBursts((prev) => [...prev.slice(-4), { id: burstId, videoId: item.id, x, y }]);
                 ensureLike(index);
@@ -1484,7 +1552,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 singleTapTimerRef.current = setTimeout(() => {
                   singleTapTimerRef.current = null;
                   togglePlayPause();
-                }, 260);
+                }, tapWindowMs);
               }
             }}
           >
@@ -2314,19 +2382,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               shadowColor: '#000000',
             },
           ]}
+          {...(Platform.OS === 'web'
+            ? ({
+                onPointerDown: (e: any) => captureWebPointerCoords(e, lastWebDeckTapCoordsRef),
+              } as any)
+            : {})}
           onPress={(e: any) => {
             if (isActive) {
               const now = Date.now();
-              if (now - lastDeckTapRef.current < 260) {
+              const tapWindowMs = Platform.OS === 'web' ? 360 : 260;
+              if (now - lastDeckTapRef.current < tapWindowMs) {
                 lastDeckTapRef.current = 0;
                 if (singleDeckTapTimerRef.current) {
                   clearTimeout(singleDeckTapTimerRef.current);
                   singleDeckTapTimerRef.current = null;
                 }
-                const locX = e?.nativeEvent?.locationX;
-                const locY = e?.nativeEvent?.locationY;
-                const x = typeof locX === 'number' && locX > 0 ? locX : 155;
-                const y = typeof locY === 'number' && locY > 0 ? locY : 215;
+                const { x, y } = resolveTapCoords(e, lastWebDeckTapCoordsRef, 155, 215);
                 const burstId = `deck_${item.id}_${now}_${Math.random().toString(36).slice(2, 6)}`;
                 setDeckHeartBursts((prev) => [...prev.slice(-4), { id: burstId, videoId: item.id, x, y }]);
                 ensureDeckLike(item, index);
@@ -2336,7 +2407,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 singleDeckTapTimerRef.current = setTimeout(() => {
                   singleDeckTapTimerRef.current = null;
                   setIsDeckPaused((prev) => !prev);
-                }, 260);
+                }, tapWindowMs);
               }
             } else if (diff > 0) {
               nextCard();
