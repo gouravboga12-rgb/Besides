@@ -1549,9 +1549,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {/* Right Side: Action Column (Shifted upward above bottom-right Video Replies card) */}
+        {/* Right Side: Action Column (Shifted upward cleanly above bottom-right Video Replies card) */}
         {!isDeckMode && (
-          <View style={[styles.rightActionsColumn, containerHeight < 620 && { gap: 8, bottom: 166 }]}>
+          <View style={[styles.rightActionsColumn, containerHeight < 620 && { gap: 8, bottom: 182 }]}>
             {/* 1. Like Heart */}
             <TouchableOpacity
               style={styles.actionItem}
@@ -1803,11 +1803,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         const shouldPlayMini = !isDeckMode && isVisible && appState === 'active' && !hasOverlayModalOpen;
         if (Platform.OS === 'web') {
           return (
-            <View style={{ width: '100%', height: '100%', backgroundColor: '#130E24', position: 'relative', overflow: 'hidden' }}>
+            <View
+              style={{
+                width: '100%',
+                height: '100%',
+                backgroundColor: '#130E24',
+                position: 'relative',
+                borderRadius: 9.5,
+                overflow: 'hidden',
+              }}
+            >
               {replyItem?.thumbnailUrl ? (
                 <Image
                   source={{ uri: replyItem.thumbnailUrl }}
-                  style={StyleSheet.absoluteFillObject}
+                  style={[StyleSheet.absoluteFillObject, { borderRadius: 9.5 }]}
                   resizeMode="cover"
                 />
               ) : null}
@@ -1851,6 +1860,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   width: '100%',
                   height: '100%',
                   objectFit: 'cover',
+                  borderRadius: 9.5,
+                  overflow: 'hidden',
+                  transform: 'translateZ(0)',
                   pointerEvents: 'none',
                   backgroundColor: 'transparent',
                 }}
@@ -1903,6 +1915,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               width: '100%',
               height: '100%',
               objectFit: 'cover',
+              borderRadius: 9,
+              overflow: 'hidden',
+              transform: 'translateZ(0)',
               pointerEvents: 'none',
               backgroundColor: '#130E24',
               ...(blurPx > 0 ? { filter: `blur(${blurPx}px)` } : {}),
@@ -4001,7 +4016,7 @@ const styles = StyleSheet.create({
   rightActionsColumn: {
     position: 'absolute',
     right: 14,
-    bottom: 176,
+    bottom: 192,
     alignItems: 'center',
     zIndex: 20,
     gap: 12,
@@ -4118,9 +4133,9 @@ const styles = StyleSheet.create({
   // 3D STACKED PREVIEW DECK (Anchored at bottom-right above navigation bar)
   floatingMiniPreviewDeck: {
     position: 'absolute',
-    bottom: 14,
+    bottom: 10,
     right: 8,
-    width: 124,
+    width: 114,
     height: 132,
     zIndex: 300,
     alignItems: 'center',
@@ -4194,7 +4209,7 @@ const styles = StyleSheet.create({
   },
   miniStackLeft1: {
     position: 'absolute',
-    left: 10,
+    left: 6,
     top: 22,
     width: 76,
     height: 100,
@@ -4206,7 +4221,7 @@ const styles = StyleSheet.create({
   },
   miniStackLeft2: {
     position: 'absolute',
-    left: 3,
+    left: 0,
     top: 26,
     width: 70,
     height: 92,
@@ -4218,7 +4233,7 @@ const styles = StyleSheet.create({
   },
   miniStackLeft3: {
     position: 'absolute',
-    left: -3,
+    left: -5,
     top: 30,
     width: 64,
     height: 82,
@@ -4232,7 +4247,7 @@ const styles = StyleSheet.create({
   // Right stack layers
   miniStackRight1: {
     position: 'absolute',
-    right: 10,
+    right: 6,
     top: 22,
     width: 76,
     height: 100,
@@ -4244,7 +4259,7 @@ const styles = StyleSheet.create({
   },
   miniStackRight2: {
     position: 'absolute',
-    right: 3,
+    right: 0,
     top: 26,
     width: 70,
     height: 92,
