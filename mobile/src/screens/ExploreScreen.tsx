@@ -2112,13 +2112,19 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             activeOpacity={1}
             onPress={() => setShowDiscoverySettings(false)}
           />
-          <View style={[styles.settingsModalCard, { maxHeight: '86%' }]}>
-            <View style={styles.settingsDragIndicator} />
+          <View
+            style={[
+              styles.settingsModalCard,
+              { maxHeight: '86%' },
+              !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+            ]}
+          >
+            <View style={[styles.settingsDragIndicator, !isDark && { backgroundColor: colors.cardBorder }]} />
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="always">
               <View style={[styles.settingsHeader, { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }]}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.settingsTitle}>Discovery & Location Settings</Text>
-                  <Text style={styles.settingsSubtitle}>Choose a location or use GPS to find nearby creators.</Text>
+                  <Text style={[styles.settingsTitle, { color: colors.text }]}>Discovery & Location Settings</Text>
+                  <Text style={[styles.settingsSubtitle, { color: colors.textSecondary }]}>Choose a location or use GPS to find nearby creators.</Text>
                 </View>
                 <TouchableOpacity
                   onPress={() => setShowDiscoverySettings(false)}
@@ -2126,17 +2132,17 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                     width: 32,
                     height: 32,
                     borderRadius: 16,
-                    backgroundColor: 'rgba(255,255,255,0.08)',
+                    backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : colors.surface,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <X size={18} color="#CBD5E1" />
+                  <X size={18} color={colors.textSecondary} />
                 </TouchableOpacity>
               </View>
 
               <View style={styles.settingsSection}>
-                <Text style={styles.settingsSectionTitle}>Your Location</Text>
+                <Text style={[styles.settingsSectionTitle, { color: colors.text }]}>Your Location</Text>
                 <LocationAutocompleteField
                   value={selectedLocationMeta}
                   onChange={(loc) => {
@@ -2148,7 +2154,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
               {/* Section 1: Discovery distance */}
               <View style={styles.settingsSection}>
-                <Text style={styles.settingsSectionTitle}>Discovery distance</Text>
+                <Text style={[styles.settingsSectionTitle, { color: colors.text }]}>Discovery distance</Text>
                 <View style={[styles.distanceOptionsRow, { flexWrap: 'wrap', gap: 8 }]}>
                   {radiusOptions.map((opt) => {
                     const isActive = distanceFilter === opt.label;
@@ -2158,6 +2164,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                         key={opt.id}
                         style={[
                           styles.distancePillBtn,
+                          !isDark && !isActive && { backgroundColor: colors.surface, borderColor: colors.cardBorder },
                           isActive && styles.distancePillBtnActive,
                         ]}
                         onPress={() => setDistanceFilter(opt.label)}
@@ -2166,6 +2173,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                         <Text
                           style={[
                             styles.distancePillText,
+                            !isDark && !isActive && { color: colors.text },
                             isActive && styles.distancePillTextActive,
                           ]}
                         >
@@ -2181,8 +2189,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
               <View style={styles.settingsSection}>
                 <View style={styles.nearbyDiscoveryRow}>
                   <View style={{ flex: 1, paddingRight: 16 }}>
-                    <Text style={styles.settingsSectionTitle}>Nearby discovery</Text>
-                    <Text style={styles.nearbyDiscoveryDesc}>
+                    <Text style={[styles.settingsSectionTitle, { color: colors.text }]}>Nearby discovery</Text>
+                    <Text style={[styles.nearbyDiscoveryDesc, { color: colors.textSecondary }]}>
                       When off, you cannot see nearby people and they cannot see you.
                     </Text>
                   </View>
@@ -2192,16 +2200,21 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                       setIsDiscoverable(val);
                       api.post('/maps/visibility', { enabled: val }).catch(() => { });
                     }}
-                    trackColor={{ false: '#2D2548', true: colors.primary }}
+                    trackColor={{ false: isDark ? '#2D2548' : colors.surfaceLight, true: colors.primary }}
                     thumbColor="#FFFFFF"
                   />
                 </View>
               </View>
 
               {/* Section 3: Privacy check note */}
-              <View style={styles.privacyGuaranteeRow}>
+              <View
+                style={[
+                  styles.privacyGuaranteeRow,
+                  !isDark && { backgroundColor: colors.surface, borderColor: colors.cardBorder },
+                ]}
+              >
                 <CheckCircle size={18} color={colors.primary} style={{ marginTop: 2, marginRight: 10 }} />
-                <Text style={styles.privacyGuaranteeText}>
+                <Text style={[styles.privacyGuaranteeText, { color: colors.textSecondary }]}>
                   Only an approximate position and distance are shared. Location is requested while this page is open, never continuously tracked in the background.
                 </Text>
               </View>
