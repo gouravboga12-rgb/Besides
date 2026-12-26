@@ -825,6 +825,38 @@ router.post('/:id/view', async (req: Request, res: Response) => {
   }
 });
 
+// Increment Share Count for a Video / Reel
+router.post('/:id/share', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const video = await prisma.video.findUnique({
+      where: { id },
+      select: { id: true, sharingEnabled: true },
+    });
+    if (!video) {
+      return res.status(404).json({ success: false, message: 'Video not found' });
+    }
+    if (video.sharingEnabled === false) {
+      return res.status(403).json({ success: false, message: 'Sharing is disabled on this Reel' });
+    }
+
+    const updated = await prisma.video.update({
+      where: { id },
+      data: { shareCount: { increment: 1 } },
+      select: { id: true, shareCount: true },
+    });
+
+    req.app.locals.io?.emit('video:share_updated', {
+      videoId: id,
+      shareCount: updated.shareCount,
+    });
+
+    return res.json({ success: true, shareCount: updated.shareCount });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: 'Failed to record share' });
+  }
+});
+
 // Toggle Save / Bookmark a Video or Post
 router.post('/:id/save', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {

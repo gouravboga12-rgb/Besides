@@ -33,11 +33,12 @@ export const VideoRepliesStackIcon: React.FC<VideoRepliesStackIconProps> = ({
         strokeWidth={strokeWidth}
         strokeLinejoin="round"
       />
-      {/* Outlined Play triangle inside front card */}
+      {/* Play triangle inside front card */}
       <Path
-        d="M12.2 11.4L16.2 13.75L12.2 16.1V11.4Z"
+        d="M12 11L16.8 13.75L12 16.5V11Z"
+        fill={color}
         stroke={color}
-        strokeWidth={strokeWidth}
+        strokeWidth={1.2}
         strokeLinejoin="round"
       />
     </Svg>

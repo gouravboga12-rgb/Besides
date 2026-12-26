@@ -296,6 +296,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         setHasNewFeedBanner(true);
       }
     };
+    const onShareUpdated = (payload: any) => {
+      if (!payload?.videoId || typeof payload.shareCount !== 'number') return;
+      setVideos((prev) =>
+        prev.map((v) => (v.id === payload.videoId ? { ...v, shareCount: payload.shareCount } : v))
+      );
+    };
     let socket: any;
     try {
       socket = getSyncSocket();
@@ -305,6 +311,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       socket.on('follow_request:accepted', syncHomeFeed);
       socket.on('notification:new', onNewNotif);
       socket.on('feed:new', onFeedNew);
+      socket.on('video:share_updated', onShareUpdated);
     } catch {}
     const onFocus = () => {
       if (isVisible) void syncHomeFeed();
@@ -319,6 +326,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         socket.off('follow_request:accepted', syncHomeFeed);
         socket.off('notification:new', onNewNotif);
         socket.off('feed:new', onFeedNew);
+        socket.off('video:share_updated', onShareUpdated);
       }
       if (Platform.OS === 'web' && typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
     };
@@ -1497,16 +1505,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             activeOpacity={0.8}
           >
             {isMuted ? (
-              <VolumeX size={16} color="#FFFFFF" />
+              <VolumeX size={21} color="#FFFFFF" strokeWidth={2.5} />
             ) : (
-              <Volume2 size={16} color="#FFFFFF" />
+              <Volume2 size={21} color="#FFFFFF" strokeWidth={2.5} />
             )}
           </TouchableOpacity>
         )}
 
         {/* Right Side: Action Column (Shifted upward above bottom-right Video Replies card) */}
         {!isDeckMode && (
-          <View style={[styles.rightActionsColumn, containerHeight < 620 && { gap: 6, bottom: 166 }]}>
+          <View style={[styles.rightActionsColumn, containerHeight < 620 && { gap: 8, bottom: 166 }]}>
             {/* 1. Like Heart */}
             <TouchableOpacity
               style={styles.actionItem}
@@ -1515,10 +1523,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             >
               <View style={styles.cameraCircleBtn}>
                 <Heart
-                  size={24}
+                  size={30}
                   color={item.isLiked ? '#EF4444' : '#FFFFFF'}
                   fill={item.isLiked ? '#EF4444' : 'none'}
-                  strokeWidth={2}
+                  strokeWidth={2.6}
                 />
               </View>
               <Text style={styles.actionText}>
@@ -1542,7 +1550,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               activeOpacity={0.85}
             >
               <View style={styles.cameraCircleBtn}>
-                <VideoRepliesStackIcon size={22} color="#FFFFFF" strokeWidth={2} />
+                <VideoRepliesStackIcon size={29} color="#FFFFFF" strokeWidth={2.4} />
               </View>
               <Text style={styles.actionText}>{item.commentCount ?? 0}</Text>
             </TouchableOpacity>
@@ -1561,9 +1569,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             >
               <View style={styles.cameraCircleBtn}>
                 <Send
-                  size={22}
+                  size={28}
                   color="#FFFFFF"
-                  strokeWidth={2}
+                  strokeWidth={2.6}
                 />
               </View>
               <Text style={styles.actionText}>
@@ -1580,7 +1588,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               activeOpacity={0.8}
             >
               <View style={styles.threeDotsBtn}>
-                <MoreVertical size={22} color="#FFFFFF" />
+                <MoreVertical size={28} color="#FFFFFF" strokeWidth={2.8} />
               </View>
             </TouchableOpacity>
           </View>
@@ -2762,7 +2770,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onPress={onOpenSearch}
               activeOpacity={0.8}
             >
-              <Search size={18} color="#FFFFFF" strokeWidth={2.2} />
+              <Search size={22} color="#FFFFFF" strokeWidth={2.5} />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -2774,7 +2782,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               }}
               activeOpacity={0.8}
             >
-              <Bell size={18} color="#FFFFFF" strokeWidth={2.2} />
+              <Bell size={22} color="#FFFFFF" strokeWidth={2.5} />
               {hasUnreadNotif && (
                 <View
                   style={{
@@ -3143,6 +3151,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         visible={Boolean(selectedVideoForShare)}
         video={selectedVideoForShare}
         onClose={() => setSelectedVideoForShare(null)}
+        onShared={(_convId, nextShareCount) => {
+          const targetId = selectedVideoForShare?.id;
+          if (!targetId) return;
+          setVideos((prev) =>
+            prev.map((v) =>
+              v.id === targetId
+                ? {
+                    ...v,
+                    shareCount:
+                      typeof nextShareCount === 'number'
+                        ? nextShareCount
+                        : (v.shareCount || 0) + 1,
+                  }
+                : v
+            )
+          );
+          setSelectedVideoForShare((prev: any) =>
+            prev && prev.id === targetId
+              ? {
+                  ...prev,
+                  shareCount:
+                    typeof nextShareCount === 'number'
+                      ? nextShareCount
+                      : (prev.shareCount || 0) + 1,
+                }
+              : prev
+          );
+        }}
       />
 
       {/* 9. INSTAGRAM-STYLE THREE-DOTS ACTION SHEET */}
@@ -3931,7 +3967,7 @@ const styles = StyleSheet.create({
     bottom: 176,
     alignItems: 'center',
     zIndex: 20,
-    gap: 11,
+    gap: 12,
   },
   actionItem: {
     alignItems: 'center',
@@ -3939,9 +3975,9 @@ const styles = StyleSheet.create({
   },
   actionText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 12.5,
     fontWeight: '700',
-    marginTop: 3,
+    marginTop: 1,
     textShadowColor: 'rgba(0, 0, 0, 0.8)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
@@ -3966,14 +4002,14 @@ const styles = StyleSheet.create({
   },
   cameraCircleBtn: {
     width: 38,
-    height: 38,
+    paddingVertical: 1,
     backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
   threeDotsBtn: {
     width: 38,
-    height: 38,
+    height: 34,
     backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',

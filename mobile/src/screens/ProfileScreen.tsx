@@ -925,8 +925,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <TouchableOpacity
                 style={[
                   styles.editProfileButtonWrapper,
-                  (isFollowing || relationshipStatus === 'REQUESTED') && { shadowOpacity: 0, elevation: 0 },
-                  !isDark && isFollowing && { borderWidth: 1, borderColor: colors.cardBorder },
+                  !isFollowing && relationshipStatus !== 'REQUESTED' && relationshipStatus !== 'BLOCKED'
+                    ? styles.pinkShadowButton
+                    : null,
+                  isFollowing &&
+                    (isDark
+                      ? { borderWidth: 1, borderColor: 'rgba(255,255,255,0.16)' }
+                      : { borderWidth: 1, borderColor: colors.cardBorder }),
                 ]}
                 onPress={handleProfileFollowTap}
                 disabled={followLoading || relationshipStatus === 'BLOCKED'}
@@ -990,7 +995,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           ) : (
             /* A. Edit Profile Button for Self */
             <TouchableOpacity
-              style={styles.editProfileButtonWrapper}
+              style={[styles.editProfileButtonWrapper, styles.pinkShadowButton]}
               onPress={openEditProfileModal}
               activeOpacity={0.85}
             >
@@ -1052,18 +1057,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
           {/* Tab 2: Video Comments */}
           <TouchableOpacity
-            style={styles.tabButton}
+            style={[styles.tabButton, { flex: 1.3 }]}
             onPress={() => switchProfileTab('video_comments')}
             activeOpacity={0.8}
           >
             <View style={styles.tabLabelRow}>
               <CornerDownRight
-                size={17}
+                size={16}
                 color={activeTab === 'video_comments' ? colors.primary : '#94A3B8'}
                 strokeWidth={activeTab === 'video_comments' ? 2.6 : 2}
-                style={{ marginRight: 6 }}
+                style={{ marginRight: 4 }}
               />
               <Text
+                numberOfLines={1}
                 style={[
                   styles.tabLabelText,
                   activeTab === 'video_comments' && { color: colors.primary, fontWeight: '800' },
@@ -1446,8 +1452,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={styles.emptyIconBadge}>
                 <Heart size={28} color={colors.primary} strokeWidth={2.4} />
               </View>
-              <Text style={styles.emptyTitle}>No liked content yet.</Text>
-              <Text style={styles.emptySubtitle}>
+              <Text style={[styles.emptyTitle, !isDark && { color: colors.text }]}>No liked content yet.</Text>
+              <Text style={[styles.emptySubtitle, !isDark && { color: colors.textSecondary }]}>
                 Moments and video comments you like will appear here.
               </Text>
             </View>
@@ -1970,6 +1976,8 @@ const styles = StyleSheet.create({
     flex: 1.4,
     borderRadius: 22,
     overflow: 'hidden',
+  },
+  pinkShadowButton: {
     shadowColor: '#E0287D',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.45,
@@ -2025,7 +2033,7 @@ const styles = StyleSheet.create({
   tabButton: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 10,
     position: 'relative',
   },
   tabLabelRow: {
@@ -2050,7 +2058,7 @@ const styles = StyleSheet.create({
   tabContentArea: {
     width: '100%',
     minHeight: 260,
-    paddingTop: 6,
+    paddingTop: 2,
     paddingHorizontal: 20,
     alignItems: 'center',
     justifyContent: 'flex-start',

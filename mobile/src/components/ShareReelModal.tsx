@@ -13,12 +13,13 @@ import { MobileModal } from './MobileModal';
 import { X, Search, Send, Check } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { chatApi, ChatUserSummary } from '../services/chatApi';
+import { recordVideoShare } from '../services/api';
 
 interface ShareReelModalProps {
   visible: boolean;
   video: { id: string; caption?: string; user?: { username?: string } } | null;
   onClose: () => void;
-  onShared?: (conversationId: string) => void;
+  onShared?: (conversationId: string, shareCount?: number) => void;
 }
 
 export const ShareReelModal: React.FC<ShareReelModalProps> = ({
@@ -67,7 +68,8 @@ export const ShareReelModal: React.FC<ShareReelModalProps> = ({
         clientMessageId: `reel_${video.id}_${Date.now()}`,
       });
       setSentIds((prev) => ({ ...prev, [convId]: true }));
-      onShared?.(convId);
+      const nextCount = await recordVideoShare(video.id);
+      onShared?.(convId, nextCount ?? undefined);
     } catch (err: any) {
       setErrorMsg(err?.response?.data?.message || 'Could not share Reel (sign in required)');
     }
@@ -85,7 +87,8 @@ export const ShareReelModal: React.FC<ShareReelModalProps> = ({
           clientMessageId: `reel_${video.id}_${Date.now()}`,
         });
         setSentIds((prev) => ({ ...prev, [targetUser.id]: true }));
-        onShared?.(conv.id);
+        const nextCount = await recordVideoShare(video.id);
+        onShared?.(conv.id, nextCount ?? undefined);
       }
     } catch (err: any) {
       setErrorMsg(err?.response?.data?.message || 'Could not share Reel (sign in required)');

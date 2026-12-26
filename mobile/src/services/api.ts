@@ -799,4 +799,13 @@ export const updateMyInterests = async (interests: string[]): Promise<string[]> 
   return Array.isArray(res.data?.interests) ? res.data.interests : interests;
 };
 
+export const recordVideoShare = async (videoId: string): Promise<number | null> => {
+  try {
+    const res = await api.post(`/videos/${videoId}/share`);
+    return typeof res.data?.shareCount === 'number' ? res.data.shareCount : null;
+  } catch {
+    return null;
+  }
+};
+
 export default api;
