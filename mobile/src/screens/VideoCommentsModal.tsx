@@ -62,7 +62,7 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
   onEditReply,
   onDeleteReply,
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const [editingReplyId, setEditingReplyId] = useState<string | null>(null);
   const [editCaption, setEditCaption] = useState('');
 
@@ -214,22 +214,30 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
       />
 
       {/* Main Sheet Container */}
-      <View style={styles.sheetContainer}>
+      <View
+        style={[
+          styles.sheetContainer,
+          !isDark && {
+            backgroundColor: colors.card,
+            borderColor: colors.cardBorder,
+          },
+        ]}
+      >
         {/* Drag Handle Bar */}
         <View style={styles.dragHandleWrapper}>
-          <View style={styles.dragHandle} />
+          <View style={[styles.dragHandle, !isDark && { backgroundColor: colors.cardBorder }]} />
         </View>
 
         {/* Header Row: Title, Subtitle & Close Button */}
-        <View style={styles.headerRow}>
+        <View style={[styles.headerRow, !isDark && { borderBottomColor: colors.cardBorder }]}>
           <View style={styles.headerTitleCol}>
             <View style={styles.headerTitleRow}>
-              <Text style={styles.headerTitle}>Video Comments</Text>
+              <Text style={[styles.headerTitle, { color: colors.text }]}>Video Comments</Text>
               <View style={styles.countBadge}>
                 <Text style={styles.countBadgeText}>{totalCount}</Text>
               </View>
             </View>
-            <Text style={styles.headerSubtitle}>
+            <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>
               {totalCount} replies to @{parentUsername.replace('@', '')}
             </Text>
           </View>
@@ -256,11 +264,14 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
 
             {/* Close Button */}
             <TouchableOpacity
-              style={styles.closeCircleBtn}
+              style={[
+                styles.closeCircleBtn,
+                !isDark && { backgroundColor: colors.surface, borderColor: colors.cardBorder },
+              ]}
               onPress={onClose}
               activeOpacity={0.7}
             >
-              <X size={18} color="#FFFFFF" strokeWidth={2.4} />
+              <X size={18} color={colors.text} strokeWidth={2.4} />
             </TouchableOpacity>
           </View>
         </View>
@@ -332,11 +343,11 @@ export const VideoCommentsModal: React.FC<VideoCommentsModalProps> = ({
         {/* 3-Column Video Comments Grid */}
         {replies.length === 0 ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>
-            <VideoIcon size={36} color="rgba(255,255,255,0.35)" style={{ marginBottom: 12 }} />
-            <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700', marginBottom: 6 }}>
+            <VideoIcon size={36} color={isDark ? 'rgba(255,255,255,0.35)' : colors.textMuted} style={{ marginBottom: 12 }} />
+            <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700', marginBottom: 6 }}>
               No video replies yet
             </Text>
-            <Text style={{ color: '#94A3B8', fontSize: 12.5, textAlign: 'center', marginBottom: 16 }}>
+            <Text style={{ color: colors.textSecondary, fontSize: 12.5, textAlign: 'center', marginBottom: 16 }}>
               Be the first to record or upload a 15s video reply to @{parentUsername.replace('@', '')}
             </Text>
             {onOpenRecordReply && (
