@@ -30,7 +30,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   title = 'Set Your Location',
   subtitle = 'Used for Nearby Radar & local creator discovery. Your exact GPS stays private.',
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { user, updateUser } = useAuth();
 
   const [selectedLoc, setSelectedLoc] = useState<SelectedLocationValue | null>(() =>
@@ -73,19 +73,27 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   return (
     <MobileModal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={styles.card}>
+        <View
+          style={[
+            styles.card,
+            !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+          ]}
+        >
           <View style={styles.header}>
             <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
               <MapPin size={18} color={colors.primary} style={{ marginRight: 8 }} />
-              <Text style={styles.title}>{title}</Text>
+              <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <X size={18} color="#94A3B8" />
+            <TouchableOpacity
+              onPress={onClose}
+              style={[styles.closeBtn, !isDark && { backgroundColor: colors.surface }]}
+            >
+              <X size={18} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="always">
-            <Text style={styles.subtitle}>{subtitle}</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{subtitle}</Text>
 
             {errorMsg ? (
               <View style={styles.errorBox}>
@@ -102,9 +110,14 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
               placeholder="Search city / area or tap GPS..."
             />
 
-            <View style={styles.infoNote}>
-              <Navigation size={13} color="#00F2FE" style={{ marginRight: 6, marginTop: 1 }} />
-              <Text style={styles.infoText}>
+            <View
+              style={[
+                styles.infoNote,
+                !isDark && { backgroundColor: colors.surface, borderColor: colors.cardBorder, borderWidth: 1 },
+              ]}
+            >
+              <Navigation size={13} color={isDark ? '#00F2FE' : colors.primary} style={{ marginRight: 6, marginTop: 1 }} />
+              <Text style={[styles.infoText, { color: colors.textSecondary }]}>
                 You can update your location anytime from the header location pill, Explore, or Edit Profile.
               </Text>
             </View>

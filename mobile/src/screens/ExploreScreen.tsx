@@ -1735,7 +1735,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                       {/* Location Row */}
                       <View style={styles.previewLocationRow}>
                         <MapPin size={13} color={colors.primary} style={{ marginRight: 6 }} />
-                        <Text style={styles.previewLocationText}>
+                        <Text style={[styles.previewLocationText, { color: colors.textSecondary }]}>
                           {selectedUser.city
                             ? `${selectedUser.city} • ${selectedUser.shortDistance || 'Nearby'}`
                             : selectedUser.shortDistance || 'Nearby radar'}
@@ -1777,15 +1777,18 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                         </TouchableOpacity>
 
                         <TouchableOpacity
-                          style={styles.previewMessageBtn}
+                          style={[
+                            styles.previewMessageBtn,
+                            !isDark && { backgroundColor: colors.surface, borderColor: colors.cardBorder },
+                          ]}
                           onPress={() => {
                             if (onMessageUser) onMessageUser(selectedUser.id);
                             else if (onOpenChat) onOpenChat();
                           }}
                           activeOpacity={0.85}
                         >
-                          <MessageCircle size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
-                          <Text style={styles.previewMessageBtnText}>Message</Text>
+                          <MessageCircle size={15} color={colors.text} style={{ marginRight: 6 }} />
+                          <Text style={[styles.previewMessageBtnText, { color: colors.text }]}>Message</Text>
                         </TouchableOpacity>
                       </View>
 
@@ -1795,13 +1798,13 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                         onPress={() => onOpenProfile && onOpenProfile(selectedUser.id)}
                         activeOpacity={0.7}
                       >
-                        <Text style={styles.viewProfileLinkText}>View profile</Text>
+                        <Text style={[styles.viewProfileLinkText, { color: colors.primary }]}>View profile</Text>
                       </TouchableOpacity>
                     </View>
                   ) : (
                     <>
                       <View style={styles.bottomSheetHeader}>
-                        <Text style={styles.peopleNearbyTitle} numberOfLines={1}>
+                        <Text style={[styles.peopleNearbyTitle, { color: colors.text }]} numberOfLines={1}>
                           {isLocationActive
                             ? `${filteredPeople.length} people nearby`
                             : '0 people nearby'}
