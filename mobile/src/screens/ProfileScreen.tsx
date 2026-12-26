@@ -923,7 +923,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           {isOtherUser ? (
             <>
               <TouchableOpacity
-                style={styles.editProfileButtonWrapper}
+                style={[
+                  styles.editProfileButtonWrapper,
+                  (isFollowing || relationshipStatus === 'REQUESTED') && { shadowOpacity: 0, elevation: 0 },
+                  !isDark && isFollowing && { borderWidth: 1, borderColor: colors.cardBorder },
+                ]}
                 onPress={handleProfileFollowTap}
                 disabled={followLoading || relationshipStatus === 'BLOCKED'}
                 activeOpacity={0.85}
@@ -931,16 +935,26 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <LinearGradient
                   colors={
                     isFollowing
-                      ? ['rgba(255,255,255,0.22)', 'rgba(255,255,255,0.12)']
+                      ? isDark
+                        ? ['rgba(255,255,255,0.22)', 'rgba(255,255,255,0.12)']
+                        : ['#F1F5F9', '#E2E8F0']
                       : relationshipStatus === 'REQUESTED'
-                        ? ['rgba(245,158,11,0.3)', 'rgba(245,158,11,0.18)']
+                        ? isDark
+                          ? ['rgba(245,158,11,0.3)', 'rgba(245,158,11,0.18)']
+                          : ['rgba(245,158,11,0.18)', 'rgba(245,158,11,0.10)']
                         : [colors.gradientStart, colors.gradientEnd]
                   }
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                   style={styles.editProfileGradient}
                 >
-                  <Text style={styles.editProfileText}>
+                  <Text
+                    style={[
+                      styles.editProfileText,
+                      !isDark && isFollowing && { color: colors.text },
+                      !isDark && relationshipStatus === 'REQUESTED' && { color: '#B45309' },
+                    ]}
+                  >
                     {followLoading
                       ? '...'
                       : relationshipStatus === 'BLOCKED'
@@ -957,12 +971,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.shareProfileButton}
+                style={[
+                  styles.shareProfileButton,
+                  !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+                ]}
                 onPress={() => onMessageUser?.(profileData.id || userId || profileData.username)}
                 activeOpacity={0.85}
               >
-                <MessageCircle size={15} color="#FFFFFF" strokeWidth={2.2} style={{ marginRight: 6 }} />
-                <Text style={styles.shareProfileText}>Message</Text>
+                <MessageCircle
+                  size={15}
+                  color={isDark ? '#FFFFFF' : colors.text}
+                  strokeWidth={2.2}
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={[styles.shareProfileText, !isDark && { color: colors.text }]}>Message</Text>
               </TouchableOpacity>
             </>
           ) : (
@@ -1096,8 +1118,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={styles.emptyIconBadge}>
                 <Lock size={28} color={colors.primary} strokeWidth={2.4} />
               </View>
-              <Text style={styles.emptyTitle}>This Account is Private</Text>
-              <Text style={styles.emptySubtitle}>
+              <Text style={[styles.emptyTitle, !isDark && { color: colors.text }]}>This Account is Private</Text>
+              <Text style={[styles.emptySubtitle, !isDark && { color: colors.textSecondary }]}>
                 Follow @{profileData.username} to see their Moments and liked reels.
               </Text>
             </View>
@@ -1109,8 +1131,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={styles.emptyIconBadge}>
                 <Clapperboard size={28} color={colors.primary} strokeWidth={2.4} />
               </View>
-              <Text style={styles.emptyTitle}>No Moments yet.</Text>
-              <Text style={styles.emptySubtitle}>
+              <Text style={[styles.emptyTitle, !isDark && { color: colors.text }]}>No Moments yet.</Text>
+              <Text style={[styles.emptySubtitle, !isDark && { color: colors.textSecondary }]}>
                 Tap + to record your first moment.
               </Text>
             </View>
@@ -1277,8 +1299,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={styles.emptyIconBadge}>
                 <CornerDownRight size={28} color={colors.primary} strokeWidth={2.4} />
               </View>
-              <Text style={styles.emptyTitle}>No Video Comments yet.</Text>
-              <Text style={styles.emptySubtitle}>
+              <Text style={[styles.emptyTitle, !isDark && { color: colors.text }]}>No Video Comments yet.</Text>
+              <Text style={[styles.emptySubtitle, !isDark && { color: colors.textSecondary }]}>
                 Reply to a moment with a video and it'll live here.
               </Text>
             </View>
@@ -2031,7 +2053,7 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     paddingHorizontal: 20,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     ...(Platform.OS === 'web' ? { touchAction: 'pan-y' } : {}),
   },
   emptyStateContainer: {
