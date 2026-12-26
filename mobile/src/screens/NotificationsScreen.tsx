@@ -54,7 +54,7 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   onOpenProfile,
   onOpenChat,
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const [filterTab, setFilterTab] = useState<'all' | 'requests' | 'mentions'>('all');
   const [notifications, setNotifications] = useState<any[]>([]);
   const [followRequests, setFollowRequests] = useState<any[]>([]);
@@ -119,17 +119,17 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   });
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, !isDark && { backgroundColor: colors.background }]}>
       {/* 1. TOP HEADER (← Notifications) */}
-      <View style={styles.topHeader}>
+      <View style={[styles.topHeader, !isDark && { borderBottomColor: colors.cardBorder }]}>
         <TouchableOpacity
-          style={styles.backButton}
+          style={[styles.backButton, !isDark && { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.cardBorder }]}
           onPress={onBack}
           activeOpacity={0.7}
         >
-          <ArrowLeft size={22} color="#FFFFFF" strokeWidth={2.4} />
+          <ArrowLeft size={22} color={isDark ? '#FFFFFF' : colors.text} strokeWidth={2.4} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Notifications</Text>
+        <Text style={[styles.headerTitle, !isDark && { color: colors.text }]}>Notifications</Text>
         {notifications.some((n) => !n.isRead) && (
           <TouchableOpacity onPress={handleMarkAllRead} style={{ marginLeft: 'auto' }}>
             <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Mark all read</Text>
@@ -142,6 +142,7 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
         <TouchableOpacity
           style={[
             styles.filterPill,
+            !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
             filterTab === 'all' && styles.filterPillActive,
           ]}
           onPress={() => setFilterTab('all')}
@@ -157,13 +158,14 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
               <Text style={styles.activePillText}>All</Text>
             </LinearGradient>
           ) : (
-            <Text style={styles.inactivePillText}>All</Text>
+            <Text style={[styles.inactivePillText, !isDark && { color: colors.textSecondary }]}>All</Text>
           )}
         </TouchableOpacity>
 
         <TouchableOpacity
           style={[
             styles.filterPill,
+            !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
             filterTab === 'requests' && styles.filterPillActive,
           ]}
           onPress={() => setFilterTab('requests')}
@@ -179,13 +181,14 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
               <Text style={styles.activePillText}>Audience Requests</Text>
             </LinearGradient>
           ) : (
-            <Text style={styles.inactivePillText}>Audience Requests</Text>
+            <Text style={[styles.inactivePillText, !isDark && { color: colors.textSecondary }]}>Audience Requests</Text>
           )}
         </TouchableOpacity>
 
         <TouchableOpacity
           style={[
             styles.filterPill,
+            !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
             filterTab === 'mentions' && styles.filterPillActive,
           ]}
           onPress={() => setFilterTab('mentions')}
@@ -201,7 +204,7 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
               <Text style={styles.activePillText}>Mentions</Text>
             </LinearGradient>
           ) : (
-            <Text style={styles.inactivePillText}>Mentions</Text>
+            <Text style={[styles.inactivePillText, !isDark && { color: colors.textSecondary }]}>Mentions</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -219,7 +222,7 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                   gap: 10,
                   paddingVertical: 11,
                   borderBottomWidth: 1,
-                  borderBottomColor: 'rgba(255,255,255,0.08)',
+                  borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : colors.cardBorder,
                 }}
               >
                 <TouchableOpacity
@@ -237,23 +240,23 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                         width: 44,
                         height: 44,
                         borderRadius: 22,
-                        backgroundColor: '#1E1836',
+                        backgroundColor: isDark ? '#1E1836' : colors.card,
                         borderWidth: 1.5,
                         borderColor: '#E0287D',
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                     >
-                      <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>
+                      <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 16, fontWeight: '800' }}>
                         {(rq.requester?.fullName || rq.requester?.username || 'U').charAt(0).toUpperCase()}
                       </Text>
                     </View>
                   )}
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' }}>
+                    <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 13.5, fontWeight: '700' }}>
                       @{rq.requester?.username}
                     </Text>
-                    <Text style={{ color: '#CBD5E1', fontSize: 12 }}>
+                    <Text style={{ color: isDark ? '#CBD5E1' : colors.textSecondary, fontSize: 12 }}>
                       requested to join your audience
                     </Text>
                   </View>
@@ -301,9 +304,19 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                   paddingVertical: 12,
                   marginBottom: 8,
                   borderRadius: 16,
-                  backgroundColor: item.isRead ? 'rgba(255,255,255,0.03)' : 'rgba(224, 40, 125, 0.09)',
+                  backgroundColor: item.isRead
+                    ? isDark
+                      ? 'rgba(255,255,255,0.03)'
+                      : colors.card
+                    : isDark
+                    ? 'rgba(224, 40, 125, 0.09)'
+                    : 'rgba(224, 40, 125, 0.07)',
                   borderWidth: 1,
-                  borderColor: item.isRead ? 'rgba(255,255,255,0.06)' : 'rgba(224, 40, 125, 0.28)',
+                  borderColor: item.isRead
+                    ? isDark
+                      ? 'rgba(255,255,255,0.06)'
+                      : colors.cardBorder
+                    : 'rgba(224, 40, 125, 0.28)',
                 }}
               >
                 <View style={{ position: 'relative' }}>
@@ -318,14 +331,14 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                         width: 46,
                         height: 46,
                         borderRadius: 23,
-                        backgroundColor: '#1E1836',
+                        backgroundColor: isDark ? '#1E1836' : colors.background,
                         borderWidth: 1.5,
                         borderColor: badgeColor,
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                     >
-                      <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>
+                      <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 16, fontWeight: '800' }}>
                         {actorInitial}
                       </Text>
                     </View>
@@ -340,7 +353,7 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                       borderRadius: 10,
                       backgroundColor: badgeColor,
                       borderWidth: 2,
-                      borderColor: '#07050E',
+                      borderColor: isDark ? '#07050E' : '#FFFFFF',
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
@@ -356,11 +369,11 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                 </View>
 
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: '#F8FAFC', fontSize: 13.5, lineHeight: 18 }} numberOfLines={2}>
-                    <Text style={{ fontWeight: '800', color: '#FFFFFF' }}>@{actorName} </Text>
-                    <Text style={{ color: '#CBD5E1', fontWeight: '500' }}>{displayAction}</Text>
+                  <Text style={{ color: isDark ? '#F8FAFC' : colors.text, fontSize: 13.5, lineHeight: 18 }} numberOfLines={2}>
+                    <Text style={{ fontWeight: '800', color: isDark ? '#FFFFFF' : colors.text }}>@{actorName} </Text>
+                    <Text style={{ color: isDark ? '#CBD5E1' : colors.textSecondary, fontWeight: '500' }}>{displayAction}</Text>
                   </Text>
-                  <Text style={{ color: '#64748B', fontSize: 11, fontWeight: '600', marginTop: 3 }}>
+                  <Text style={{ color: isDark ? '#64748B' : colors.textMuted, fontSize: 11, fontWeight: '600', marginTop: 3 }}>
                     {formatRelativeTime(item.createdAt)}
                   </Text>
                 </View>
@@ -387,17 +400,17 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
               colors={['rgba(224, 40, 125, 0.22)', 'rgba(138, 43, 226, 0.22)']}
               style={styles.bellIconCircle}
             >
-              <View style={styles.bellIconInner}>
+              <View style={[styles.bellIconInner, !isDark && { backgroundColor: '#FFFFFF' }]}>
                 <Bell size={32} color={colors.primary} strokeWidth={2.2} />
               </View>
             </LinearGradient>
           </View>
 
           {/* Primary Headline */}
-          <Text style={styles.emptyHeadline}>You're all caught up</Text>
+          <Text style={[styles.emptyHeadline, !isDark && { color: colors.text }]}>You're all caught up</Text>
 
           {/* Subtitle */}
-          <Text style={styles.emptySubtitle}>
+          <Text style={[styles.emptySubtitle, !isDark && { color: colors.textSecondary }]}>
             Messages and Audience requests will appear here.
           </Text>
         </View>

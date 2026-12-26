@@ -255,6 +255,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         if (filterChanged) {
           prevFilterRef.current = { activeTab, selectedTopic };
           setCurrentIndex(0);
+          setTimeout(() => {
+            flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+          }, 20);
         }
       } catch {
         // Keep currently loaded real reels on transient network error
@@ -1755,7 +1758,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         const shouldPlayMini = !isDeckMode && isVisible && appState === 'active' && !hasOverlayModalOpen;
         if (Platform.OS === 'web') {
           return (
-            <View style={{ width: '100%', height: '100%', backgroundColor: '#130E24', position: 'relative', borderRadius: 14, overflow: 'hidden' }}>
+            <View style={{ width: '100%', height: '100%', backgroundColor: '#130E24', position: 'relative', overflow: 'hidden' }}>
               {replyItem?.thumbnailUrl ? (
                 <Image
                   source={{ uri: replyItem.thumbnailUrl }}
@@ -1803,7 +1806,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   width: '100%',
                   height: '100%',
                   objectFit: 'cover',
-                  borderRadius: 14,
                   pointerEvents: 'none',
                   backgroundColor: 'transparent',
                 }}
@@ -3777,15 +3779,18 @@ const styles = StyleSheet.create({
   },
   switchTab: {
     paddingHorizontal: 4,
-    paddingVertical: 4,
+    paddingTop: 4,
+    paddingBottom: 8,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
   },
   switchTabActive: {
     backgroundColor: 'transparent',
   },
   activeTabUnderline: {
-    marginTop: 4,
+    position: 'absolute',
+    bottom: 0,
     width: 22,
     height: 2.5,
     borderRadius: 2,
@@ -3880,28 +3885,16 @@ const styles = StyleSheet.create({
   cameraCircleBtn: {
     width: 38,
     height: 38,
-    borderRadius: 19,
     backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.65,
-    shadowRadius: 4,
-    elevation: 4,
   },
   threeDotsBtn: {
     width: 38,
     height: 38,
-    borderRadius: 19,
     backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.65,
-    shadowRadius: 4,
-    elevation: 4,
   },
   reelSheetOverlay: {
     ...StyleSheet.absoluteFillObject,
