@@ -3153,28 +3153,38 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             activeOpacity={1}
             onPress={() => setMenuReel(null)}
           />
-          <View style={styles.reelSheetCard}>
-            <View style={styles.reelSheetHandle} />
+          <View
+            style={[
+              styles.reelSheetCard,
+              !isDark && { backgroundColor: '#FFFFFF', borderTopColor: colors.cardBorder },
+            ]}
+          >
+            <View
+              style={[
+                styles.reelSheetHandle,
+                !isDark && { backgroundColor: 'rgba(15, 23, 42, 0.18)' },
+              ]}
+            />
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-              <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>
+              <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 15, fontWeight: '800' }}>
                 @{menuReel.user?.username || 'reel'}
               </Text>
               <TouchableOpacity onPress={() => setMenuReel(null)}>
-                <X size={18} color="#94A3B8" />
+                <X size={18} color={isDark ? '#94A3B8' : colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
             {/* Quick Save / Bookmark */}
             <TouchableOpacity
-              style={styles.reelSheetRow}
+              style={[styles.reelSheetRow, !isDark && { borderBottomColor: colors.cardBorder }]}
               onPress={() => {
                 const idx = videos.findIndex((v) => v.id === menuReel.id);
                 if (idx >= 0) toggleSave(idx);
                 setMenuReel(null);
               }}
             >
-              <Bookmark size={18} color={menuReel.isSaved ? '#FBBF24' : '#FFFFFF'} />
-              <Text style={styles.reelSheetRowText}>
+              <Bookmark size={18} color={menuReel.isSaved ? '#F59E0B' : isDark ? '#FFFFFF' : colors.text} />
+              <Text style={[styles.reelSheetRowText, !isDark && { color: colors.text }]}>
                 {menuReel.isSaved ? 'Remove from Bookmarks' : 'Save Reel'}
               </Text>
             </TouchableOpacity>
@@ -3182,7 +3192,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             {menuReel.relationshipStatus === 'SELF' || (authUser?.id && menuReel.user?.id === authUser.id) ? (
               <>
                 <TouchableOpacity
-                  style={styles.reelSheetRow}
+                  style={[styles.reelSheetRow, !isDark && { borderBottomColor: colors.cardBorder }]}
                   onPress={() => {
                     setEditTitle(menuReel.title || '');
                     setEditCaption(menuReel.caption || '');
@@ -3194,8 +3204,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     setMenuReel(null);
                   }}
                 >
-                  <Edit3 size={18} color="#00F2FE" />
-                  <Text style={styles.reelSheetRowText}>Edit Post</Text>
+                  <Edit3 size={18} color={isDark ? '#00F2FE' : '#0284C7'} />
+                  <Text style={[styles.reelSheetRowText, !isDark && { color: colors.text }]}>Edit Post</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -3206,13 +3216,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   }}
                 >
                   <Trash2 size={18} color="#EF4444" />
-                  <Text style={[styles.reelSheetRowText, { color: '#FCA5A5' }]}>Delete Reel</Text>
+                  <Text style={[styles.reelSheetRowText, { color: isDark ? '#FCA5A5' : '#DC2626' }]}>Delete Reel</Text>
                 </TouchableOpacity>
               </>
             ) : (
               <>
                 <TouchableOpacity
-                  style={styles.reelSheetRow}
+                  style={[styles.reelSheetRow, !isDark && { borderBottomColor: colors.cardBorder }]}
                   onPress={() => {
                     const targetId = menuReel.id;
                     setVideos((prev) => prev.filter((v) => v.id !== targetId));
@@ -3220,19 +3230,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     showToastNotice('Reel hidden from feed');
                   }}
                 >
-                  <EyeOff size={18} color="#CBD5E1" />
-                  <Text style={styles.reelSheetRowText}>Not Interested / Hide</Text>
+                  <EyeOff size={18} color={isDark ? '#CBD5E1' : colors.textSecondary} />
+                  <Text style={[styles.reelSheetRowText, !isDark && { color: colors.text }]}>Not Interested / Hide</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={styles.reelSheetRow}
+                  style={[styles.reelSheetRow, !isDark && { borderBottomColor: colors.cardBorder }]}
                   onPress={() => {
                     setReportingReel(menuReel);
                     setMenuReel(null);
                   }}
                 >
                   <Flag size={18} color="#F59E0B" />
-                  <Text style={[styles.reelSheetRowText, { color: '#FDE68A' }]}>Report Reel</Text>
+                  <Text style={[styles.reelSheetRowText, { color: isDark ? '#FDE68A' : '#D97706' }]}>Report Reel</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -3243,7 +3253,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   }}
                 >
                   <Ban size={18} color="#EF4444" />
-                  <Text style={[styles.reelSheetRowText, { color: '#FCA5A5' }]}>
+                  <Text style={[styles.reelSheetRowText, { color: isDark ? '#FCA5A5' : '#DC2626' }]}>
                     Block / Restrict @{menuReel.user?.username}
                   </Text>
                 </TouchableOpacity>
@@ -3256,29 +3266,42 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* 10. EDIT OWN REEL MODAL */}
       {editingReel && (
         <View style={styles.centerModalOverlay}>
-          <View style={[styles.centerModalCard, { maxWidth: 330 }]}>
+          <View
+            style={[
+              styles.centerModalCard,
+              { maxWidth: 330 },
+              !isDark && { backgroundColor: '#FFFFFF', borderColor: colors.cardBorder },
+            ]}
+          >
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>Edit Reel</Text>
+              <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 16, fontWeight: '800' }}>Edit Reel</Text>
               <TouchableOpacity onPress={() => setEditingReel(null)}>
-                <X size={18} color="#94A3B8" />
+                <X size={18} color={isDark ? '#94A3B8' : colors.textSecondary} />
               </TouchableOpacity>
             </View>
-            <Text style={{ color: '#94A3B8', fontSize: 11.5, marginBottom: 4 }}>Title</Text>
+            <Text style={{ color: isDark ? '#94A3B8' : colors.textSecondary, fontSize: 11.5, marginBottom: 4 }}>Title</Text>
             <TextInput
               value={editTitle}
               onChangeText={setEditTitle}
               placeholder="Optional title..."
-              placeholderTextColor="#64748B"
-              style={styles.editModalInput}
+              placeholderTextColor={isDark ? '#64748B' : colors.textMuted}
+              style={[
+                styles.editModalInput,
+                !isDark && { backgroundColor: colors.background, borderColor: colors.cardBorder, color: colors.text },
+              ]}
             />
-            <Text style={{ color: '#94A3B8', fontSize: 11.5, marginBottom: 4, marginTop: 10 }}>Caption</Text>
+            <Text style={{ color: isDark ? '#94A3B8' : colors.textSecondary, fontSize: 11.5, marginBottom: 4, marginTop: 10 }}>Caption</Text>
             <TextInput
               value={editCaption}
               onChangeText={setEditCaption}
               placeholder="Write a caption..."
-              placeholderTextColor="#64748B"
+              placeholderTextColor={isDark ? '#64748B' : colors.textMuted}
               multiline
-              style={[styles.editModalInput, { minHeight: 68, textAlignVertical: 'top' }]}
+              style={[
+                styles.editModalInput,
+                { minHeight: 68, textAlignVertical: 'top' },
+                !isDark && { backgroundColor: colors.background, borderColor: colors.cardBorder, color: colors.text },
+              ]}
             />
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
               {(['public', 'followers'] as const).map((aud) => (
@@ -3290,12 +3313,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     paddingVertical: 8,
                     borderRadius: 10,
                     alignItems: 'center',
-                    backgroundColor: editAudience === aud ? 'rgba(224,40,125,0.28)' : 'rgba(255,255,255,0.06)',
+                    backgroundColor:
+                      editAudience === aud
+                        ? isDark
+                          ? 'rgba(224,40,125,0.28)'
+                          : 'rgba(224,40,125,0.12)'
+                        : isDark
+                        ? 'rgba(255,255,255,0.06)'
+                        : '#F1F5F9',
                     borderWidth: 1,
-                    borderColor: editAudience === aud ? colors.primary : 'rgba(255,255,255,0.12)',
+                    borderColor:
+                      editAudience === aud
+                        ? colors.primary
+                        : isDark
+                        ? 'rgba(255,255,255,0.12)'
+                        : colors.cardBorder,
                   }}
                 >
-                  <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                  <Text
+                    style={{
+                      color: editAudience === aud && !isDark ? colors.primary : isDark ? '#FFFFFF' : colors.text,
+                      fontSize: 12,
+                      fontWeight: '700',
+                    }}
+                  >
                     {aud === 'public' ? 'Public' : 'Followers Only'}
                   </Text>
                 </TouchableOpacity>
@@ -3311,12 +3352,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     paddingHorizontal: 11,
                     paddingVertical: 6,
                     borderRadius: 12,
-                    backgroundColor: editCategory === cat ? colors.primary : 'rgba(255,255,255,0.08)',
+                    backgroundColor:
+                      editCategory === cat
+                        ? colors.primary
+                        : isDark
+                        ? 'rgba(255,255,255,0.08)'
+                        : '#F1F5F9',
                     borderWidth: 1,
-                    borderColor: editCategory === cat ? colors.primary : 'rgba(255,255,255,0.1)',
+                    borderColor:
+                      editCategory === cat
+                        ? colors.primary
+                        : isDark
+                        ? 'rgba(255,255,255,0.1)'
+                        : colors.cardBorder,
                   }}
                 >
-                  <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>{cat}</Text>
+                  <Text
+                    style={{
+                      color: editCategory === cat ? '#FFFFFF' : isDark ? '#FFFFFF' : colors.text,
+                      fontSize: 11.5,
+                      fontWeight: '700',
+                    }}
+                  >
+                    {cat}
+                  </Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -3325,13 +3384,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onPress={() => setEditCommentsEnabled((v) => !v)}
               style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, paddingVertical: 4 }}
             >
-              <Text style={{ color: '#CBD5E1', fontSize: 12.5, fontWeight: '600' }}>Allow Comments</Text>
+              <Text style={{ color: isDark ? '#CBD5E1' : colors.text, fontSize: 12.5, fontWeight: '600' }}>Allow Comments</Text>
               <View
                 style={{
                   width: 44,
                   height: 24,
                   borderRadius: 12,
-                  backgroundColor: editCommentsEnabled ? colors.primary : '#334155',
+                  backgroundColor: editCommentsEnabled ? colors.primary : isDark ? '#334155' : '#CBD5E1',
                   padding: 2,
                   justifyContent: 'center',
                   alignItems: editCommentsEnabled ? 'flex-end' : 'flex-start',
@@ -3345,13 +3404,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onPress={() => setEditSharingEnabled((v) => !v)}
               style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, paddingVertical: 4 }}
             >
-              <Text style={{ color: '#CBD5E1', fontSize: 12.5, fontWeight: '600' }}>Allow Sharing</Text>
+              <Text style={{ color: isDark ? '#CBD5E1' : colors.text, fontSize: 12.5, fontWeight: '600' }}>Allow Sharing</Text>
               <View
                 style={{
                   width: 44,
                   height: 24,
                   borderRadius: 12,
-                  backgroundColor: editSharingEnabled ? colors.primary : '#334155',
+                  backgroundColor: editSharingEnabled ? colors.primary : isDark ? '#334155' : '#CBD5E1',
                   padding: 2,
                   justifyContent: 'center',
                   alignItems: editSharingEnabled ? 'flex-end' : 'flex-start',
@@ -3420,20 +3479,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* 11. REPORT REEL REASON MODAL */}
       {reportingReel && (
         <View style={styles.centerModalOverlay}>
-          <View style={[styles.centerModalCard, { maxWidth: 320 }]}>
+          <View
+            style={[
+              styles.centerModalCard,
+              { maxWidth: 320 },
+              !isDark && { backgroundColor: '#FFFFFF', borderColor: colors.cardBorder },
+            ]}
+          >
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>Report Reel</Text>
+              <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 16, fontWeight: '800' }}>Report Reel</Text>
               <TouchableOpacity onPress={() => setReportingReel(null)}>
-                <X size={18} color="#94A3B8" />
+                <X size={18} color={isDark ? '#94A3B8' : colors.textSecondary} />
               </TouchableOpacity>
             </View>
-            <Text style={{ color: '#94A3B8', fontSize: 12.5, marginBottom: 12 }}>
+            <Text style={{ color: isDark ? '#94A3B8' : colors.textSecondary, fontSize: 12.5, marginBottom: 12 }}>
               Why are you reporting this Reel?
             </Text>
             {['Spam or misleading', 'Inappropriate content', 'Harassment or hate speech', 'Copyright infringement'].map((reason) => (
               <TouchableOpacity
                 key={reason}
-                style={styles.reelSheetRow}
+                style={[styles.reelSheetRow, !isDark && { borderBottomColor: colors.cardBorder }]}
                 onPress={async () => {
                   const targetId = reportingReel.id;
                   setReportingReel(null);
@@ -3446,7 +3511,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 }}
               >
                 <Flag size={15} color="#F59E0B" />
-                <Text style={styles.reelSheetRowText}>{reason}</Text>
+                <Text style={[styles.reelSheetRowText, !isDark && { color: colors.text }]}>{reason}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -3456,19 +3521,31 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* 12. BLOCK / RESTRICT USER CONFIRMATION */}
       {blockingUser && (
         <View style={styles.centerModalOverlay}>
-          <View style={[styles.centerModalCard, { maxWidth: 310, borderColor: 'rgba(239,68,68,0.45)' }]}>
-            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginBottom: 8 }}>
+          <View
+            style={[
+              styles.centerModalCard,
+              { maxWidth: 310, borderColor: 'rgba(239,68,68,0.45)' },
+              !isDark && { backgroundColor: '#FFFFFF' },
+            ]}
+          >
+            <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 16, fontWeight: '800', marginBottom: 8 }}>
               Block @{blockingUser.username}?
             </Text>
-            <Text style={{ color: '#94A3B8', fontSize: 13, lineHeight: 19, marginBottom: 16 }}>
+            <Text style={{ color: isDark ? '#94A3B8' : colors.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 16 }}>
               They will no longer be able to follow you, message you, or appear in your Reels feed.
             </Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <TouchableOpacity
                 onPress={() => setBlockingUser(null)}
-                style={{ flex: 1, paddingVertical: 11, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center' }}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 12,
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+                  alignItems: 'center',
+                }}
               >
-                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>Cancel</Text>
+                <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 13, fontWeight: '700' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={async () => {
@@ -3509,20 +3586,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           />
           <View
             style={{
-              backgroundColor: '#120E24',
+              backgroundColor: isDark ? '#120E24' : '#FFFFFF',
               borderTopLeftRadius: 24,
               borderTopRightRadius: 24,
               borderTopWidth: 1,
-              borderColor: 'rgba(255,255,255,0.14)',
+              borderColor: isDark ? 'rgba(255,255,255,0.14)' : colors.cardBorder,
               padding: 18,
               paddingBottom: 96,
             }}
           >
-            <View style={styles.reelSheetHandle} />
+            <View
+              style={[
+                styles.reelSheetHandle,
+                !isDark && { backgroundColor: 'rgba(15, 23, 42, 0.18)' },
+              ]}
+            />
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>Sound Details</Text>
+              <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 16, fontWeight: '800' }}>Sound Details</Text>
               <TouchableOpacity onPress={() => setSelectedSoundSheet(null)}>
-                <X size={18} color="#94A3B8" />
+                <X size={18} color={isDark ? '#94A3B8' : colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
@@ -3530,7 +3612,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               {selectedSoundSheet.coverUrl ? (
                 <Image
                   source={{ uri: selectedSoundSheet.coverUrl }}
-                  style={{ width: 60, height: 60, borderRadius: 12, backgroundColor: '#1E1B3A' }}
+                  style={{ width: 60, height: 60, borderRadius: 12, backgroundColor: isDark ? '#1E1B3A' : '#F1F5F9' }}
                 />
               ) : (
                 <View
@@ -3547,13 +3629,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </View>
               )}
               <View style={{ flex: 1 }}>
-                <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }} numberOfLines={1}>
+                <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 15, fontWeight: '800' }} numberOfLines={1}>
                   {selectedSoundSheet.title}
                 </Text>
-                <Text style={{ color: '#CBD5E1', fontSize: 12.5, marginTop: 2 }} numberOfLines={1}>
+                <Text style={{ color: isDark ? '#CBD5E1' : colors.textSecondary, fontSize: 12.5, marginTop: 2 }} numberOfLines={1}>
                   {selectedSoundSheet.artist}
                 </Text>
-                <Text style={{ color: '#94A3B8', fontSize: 11.5, marginTop: 3 }}>
+                <Text style={{ color: isDark ? '#94A3B8' : colors.textMuted, fontSize: 11.5, marginTop: 3 }}>
                   {selectedSoundSheet.reelCount} {selectedSoundSheet.reelCount === 1 ? 'Reel' : 'Reels'}
                   {selectedSoundSheet.duration
                     ? ` • ${Math.floor(selectedSoundSheet.duration / 60)}:${String(
@@ -3588,15 +3670,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     width: 40,
                     height: 40,
                     borderRadius: 20,
-                    backgroundColor: 'rgba(255,255,255,0.12)',
+                    backgroundColor: isDark ? 'rgba(255,255,255,0.12)' : '#F1F5F9',
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
                   {soundSheetPlaying ? (
-                    <Pause size={15} color="#FFFFFF" fill="#FFFFFF" />
+                    <Pause size={15} color={isDark ? '#FFFFFF' : colors.text} fill={isDark ? '#FFFFFF' : colors.text} />
                   ) : (
-                    <Play size={16} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
+                    <Play size={16} color={isDark ? '#FFFFFF' : colors.text} fill={isDark ? '#FFFFFF' : colors.text} style={{ marginLeft: 2 }} />
                   )}
                 </TouchableOpacity>
               )}
@@ -3653,17 +3735,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             style={{
               width: '100%',
               maxWidth: 310,
-              backgroundColor: '#161129',
+              backgroundColor: isDark ? '#161129' : '#FFFFFF',
               borderRadius: 20,
               borderWidth: 1,
               borderColor: 'rgba(239, 68, 68, 0.45)',
               padding: 18,
             }}
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginBottom: 8 }}>
+            <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 16, fontWeight: '800', marginBottom: 8 }}>
               Delete Reel?
             </Text>
-            <Text style={{ color: '#94A3B8', fontSize: 13, lineHeight: 19, marginBottom: 16 }}>
+            <Text style={{ color: isDark ? '#94A3B8' : colors.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 16 }}>
               This will permanently remove your posted Reel from Besides.
             </Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -3674,11 +3756,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   flex: 1,
                   paddingVertical: 11,
                   borderRadius: 12,
-                  backgroundColor: 'rgba(255,255,255,0.08)',
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
                   alignItems: 'center',
                 }}
               >
-                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>Cancel</Text>
+                <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 13, fontWeight: '700' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 disabled={deletingReel}
