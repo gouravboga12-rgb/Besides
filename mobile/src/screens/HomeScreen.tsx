@@ -66,6 +66,7 @@ import api, {
   deleteMyVideo,
   deleteVideoReply,
   fetchLiveFeed,
+  fetchVideoById,
   fetchVideoReplies,
   followUser,
   getSyncSocket,
@@ -200,24 +201,58 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   };
 
+  const prevFocusRef = useRef<{ videoId?: string | null; replyId?: string | null }>({
+    videoId: null,
+    replyId: null,
+  });
+
   useEffect(() => {
     if (focusedVideoId) {
-      setIsDeckMode(false);
+      if (!focusedReplyId) {
+        setIsDeckMode(false);
+      }
       setIsPaused(false);
       if (activeTab !== 'for_you') setActiveTab('for_you');
       if (selectedTopic !== 'All') setSelectedTopic('All');
     }
-  }, [focusedVideoId]);
+  }, [focusedVideoId, focusedReplyId]);
 
   useEffect(() => {
+    // Skip redundant feed reload when onClearFocus resets focusedVideoId back to null
+    const justClearedFocus =
+      !focusedVideoId &&
+      prevFocusRef.current.videoId !== null &&
+      prevFilterRef.current.activeTab === activeTab &&
+      prevFilterRef.current.selectedTopic === selectedTopic;
+    prevFocusRef.current = { videoId: focusedVideoId, replyId: focusedReplyId };
+    if (justClearedFocus) {
+      return;
+    }
+
     const syncHomeFeed = async () => {
       try {
         const live = await fetchLiveFeed(activeTab, selectedTopic, selectedTopic !== 'All');
         if (Array.isArray(live)) {
-          const mapped = mapLiveVideos(live);
+          let mapped = mapLiveVideos(live);
+          let matchIdx = focusedVideoId ? mapped.findIndex((m) => m.id === focusedVideoId) : -1;
+
+          if (focusedVideoId && matchIdx < 0) {
+            try {
+              const singleVideo = await fetchVideoById(focusedVideoId);
+              if (singleVideo?.videoUrl) {
+                const [mappedSingle] = mapLiveVideos([singleVideo]);
+                if (mappedSingle) {
+                  mapped = [mappedSingle, ...mapped.filter((m) => m.id !== mappedSingle.id)];
+                  matchIdx = 0;
+                }
+              }
+            } catch {
+              // ignore unavailable single video
+            }
+          }
+
           setVideos(mapped);
           if (focusedVideoId) {
-            const matchIdx = mapped.findIndex((m) => m.id === focusedVideoId);
             if (matchIdx >= 0) {
               setCurrentIndex(matchIdx);
               setTimeout(() => {
@@ -245,6 +280,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   onClearFocus?.();
                 }
               }, 80);
+            } else {
+              onClearFocus?.();
             }
           }
         }
@@ -848,7 +885,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const flatListRef = useRef<FlatList>(null);
 
   useEffect(() => {
-    if (!focusedVideoId || videos.length === 0) return;
+    if (!focusedVideoId || videos.length === 0 || focusedReplyId) return;
     const targetIdx = videos.findIndex((v) => v.id === focusedVideoId);
     if (targetIdx >= 0) {
       setIsDeckMode(false);
@@ -857,7 +894,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         flatListRef.current?.scrollToIndex({ index: targetIdx, animated: true });
       }, 150);
     }
-  }, [focusedVideoId, videos]);
+  }, [focusedVideoId, focusedReplyId, videos]);
   const deckPanX = useRef(new Animated.Value(0)).current;
   const deckActiveIndexRef = useRef(0);
 

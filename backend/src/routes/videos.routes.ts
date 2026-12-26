@@ -902,6 +902,107 @@ router.get('/saved', authenticateToken, async (req: AuthenticatedRequest, res: R
   }
 });
 
+// Get single Video / Reel by ID (for opening specific moments or video replies outside top 30 feed)
+router.get('/:id', optionalAuthenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const currentUserId = req.userId || null;
+    const blockedIds = await getBlockedUserIds(currentUserId);
+
+    const v = await prisma.video.findUnique({
+      where: { id },
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            fullName: true,
+            accountType: true,
+            profile: { select: { avatarUrl: true } },
+          },
+        },
+        hashtags: { include: { hashtag: true } },
+        tags: {
+          include: {
+            taggedUser: { select: { id: true, username: true, fullName: true } },
+          },
+        },
+      },
+    });
+
+    if (!v || v.status !== 'published' || blockedIds.has(v.userId)) {
+      return res.status(404).json({ success: false, message: 'Reel not found' });
+    }
+
+    const [relMap, likedRow, savedRow, musicRow] = await Promise.all([
+      currentUserId ? getBatchRelationshipMap(currentUserId, [v.userId]) : Promise.resolve(new Map()),
+      currentUserId
+        ? prisma.videoLike.findFirst({ where: { userId: currentUserId, videoId: v.id }, select: { id: true } })
+        : Promise.resolve(null),
+      currentUserId
+        ? prisma.savedVideo.findUnique({
+            where: { userId_videoId: { userId: currentUserId, videoId: v.id } },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+      v.musicTrackId
+        ? prisma.musicTrack.findUnique({
+            where: { id: v.musicTrackId },
+            select: { id: true, title: true, artist: true, audioUrl: true, coverUrl: true, duration: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const rel = relMap.get(v.userId);
+    const isFollowing = rel?.isFollowing ?? false;
+    if (v.user?.accountType === 'private' && v.userId !== currentUserId && !isFollowing) {
+      return res.status(403).json({ success: false, message: 'Private account reel' });
+    }
+    if (v.audience === 'followers' && v.userId !== currentUserId && !isFollowing) {
+      return res.status(403).json({ success: false, message: 'Followers-only reel' });
+    }
+
+    return res.json({
+      success: true,
+      video: {
+        id: v.id,
+        videoUrl: v.videoUrl,
+        thumbnailUrl: v.thumbnailUrl,
+        title: v.title,
+        caption: v.caption,
+        category: v.category,
+        mediaType: v.mediaType,
+        locationName: v.locationName,
+        challengeId: v.challengeId,
+        musicTrackId: v.musicTrackId,
+        music: musicRow || null,
+        audience: v.audience,
+        commentsEnabled: v.commentsEnabled,
+        sharingEnabled: v.sharingEnabled,
+        downloadsEnabled: v.downloadsEnabled,
+        remixEnabled: v.remixEnabled,
+        isFeatured: v.isFeatured,
+        duration: v.duration,
+        viewCount: v.viewCount,
+        likeCount: v.likeCount,
+        commentCount: v.commentCount,
+        shareCount: v.shareCount,
+        createdAt: v.createdAt,
+        user: v.user,
+        hashtags: v.hashtags.map((h: any) => h.hashtag.name),
+        taggedUsers: (v.tags || []).map((t: any) => t.taggedUser),
+        isLiked: Boolean(likedRow),
+        isSaved: Boolean(savedRow),
+        isFollowing,
+        relationshipStatus: rel?.status ?? (isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'),
+        requestId: rel?.requestId ?? null,
+      },
+    });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to load reel' });
+  }
+});
+
 // List video replies for a reel (sorted newest first)
 router.get('/:videoId/replies', optionalAuthenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -1104,6 +1205,12 @@ router.post(
         });
       });
 
+      req.app.locals.io?.emit('video_reply:new', {
+        videoId,
+        replyId: created.videoReply.id,
+        userId,
+      });
+
       return res.status(201).json({
         success: true,
         commentCount: created.commentCount,
@@ -1217,6 +1324,11 @@ router.delete(
         const nextCount = Math.max(0, (vid?.commentCount || 1) - 1);
         await tx.video.update({ where: { id: videoId }, data: { commentCount: nextCount } });
         return { commentCount: nextCount };
+      });
+
+      req.app.locals.io?.emit('video_reply:deleted', {
+        videoId,
+        replyId,
       });
 
       return res.json({ success: true, commentCount: result.commentCount });

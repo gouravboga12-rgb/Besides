@@ -275,7 +275,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
     try {
       const [videosList, likedList, repliesList] = await Promise.all([
-        fetchUserVideos(targetIdentifier),
+        fetchUserVideos(targetIdentifier).catch(() => []),
         fetchUserLikedVideos(targetIdentifier).catch(() => []),
         fetchUserVideoReplies(targetIdentifier).catch(() => []),
       ]);
@@ -338,6 +338,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         void syncProfileMoments();
       };
       socket.on('admin:content_updated', syncProfileMoments);
+      socket.on('video_reply:new', syncProfileMoments);
+      socket.on('video_reply:deleted', syncProfileMoments);
       socket.on('follow:new', onFollowChanged);
       socket.on('follow:removed', onFollowChanged);
       socket.on('follow_request:new', onFollowChanged);
@@ -345,6 +347,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       socket.on('follow_request:rejected', onFollowChanged);
       return () => {
         socket.off('admin:content_updated', syncProfileMoments);
+        socket.off('video_reply:new', syncProfileMoments);
+        socket.off('video_reply:deleted', syncProfileMoments);
         socket.off('follow:new', onFollowChanged);
         socket.off('follow:removed', onFollowChanged);
         socket.off('follow_request:new', onFollowChanged);
@@ -1027,7 +1031,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </View>
 
         {/* 5. TABS BAR (Moments, Video Comments, Liked) */}
-        <View style={[styles.tabsBar, !isDark && { borderBottomColor: colors.cardBorder }]}>
+        <View style={[styles.tabsBar, !isDark && { borderBottomColor: colors.cardBorder }, { zIndex: 25 }]}>
           {/* Tab 1: Moments */}
           <TouchableOpacity
             style={styles.tabButton}
@@ -1356,13 +1360,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     />
 
                     {/* Top-left Reply Icon (Pink) */}
-                    <View style={styles.replyTopLeftBadge}>
+                    <View style={styles.replyTopLeftBadge} pointerEvents="none">
                       <CornerDownRight size={13} color="#FF5FA2" strokeWidth={2.4} />
                     </View>
 
                     {/* Top-right Parent Video Inset Photo */}
                     {(item.parentThumbnailUrl || item.parentVideoUrl || item.parentAvatarUrl) ? (
-                      <View style={styles.replyParentInset}>
+                      <View style={styles.replyParentInset} pointerEvents="none">
                         {Platform.OS === 'web' && item.parentVideoUrl ? (
                           // @ts-ignore web video frame preview
                           <video
@@ -1384,7 +1388,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     ) : null}
 
                     {/* Bottom-left Replier's handle + Likes & Date */}
-                    <View style={styles.replyBottomMeta}>
+                    <View style={styles.replyBottomMeta} pointerEvents="none">
                       <Text style={styles.replyParentHandle} numberOfLines={1}>
                         {`↩ @${item.user?.username || item.parentUsername || 'creator'}`}
                       </Text>

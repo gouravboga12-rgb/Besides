@@ -168,6 +168,13 @@ export const fetchUserVideoReplies = async (identifier: string) => {
   return res.data?.replies || [];
 };
 
+export const fetchVideoById = async (videoId: string) => {
+  const res = await api.get(`/videos/${encodeURIComponent(videoId)}`, {
+    params: { _t: Date.now() },
+  });
+  return res.data?.video || null;
+};
+
 export const fetchVideoReplies = async (videoId: string) => {
   const res = await api.get(`/videos/${encodeURIComponent(videoId)}/replies`, {
     params: { _t: Date.now() },
