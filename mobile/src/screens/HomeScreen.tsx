@@ -90,6 +90,43 @@ const CARD_SPACING = 14;
 const ITEM_WIDTH = CARD_WIDTH + CARD_SPACING;
 const CARD_HEIGHT = 442;
 
+const MiniThreeDotsLoader: React.FC = () => {
+  const dot1 = useRef(new Animated.Value(0.35)).current;
+  const dot2 = useRef(new Animated.Value(0.35)).current;
+  const dot3 = useRef(new Animated.Value(0.35)).current;
+
+  useEffect(() => {
+    const pulse = (val: Animated.Value, delay: number) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(val, { toValue: 1, duration: 260, useNativeDriver: false }),
+          Animated.timing(val, { toValue: 0.3, duration: 260, useNativeDriver: false }),
+          Animated.delay(Math.max(0, 380 - delay)),
+        ])
+      );
+    const a1 = pulse(dot1, 0);
+    const a2 = pulse(dot2, 130);
+    const a3 = pulse(dot3, 260);
+    a1.start();
+    a2.start();
+    a3.start();
+    return () => {
+      a1.stop();
+      a2.stop();
+      a3.stop();
+    };
+  }, [dot1, dot2, dot3]);
+
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
+      <Animated.View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#FFFFFF', opacity: dot1 }} />
+      <Animated.View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#FFFFFF', opacity: dot2 }} />
+      <Animated.View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#FFFFFF', opacity: dot3 }} />
+    </View>
+  );
+};
+
 interface HomeScreenProps {
   focusedVideoId?: string | null;
   focusedReplyId?: string | null;
@@ -384,7 +421,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   // New Reply Modal (15s video recorder/uploader)
   const [selectedVideoForReply, setSelectedVideoForReply] = useState<any | null>(null);
   const [repliesByVideoId, setRepliesByVideoId] = useState<Record<string, any[]>>({});
+  const [loadingRepliesById, setLoadingRepliesById] = useState<Record<string, boolean>>({});
   const currentVideoReplies = repliesByVideoId[videos[currentIndex]?.id] || [];
+  const currentReelId = videos[currentIndex]?.id || null;
 
   // Active index when browsing in 3D Card Deck mode
   const [deckActiveIndex, setDeckActiveIndex] = useState(0);
@@ -885,7 +924,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         if (el) el.playbackRate = 1.0;
       } catch {}
     });
-  }, [currentIndex, videos]);
+  }, [currentReelId]);
 
   useEffect(() => {
     if (isDeckMode && deckSource === 'comments') {
@@ -1341,6 +1380,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         ? 'metadata'
         : 'none';
     const cardHeight = containerHeight > 0 ? containerHeight : 660;
+    const itemRepliesList = repliesByVideoId[item.id];
+    const hasMiniReplies = itemRepliesList
+      ? itemRepliesList.length > 0
+      : (item.commentCount ?? 0) > 0;
 
     return (
       <View style={[styles.videoContainer, { height: cardHeight }]}>
@@ -1610,16 +1653,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             activeOpacity={0.8}
           >
             {isMuted ? (
-              <VolumeX size={21} color="#FFFFFF" strokeWidth={2.5} />
+              <VolumeX size={20} color="#FFFFFF" strokeWidth={2.1} />
             ) : (
-              <Volume2 size={21} color="#FFFFFF" strokeWidth={2.5} />
+              <Volume2 size={20} color="#FFFFFF" strokeWidth={2.1} />
             )}
           </TouchableOpacity>
         )}
 
-        {/* Right Side: Action Column (Shifted upward cleanly above bottom-right Video Replies card) */}
+        {/* Right Side: Action Column (Elevated above Video Replies card when present, lower when absent) */}
         {!isDeckMode && (
-          <View style={[styles.rightActionsColumn, containerHeight < 620 && { gap: 8, bottom: 182 }]}>
+          <View
+            style={[
+              styles.rightActionsColumn,
+              !hasMiniReplies && { bottom: 58 },
+              containerHeight < 620 && { gap: 8, bottom: hasMiniReplies ? 182 : 50 },
+            ]}
+          >
             {/* 1. Like Heart */}
             <TouchableOpacity
               style={styles.actionItem}
@@ -1628,10 +1677,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             >
               <View style={styles.cameraCircleBtn}>
                 <Heart
-                  size={30}
+                  size={28}
                   color={item.isLiked ? '#EF4444' : '#FFFFFF'}
                   fill={item.isLiked ? '#EF4444' : 'none'}
-                  strokeWidth={2.6}
+                  strokeWidth={2.15}
                 />
               </View>
               <Text style={styles.actionText}>
@@ -1655,7 +1704,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               activeOpacity={0.85}
             >
               <View style={styles.cameraCircleBtn}>
-                <VideoRepliesStackIcon size={29} color="#FFFFFF" strokeWidth={2.4} />
+                <VideoRepliesStackIcon size={27} color="#FFFFFF" strokeWidth={2.0} />
               </View>
               <Text style={styles.actionText}>{item.commentCount ?? 0}</Text>
             </TouchableOpacity>
@@ -1674,9 +1723,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             >
               <View style={styles.cameraCircleBtn}>
                 <Send
-                  size={28}
+                  size={26}
                   color="#FFFFFF"
-                  strokeWidth={2.6}
+                  strokeWidth={2.15}
                 />
               </View>
               <Text style={styles.actionText}>
@@ -1693,14 +1742,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               activeOpacity={0.8}
             >
               <View style={styles.threeDotsBtn}>
-                <MoreVertical size={28} color="#FFFFFF" strokeWidth={2.8} />
+                <MoreVertical size={26} color="#FFFFFF" strokeWidth={2.2} />
               </View>
             </TouchableOpacity>
           </View>
         )}
 
         {/* Bottom Left: Creator Info, Caption, Music Row */}
-        <View style={[styles.bottomCreatorContainer, isDeckMode && { opacity: 0.75 }]}>
+        <View
+          style={[
+            styles.bottomCreatorContainer,
+            !hasMiniReplies && { right: 76 },
+            isDeckMode && { opacity: 0.75 },
+          ]}
+        >
           <View style={styles.creatorRow}>
               <TouchableOpacity
                 onPress={() => onOpenProfile && onOpenProfile(item.user.username)}
@@ -1861,8 +1916,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   // =========================================================================
   const renderMiniPreviewDeck = (reelIndex?: number, reelItem?: any) => {
     const replyList = currentVideoReplies;
+    const isFetchingReplies = Boolean(
+      reelItem?.id &&
+        (loadingRepliesById[reelItem.id] ||
+          ((reelItem.commentCount ?? 0) > 0 && repliesByVideoId[reelItem.id] === undefined))
+    );
     if (replyList.length === 0) {
-      return null;
+      if (!isFetchingReplies) return null;
+      return (
+        <View style={styles.floatingMiniPreviewDeck} pointerEvents="none">
+          <View
+            style={[
+              styles.miniCardMain,
+              {
+                backgroundColor: 'rgba(18, 14, 34, 0.86)',
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+            ]}
+          >
+            <MiniThreeDotsLoader />
+          </View>
+        </View>
+      );
     }
     const safeIdx = miniDeckIndex % replyList.length;
     const activeReply = replyList[safeIdx];
@@ -2768,6 +2844,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       return;
     }
     let cancelled = false;
+    const needsLoader =
+      repliesByVideoId[activeVid.id] === undefined && (activeVid.commentCount ?? 0) > 0;
+    if (needsLoader) {
+      setLoadingRepliesById((prev) => ({ ...prev, [activeVid.id]: true }));
+    }
     fetchVideoReplies(activeVid.id)
       .then((list) => {
         if (!cancelled) {
@@ -2777,7 +2858,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }));
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled && repliesByVideoId[activeVid.id] === undefined) {
+          setRepliesByVideoId((prev) => ({
+            ...prev,
+            [activeVid.id]: [],
+          }));
+        }
+      })
+      .finally(() => {
+        setLoadingRepliesById((prev) =>
+          prev[activeVid.id] ? { ...prev, [activeVid.id]: false } : prev
+        );
+      });
     return () => {
       cancelled = true;
     };
@@ -2893,7 +2986,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onPress={onOpenSearch}
               activeOpacity={0.8}
             >
-              <Search size={22} color="#FFFFFF" strokeWidth={2.5} />
+              <Search size={21} color="#FFFFFF" strokeWidth={2.1} />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -2905,7 +2998,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               }}
               activeOpacity={0.8}
             >
-              <Bell size={22} color="#FFFFFF" strokeWidth={2.5} />
+              <Bell size={21} color="#FFFFFF" strokeWidth={2.1} />
               {hasUnreadNotif && (
                 <View
                   style={{
@@ -4033,7 +4126,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 0,
     width: 22,
-    height: 2.5,
+    height: 2,
     borderRadius: 2,
     backgroundColor: '#FFFFFF',
   },
