@@ -31,7 +31,7 @@ export const MobileFrame: React.FC<MobileFrameProps> = ({ children }) => {
 
   // Android safe-area insets calculation
   const safeTopPadding = Platform.OS === 'android' ? Math.max(insets?.top || 0, StatusBar.currentHeight || 24) : (insets?.top || 0);
-  const safeBottomPadding = Math.max(insets?.bottom || 0, Platform.OS === 'android' ? 12 : 0);
+  const safeBottomPadding = Platform.OS === 'ios' ? insets?.bottom || 0 : 0;
 
   if (isDesktopWeb) {
     const webWidth = Math.min(430, windowWidth || 430);
