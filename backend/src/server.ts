@@ -27,6 +27,7 @@ import { initDatabasePragmas } from './prisma';
 import { initRecommendationIndexes } from './services/recommendation.service';
 import { syncAllFollowCounters } from './services/follow.service';
 import { ensureDefaultPlatformConfigs, getCachedAppConfig } from './services/configCache';
+import { rewriteS3UrlsDeep } from './utils/s3';
 
 dotenv.config();
 
@@ -50,6 +51,14 @@ app.use(
 );
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+// Route legacy direct S3 URLs through AWS_S3_PUBLIC_URL (CloudFront) for existing media
+app.use((_req, res, next) => {
+  if (!process.env.AWS_S3_PUBLIC_URL) return next();
+  const originalJson = res.json.bind(res);
+  res.json = (body: any) => originalJson(rewriteS3UrlsDeep(body));
+  return next();
+});
 
 app.locals.io = io;
 

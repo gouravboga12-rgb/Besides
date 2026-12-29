@@ -6,6 +6,77 @@ import { v4 as uuidv4 } from 'uuid';
 
 const getBucketName = () => process.env.AWS_S3_BUCKET || process.env.S3_BUCKET_NAME || '';
 const getRegion = () => process.env.AWS_REGION || 'eu-north-1';
+const getPublicCdnBase = () => (process.env.AWS_S3_PUBLIC_URL || '').trim().replace(/\/$/, '');
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Extracts the S3 object key from either a direct S3 URL (virtual-hosted or path-style)
+ * or a configured CloudFront/CDN URL (`AWS_S3_PUBLIC_URL`).
+ */
+export const extractS3KeyFromUrl = (url: string): string | null => {
+  if (!url || typeof url !== 'string') return null;
+
+  const cdnBase = getPublicCdnBase();
+  if (cdnBase && url.startsWith(`${cdnBase}/`)) {
+    const rawKey = url.slice(cdnBase.length + 1).split(/[?#]/)[0];
+    return rawKey || null;
+  }
+
+  const bucket = getBucketName();
+  if (!bucket) return null;
+
+  const escapedBucket = escapeRegex(bucket);
+  const virtualHosted = url.match(
+    new RegExp(`^https?:\\/\\/${escapedBucket}\\.s3(?:\\.[a-z0-9-]+)?\\.amazonaws\\.com\\/([^?#]+)`, 'i')
+  );
+  if (virtualHosted?.[1]) return virtualHosted[1];
+
+  const pathStyle = url.match(
+    new RegExp(`^https?:\\/\\/s3(?:\\.[a-z0-9-]+)?\\.amazonaws\\.com\\/${escapedBucket}\\/([^?#]+)`, 'i')
+  );
+  return pathStyle?.[1] || null;
+};
+
+/**
+ * Rewrites legacy direct S3 URLs to `AWS_S3_PUBLIC_URL` (CloudFront), leaving
+ * presigned URLs (`X-Amz-*`) and external third-party URLs untouched.
+ */
+export const rewriteS3UrlToCdn = (url: string): string => {
+  if (!url || typeof url !== 'string') return url;
+  const cdnBase = getPublicCdnBase();
+  if (!cdnBase || url.startsWith(`${cdnBase}/`) || url.includes('X-Amz-')) {
+    return url;
+  }
+
+  const key = extractS3KeyFromUrl(url);
+  if (!key) return url;
+
+  const suffixMatch = url.match(/([?#].*)$/);
+  return `${cdnBase}/${key}${suffixMatch?.[1] || ''}`;
+};
+
+/**
+ * Recursively rewrites legacy S3 URLs in API JSON payloads when `AWS_S3_PUBLIC_URL` is configured.
+ */
+export const rewriteS3UrlsDeep = <T>(value: T, seen = new WeakSet<object>()): T => {
+  if (!getPublicCdnBase() || value === null || value === undefined) return value;
+  if (typeof value === 'string') return rewriteS3UrlToCdn(value) as unknown as T;
+  if (typeof value !== 'object') return value;
+  if (value instanceof Date || Buffer.isBuffer(value) || ArrayBuffer.isView(value)) return value;
+  if (seen.has(value as object)) return value;
+  seen.add(value as object);
+
+  if (Array.isArray(value)) {
+    return value.map((item) => rewriteS3UrlsDeep(item, seen)) as unknown as T;
+  }
+
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[k] = rewriteS3UrlsDeep(v, seen);
+  }
+  return out as T;
+};
 
 export const isS3Configured = (): boolean => {
   return Boolean(getBucketName() && process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY);
@@ -253,9 +324,8 @@ export const createPresignedDownloadUrl = async (
 export const deleteFromS3ByUrl = async (url: string): Promise<void> => {
   if (!isS3Configured() || !url) return;
   const bucket = getBucketName();
-  const match = url.match(/amazonaws\.com\/(.+)$/);
-  const key = match?.[1];
-  if (!key || !url.includes(bucket)) return;
+  const key = extractS3KeyFromUrl(url);
+  if (!key) return;
   await getS3Client().send(
     new DeleteObjectCommand({
       Bucket: bucket,
