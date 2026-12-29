@@ -1177,6 +1177,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         likeCount: cur.likeCount + (wasLiked ? -1 : 1),
       };
       toggleLikeVideo(cur.id).catch(() => {});
+      if (!wasLiked) {
+        trackInteractionEvent({ targetType: 'video', targetId: cur.id, eventType: 'like' });
+      }
       return updated;
     });
   };
@@ -1192,6 +1195,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         likeCount: cur.likeCount + 1,
       };
       toggleLikeVideo(cur.id).catch(() => {});
+      trackInteractionEvent({ targetType: 'video', targetId: cur.id, eventType: 'like' });
       return updated;
     });
   };
@@ -1290,6 +1294,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     );
     showToastNotice(nextSaved ? 'Saved to bookmarks' : 'Removed from bookmarks');
     toggleSaveVideo(cur.id).catch(() => {});
+    if (nextSaved) {
+      trackInteractionEvent({ targetType: 'video', targetId: cur.id, eventType: 'save' });
+    }
   };
 
   const toggleFollow = async (index: number) => {
@@ -1342,6 +1349,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           )
         );
         onFollowChanged?.();
+        if (r.isFollowing && cur.id) {
+          trackInteractionEvent({ targetType: 'video', targetId: cur.id, eventType: 'follow' });
+        }
         showToastNotice(
           r.isFollowing ? `✓ Following ${handle}` : `Follow request sent to ${handle}`
         );
@@ -1700,6 +1710,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 }
                 setIsPaused(true);
                 setIsVideoCommentsOpen(true);
+                if (item.id) {
+                  trackInteractionEvent({ targetType: 'video', targetId: item.id, eventType: 'reply_open' });
+                }
               }}
               activeOpacity={0.85}
             >
@@ -3333,6 +3346,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onClose={() => setSelectedVideoForReply(null)}
           onReplyPosted={(reply, nextCommentCount) => {
             if (!reply) return;
+            trackInteractionEvent({ targetType: 'video', targetId: reply.videoId, eventType: 'reply_create' });
             setRepliesByVideoId((prev) => ({
               ...prev,
               [reply.videoId]: [reply, ...(prev[reply.videoId] || [])],
@@ -3370,6 +3384,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onShared={(_convId, nextShareCount) => {
           const targetId = selectedVideoForShare?.id;
           if (!targetId) return;
+          trackInteractionEvent({ targetType: 'video', targetId, eventType: 'share' });
           setVideos((prev) =>
             prev.map((v) =>
               v.id === targetId
@@ -3477,6 +3492,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   style={[styles.reelSheetRow, !isDark && { borderBottomColor: colors.cardBorder }]}
                   onPress={() => {
                     const targetId = menuReel.id;
+                    trackInteractionEvent({ targetType: 'video', targetId, eventType: 'not_interested' });
                     setVideos((prev) => prev.filter((v) => v.id !== targetId));
                     setMenuReel(null);
                     showToastNotice('Reel hidden from feed');

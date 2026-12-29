@@ -76,10 +76,11 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
       ];
     }
 
+    const candidateTake = feedType === 'for_you' ? Math.max(limit * 3, 90) : limit;
     const videos = await prisma.video.findMany({
       where: whereClause,
-      take: limit,
-      skip,
+      take: candidateTake,
+      skip: feedType === 'for_you' ? 0 : skip,
       orderBy: { createdAt: 'desc' },
       include: {
         user: {
@@ -160,7 +161,9 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
         v.viewCount * algo.viewWeight;
       const randomJitter = randomize ? Math.random() * 25 : 0;
       const recommendationScore =
-        featuredBoost + followBoost + freshnessBoost + engagementScore + randomJitter;
+        typeof (v as any)._algoScore === 'number'
+          ? (v as any)._algoScore
+          : featuredBoost + followBoost + freshnessBoost + engagementScore + randomJitter;
       const rel = relationshipMap.get(v.userId);
 
       return {
@@ -206,15 +209,18 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
         followingUserIds.has(item.user.id)
     );
 
-    if (feedType === 'for_you') {
-      visibleFormatted.sort((a, b) => {
-        const aTime = new Date(a.createdAt).getTime();
-        const bTime = new Date(b.createdAt).getTime();
-        return bTime - aTime;
-      });
-    }
+    const pagedVideos =
+      feedType === 'for_you' ? visibleFormatted.slice(skip, skip + limit) : visibleFormatted;
 
-    return res.json({ success: true, videos: visibleFormatted, page, hasMore: videos.length === limit });
+    return res.json({
+      success: true,
+      videos: pagedVideos,
+      page,
+      hasMore:
+        feedType === 'for_you'
+          ? visibleFormatted.length > skip + limit
+          : videos.length === limit,
+    });
   } catch (error: any) {
     console.error('Feed error:', error);
     return res.status(500).json({ success: false, message: 'Internal server error' });

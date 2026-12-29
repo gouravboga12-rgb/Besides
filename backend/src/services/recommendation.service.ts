@@ -208,20 +208,21 @@ export const rankForYouFeed = (
   const deferred: typeof scored = [];
 
   for (const entry of scored) {
+    const withScore = { ...entry.video, _algoScore: entry.score };
     const cid = entry.video.userId;
     const count = creatorCount.get(cid) || 0;
     const prevCreator = result.length > 0 ? result[result.length - 1].userId : null;
     if (prevCreator === cid && diversityPenalty > 0) {
-      deferred.push(entry);
+      deferred.push({ ...entry, video: withScore });
     } else if (count >= 2 && diversityPenalty >= 0.3) {
-      deferred.push(entry);
+      deferred.push({ ...entry, video: withScore });
     } else {
-      result.push(entry.video);
+      result.push(withScore);
       creatorCount.set(cid, count + 1);
     }
   }
   for (const entry of deferred) {
-    result.push(entry.video);
+    result.push({ ...entry.video, _algoScore: entry.score });
   }
   return result;
 };
