@@ -1066,7 +1066,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         originalS3Key,
         thumbnailS3Key,
         title: title.trim() || null,
-        caption: caption.trim() || 'Shared on Besides',
+        caption: caption.trim(),
         category: selectedCategory,
         mediaType: capturedMediaType,
         filterId: selectedFilter.id,
