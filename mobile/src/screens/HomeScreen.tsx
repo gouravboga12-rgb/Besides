@@ -1887,12 +1887,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </Text>
               ) : null}
 
-              <Text
-                style={styles.captionText}
-                numberOfLines={expandedCaptionId === item.id ? undefined : 1}
-              >
-                {item.caption}
-              </Text>
+              {item.caption ? (
+                <Text
+                  style={styles.captionText}
+                  numberOfLines={expandedCaptionId === item.id ? undefined : 1}
+                >
+                  {item.caption}
+                </Text>
+              ) : null}
 
               {expandedCaptionId === item.id && Array.isArray(item.hashtags) && item.hashtags.length > 0 && (
                 <Text style={{ color: '#00F2FE', fontSize: 11.5, fontWeight: '700', marginTop: 3 }}>
@@ -2864,9 +2866,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       <Text style={styles.deckCardTimeAgo}>• {item.timeAgo || '5d'}</Text>
                     </View>
                   </TouchableOpacity>
-                  <Text style={styles.deckCardCaption} numberOfLines={2}>
-                    {item.caption}
-                  </Text>
+                  {item.caption ? (
+                    <Text style={styles.deckCardCaption} numberOfLines={2}>
+                      {item.caption}
+                    </Text>
+                  ) : null}
                 </View>
                 <TouchableOpacity
                   onPress={(e: any) => {
@@ -3737,7 +3741,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 try {
                   const res = await updateReelMetadata(editingReel.id, {
                     title: editTitle.trim() || null,
-                    caption: editCaption.trim() || 'Shared on Besides',
+                    caption: editCaption.trim(),
                     category: editCategory,
                     audience: editAudience,
                     commentsEnabled: editCommentsEnabled,
@@ -3750,7 +3754,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                           ? {
                               ...v,
                               title: res.video?.title ?? (editTitle.trim() || null),
-                              caption: res.video?.caption ?? (editCaption.trim() || 'Shared on Besides'),
+                              caption: res.video?.caption ?? editCaption.trim(),
                               category: editCategory,
                               audience: editAudience,
                               commentsEnabled: editCommentsEnabled,

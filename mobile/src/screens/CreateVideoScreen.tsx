@@ -916,7 +916,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             }
             const token = getAuthToken();
             const params: Record<string, string> = {
-              caption: caption.trim() || 'Shared on Besides',
+              caption: caption.trim(),
               category: selectedCategory,
               mediaType: capturedMediaType,
               filterId: selectedFilter.id,
@@ -1000,7 +1000,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
           formData.append('thumbnail', thumbBlob as any, `thumb_${Date.now()}.jpg`);
         }
         if (title.trim()) formData.append('title', title.trim());
-        formData.append('caption', caption.trim() || 'Shared on Besides');
+        formData.append('caption', caption.trim());
         formData.append('category', selectedCategory);
         formData.append('mediaType', capturedMediaType);
         formData.append('filterId', selectedFilter.id);
