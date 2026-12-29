@@ -583,7 +583,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const handleShareProfile = async () => {
     try {
       await Share.share({
-        message: `Check out @${profileData.username}'s profile on Besides: https://besides.app/@${profileData.username}`,
+        message: `Check out @${profileData.username}'s profile on Besides: https://besides.co.in/@${profileData.username}`,
       });
     } catch (error) {
       console.log('Share error:', error);

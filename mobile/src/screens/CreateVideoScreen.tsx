@@ -44,7 +44,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import api, { ensureMusicTrack, fetchChallenges, fetchMusicTracks, getAuthToken, presignReelUpload, publishReel, resolveMusicStreamUrl, uploadToPresignedUrlWithRetry } from '../services/api';
+import api, { API_BASE_URL, ensureMusicTrack, fetchChallenges, fetchMusicTracks, getAuthToken, presignReelUpload, publishReel, resolveMusicStreamUrl, uploadToPresignedUrlWithRetry } from '../services/api';
 import { LocationAutocompleteField, SelectedLocationValue } from '../components/LocationAutocompleteField';
 import { MusicPickerModal, MusicTrackItem } from '../components/MusicPickerModal';
 import { GradientPlayIcon } from '../components/GradientPlayIcon';
@@ -958,7 +958,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
               params.hashtags = customHashtags.join(',');
             }
             const directRes = await FileSystem.uploadAsync(
-              'http://16.170.255.17:5000/api/videos/upload',
+              `${API_BASE_URL}/videos/upload`,
               fallbackUri,
               {
                 httpMethod: 'POST',

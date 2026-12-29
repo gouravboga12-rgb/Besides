@@ -18,21 +18,18 @@ const getWebApiUrl = () => {
   return 'http://localhost:5000/api';
 };
 
-// On Web/Desktop preview: EXPO_PUBLIC_API_URL, Vercel same-origin /api proxy, or localhost:5000.
+// On Web/Desktop: EXPO_PUBLIC_API_URL, same-origin /api, or localhost:5000.
 export const API_BASE_URL =
   ENV_API_URL ||
   Platform.select({
-    android: 'https://besides-backend.vercel.app/api',
-    ios: 'https://besides-backend.vercel.app/api',
+    android: 'https://besides.co.in/api',
+    ios: 'https://besides.co.in/api',
     web: getWebApiUrl(),
     default: 'http://localhost:5000/api',
   }) ||
   'http://localhost:5000/api';
 
-export const SOCKET_URL =
-  Platform.OS !== 'web' && !ENV_API_URL
-    ? 'http://16.170.255.17:5000'
-    : API_BASE_URL.replace(/\/api$/, '');
+export const SOCKET_URL = API_BASE_URL.replace(/\/api$/, '');
 
 const api = axios.create({
   baseURL: API_BASE_URL,
