@@ -251,7 +251,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             </TouchableOpacity>
           ) : null}
           <Text style={[styles.headerUsername, { color: colors.text }]} numberOfLines={1}>
-            @{user?.username || 'chats'}
+            {user?.fullName || 'Chats'}
           </Text>
         </View>
 
@@ -298,7 +298,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             <Search size={17} color={colors.textSecondary} style={{ marginRight: 8 }} />
             <TextInput
               style={[styles.searchInput, { color: colors.text }]}
-              placeholder="Search chats or @username..."
+              placeholder="Search chats..."
               placeholderTextColor={colors.textMuted}
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -408,7 +408,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           <View style={styles.emptyState}>
             <Text style={[styles.emptyTitle, { color: colors.text }]}>No conversations yet</Text>
             <Text style={[styles.emptySub, { color: colors.textSecondary }]}>
-              Search any @username worldwide or tap Nearby Map to message people around you.
+              Search people or tap Nearby Map to message people around you.
             </Text>
             <TouchableOpacity
               onPress={() => {
@@ -461,11 +461,6 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                       <Text style={[styles.chatName, { color: colors.text }]} numberOfLines={1}>
                         {item.name}
                       </Text>
-                      {item.otherUser?.username ? (
-                        <Text style={[styles.handleInline, { color: colors.textMuted }]} numberOfLines={1}>
-                          @{item.otherUser.username}
-                        </Text>
-                      ) : null}
                       {item.isMuted ? (
                         <BellOff size={13} color={colors.textMuted} style={{ marginLeft: 5 }} />
                       ) : null}
@@ -615,7 +610,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               <Search size={16} color={colors.textSecondary} style={{ marginRight: 8 }} />
               <TextInput
                 style={[styles.searchInput, { color: colors.text }]}
-                placeholder="Search any @username or name worldwide..."
+                placeholder="Search people by name..."
                 placeholderTextColor={colors.textMuted}
                 value={userSearchQuery}
                 onChangeText={setUserSearchQuery}
@@ -634,7 +629,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                     style={[styles.memberChip, { backgroundColor: 'rgba(224,40,125,0.2)', borderColor: colors.primary }]}
                   >
                     <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
-                      @{m.username} ✕
+                      {m.fullName} ✕
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -666,7 +661,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.userResultName, { color: colors.text }]}>{p.fullName}</Text>
                         <Text style={[styles.userResultHandle, { color: colors.textSecondary }]}>
-                          @{p.username} • {p.distanceMeters}m away
+                          {p.distanceMeters}m away
                         </Text>
                       </View>
                       <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Chat</Text>
@@ -713,9 +708,6 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                       />
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.userResultName, { color: colors.text }]}>{u.fullName}</Text>
-                        <Text style={[styles.userResultHandle, { color: colors.textSecondary }]}>
-                          @{u.username}
-                        </Text>
                       </View>
                       {composeMode === 'group' ? (
                         <View

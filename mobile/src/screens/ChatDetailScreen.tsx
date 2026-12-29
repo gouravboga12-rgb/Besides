@@ -34,6 +34,7 @@ import {
   Ban,
   LogOut,
   UserPlus,
+  ChevronDown,
 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Audio } from 'expo-av';
@@ -131,6 +132,29 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
   const [infoStatusMsg, setInfoStatusMsg] = useState('');
 
   const flatListRef = useRef<FlatList>(null);
+  const isNearBottomRef = useRef(true);
+  const isLoadingOlderRef = useRef(false);
+  const hasDoneInitialScrollRef = useRef(false);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+
+  const scrollToBottom = (animated = false) => {
+    const run = () => {
+      try {
+        flatListRef.current?.scrollToEnd({ animated });
+      } catch {}
+    };
+    run();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(run);
+    }
+    setTimeout(run, 60);
+  };
+
+  useEffect(() => {
+    hasDoneInitialScrollRef.current = false;
+    isNearBottomRef.current = true;
+    setShowScrollToBottom(false);
+  }, [convId]);
 
   const mergeAndCacheMessages = (incoming: any[]) => {
     setMessages((prev) => {
@@ -193,6 +217,10 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
       setNextCursor(page.nextCursor);
       if (Array.isArray(page.messages)) {
         mergeAndCacheMessages(page.messages);
+        if (isNearBottomRef.current && !isLoadingOlderRef.current) {
+          scrollToBottom(false);
+          hasDoneInitialScrollRef.current = true;
+        }
       }
       void flushOutbox();
     } catch {}
@@ -201,6 +229,7 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
   const loadOlder = async () => {
     if (!hasMore || !nextCursor || loadingOlder) return;
     setLoadingOlder(true);
+    isLoadingOlderRef.current = true;
     try {
       const page = await chatApi.getMessages(convId, nextCursor, 30);
       setHasMore(page.hasMore);
@@ -210,6 +239,9 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
       }
     } catch {} finally {
       setLoadingOlder(false);
+      setTimeout(() => {
+        isLoadingOlderRef.current = false;
+      }, 300);
     }
   };
 
@@ -329,12 +361,13 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
 
   const handleTypingChange = (val: string) => {
     setInputText(val);
+    const displayName = user?.fullName || 'Someone';
     try {
       const socket = getSyncSocket();
-      socket.emit('typing:start', { conversationId: convId, username: user?.username });
+      socket.emit('typing:start', { conversationId: convId, username: displayName });
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       typingTimeoutRef.current = setTimeout(() => {
-        socket.emit('typing:stop', { conversationId: convId, username: user?.username });
+        socket.emit('typing:stop', { conversationId: convId, username: displayName });
       }, 1500);
     } catch {}
   };
@@ -485,7 +518,9 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
           replyToMessageId: savedReply?.id,
           clientMessageId,
         });
+        isNearBottomRef.current = true;
         if (savedMsg) mergeAndCacheMessages([savedMsg]);
+        scrollToBottom(true);
         onMessageSent?.(convId, trimmed || `Sent a ${mediaToSend.mediaType}`);
       } catch (err: any) {
         setErrorBanner(err?.response?.data?.message || 'Media upload failed');
@@ -516,11 +551,14 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
       createdAt: new Date().toISOString(),
     };
 
+    isNearBottomRef.current = true;
     mergeAndCacheMessages([optimistic]);
+    scrollToBottom(true);
     onMessageSent?.(convId, trimmed);
 
     try {
-      getSyncSocket().emit('typing:stop', { conversationId: convId, username: user?.username });
+      const displayName = user?.fullName || 'Someone';
+      getSyncSocket().emit('typing:stop', { conversationId: convId, username: displayName });
     } catch {}
 
     try {
@@ -745,6 +783,7 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
       ) : null}
 
       {/* Messages Thread */}
+      <View style={{ flex: 1, position: 'relative' }}>
       <FlatList
         ref={flatListRef}
         data={messages}
@@ -752,6 +791,34 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
         style={styles.messagesList}
         contentContainerStyle={{ paddingBottom: 14 }}
         showsVerticalScrollIndicator={false}
+        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        onLayout={() => {
+          if (!hasDoneInitialScrollRef.current && messages.length > 0 && !isLoadingOlderRef.current) {
+            scrollToBottom(false);
+            hasDoneInitialScrollRef.current = true;
+          }
+        }}
+        onContentSizeChange={() => {
+          if (isLoadingOlderRef.current) return;
+          if (!hasDoneInitialScrollRef.current || isNearBottomRef.current) {
+            const shouldAnimate = hasDoneInitialScrollRef.current;
+            flatListRef.current?.scrollToEnd({ animated: shouldAnimate });
+            if (messages.length > 0 && !hasDoneInitialScrollRef.current) {
+              if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => flatListRef.current?.scrollToEnd({ animated: false }));
+              }
+              hasDoneInitialScrollRef.current = true;
+            }
+          }
+        }}
+        scrollEventThrottle={100}
+        onScroll={(e) => {
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+          const distFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
+          const near = distFromBottom < 120;
+          isNearBottomRef.current = near;
+          setShowScrollToBottom(!near && messages.length > 6);
+        }}
         ListHeaderComponent={
           hasMore ? (
             <TouchableOpacity onPress={loadOlder} style={styles.loadOlderBtn} disabled={loadingOlder}>
@@ -783,9 +850,9 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
                 isSelf ? styles.selfWrapper : styles.otherWrapper,
               ]}
             >
-              {isGroup && !isSelf && item.sender?.username ? (
+              {isGroup && !isSelf && (item.sender?.fullName || item.sender?.username) ? (
                 <Text style={[styles.senderHandleLabel, { color: colors.textMuted }]}>
-                  @{item.sender.username}
+                  {item.sender.fullName || 'Member'}
                 </Text>
               ) : null}
 
@@ -809,7 +876,7 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
                 {!isDeleted && item.replyToMessage ? (
                   <View style={styles.replyQuote}>
                     <Text style={styles.replyQuoteAuthor} numberOfLines={1}>
-                      @{item.replyToMessage.sender?.username || 'user'}
+                      {item.replyToMessage.sender?.fullName || 'User'}
                     </Text>
                     <Text style={styles.replyQuoteText} numberOfLines={1}>
                       {item.replyToMessage.text || 'Media attachment'}
@@ -878,6 +945,26 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
           );
         }}
       />
+      {showScrollToBottom && (
+        <TouchableOpacity
+          onPress={() => {
+            isNearBottomRef.current = true;
+            setShowScrollToBottom(false);
+            scrollToBottom(true);
+          }}
+          activeOpacity={0.85}
+          style={[
+            styles.scrollDownBtn,
+            {
+              backgroundColor: isDark ? '#1E1B2E' : '#FFFFFF',
+              borderColor: colors.cardBorder,
+            },
+          ]}
+        >
+          <ChevronDown size={20} color={colors.text} />
+        </TouchableOpacity>
+      )}
+      </View>
 
       {/* Reply / Edit / Attachment Preview Bars */}
       {replyTo || editingMsg ? (
@@ -886,7 +973,7 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
             <Text style={{ color: colors.primary, fontSize: 11.5, fontWeight: '700' }}>
               {editingMsg
                 ? 'Editing message'
-                : `Replying to @${replyTo?.sender?.username || 'user'}`}
+                : `Replying to ${replyTo?.sender?.fullName || 'User'}`}
             </Text>
             <Text style={{ color: colors.textSecondary, fontSize: 12 }} numberOfLines={1}>
               {(editingMsg || replyTo)?.text || 'Media attachment'}
@@ -1049,7 +1136,7 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
               <TouchableOpacity style={styles.infoRow} onPress={handleBlockOther}>
                 <Ban size={18} color="#EF4444" />
                 <Text style={[styles.infoRowText, { color: '#EF4444' }]}>
-                  Block @{convInfo.otherUser.username}
+                  Block {convInfo.otherUser.fullName || convInfo.name || 'User'}
                 </Text>
               </TouchableOpacity>
             ) : null}
@@ -1073,11 +1160,11 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
                       </TouchableOpacity>
                     </View>
 
-                    <Text style={[styles.subTitle, { color: colors.textSecondary }]}>Add Member (@username)</Text>
+                    <Text style={[styles.subTitle, { color: colors.textSecondary }]}>Add Member</Text>
                     <View style={styles.inlineRow}>
                       <TextInput
                         style={[styles.inlineInput, { color: colors.text, backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}
-                        placeholder="@username"
+                        placeholder="Enter user ID or name"
                         placeholderTextColor={colors.textMuted}
                         value={newMemberHandle}
                         onChangeText={setNewMemberHandle}
@@ -1109,7 +1196,7 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.memberName, { color: colors.text }]}>{m.fullName}</Text>
                       <Text style={{ color: colors.textSecondary, fontSize: 11.5 }}>
-                        @{m.username} • {m.role}
+                        {m.role}
                       </Text>
                     </View>
                     {isGroupAdmin && m.id !== user?.id && (
@@ -1237,5 +1324,22 @@ const styles = StyleSheet.create({
     marginTop: 12,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.08)',
+  },
+  scrollDownBtn: {
+    position: 'absolute',
+    right: 14,
+    bottom: 12,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    elevation: 5,
+    zIndex: 20,
   },
 });
