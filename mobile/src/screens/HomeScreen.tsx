@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -571,6 +571,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [bufferingById, setBufferingById] = useState<Record<string, boolean>>({});
   const [errorById, setErrorById] = useState<Record<string, boolean>>({});
   const [retryKeyById, setRetryKeyById] = useState<Record<string, number>>({});
+  const [videoNaturalSizeById, setVideoNaturalSizeById] = useState<
+    Record<string, { width: number; height: number }>
+  >({});
+
+  const recordVideoNaturalSize = useCallback((videoId: string, width: number, height: number) => {
+    if (!videoId || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      return;
+    }
+    setVideoNaturalSizeById((prev) => {
+      const existing = prev[videoId];
+      if (existing && existing.width === width && existing.height === height) return prev;
+      return { ...prev, [videoId]: { width, height } };
+    });
+  }, []);
+
+  const getAdaptiveVideoFit = useCallback(
+    (videoId: string, cardW: number, cardH: number): 'contain' | 'cover' => {
+      const dims = videoNaturalSizeById[videoId];
+      if (!dims || cardW <= 0 || cardH <= 0) return 'contain';
+      const videoAspect = dims.width / dims.height;
+      const containerAspect = cardW / cardH;
+      // Only use 'cover' when the video naturally matches portrait orientation without cutting sides (>5% crop)
+      return videoAspect <= containerAspect * 1.05 ? 'cover' : 'contain';
+    },
+    [videoNaturalSizeById]
+  );
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
@@ -1394,15 +1420,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const hasMiniReplies = itemRepliesList
       ? itemRepliesList.length > 0
       : (item.commentCount ?? 0) > 0;
+    const adaptiveFit = getAdaptiveVideoFit(item.id, containerWidth, cardHeight);
 
     return (
-      <View style={[styles.videoContainer, { height: cardHeight }]}>
+      <View
+        style={[styles.videoContainer, { height: cardHeight }]}
+        onLayout={(e) => {
+          const w = e.nativeEvent.layout.width;
+          if (w > 0 && Math.abs(w - containerWidth) > 1) {
+            setContainerWidth(w);
+          }
+        }}
+      >
         {/* Poster / Fallback preview behind video so scrolling never flashes black */}
         {item.thumbnailUrl ? (
           <Image
             source={{ uri: item.thumbnailUrl }}
             style={StyleSheet.absoluteFillObject}
-            resizeMode="cover"
+            resizeMode={adaptiveFit}
           />
         ) : null}
 
@@ -1436,8 +1471,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               setBufferingById((prev) => ({ ...prev, [item.id]: true }));
               setErrorById((prev) => ({ ...prev, [item.id]: false }));
             }}
-            onLoadedMetadata={() => {
+            onLoadedMetadata={(e: any) => {
               setBufferingById((prev) => ({ ...prev, [item.id]: false }));
+              const el = e?.currentTarget;
+              if (el?.videoWidth && el?.videoHeight) {
+                recordVideoNaturalSize(item.id, el.videoWidth, el.videoHeight);
+              }
             }}
             onLoadedData={(e: any) => {
               setBufferingById((prev) => ({ ...prev, [item.id]: false }));
@@ -1475,7 +1514,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               inset: 0,
               width: '100%',
               height: '100%',
-              objectFit: 'cover',
+              objectFit: adaptiveFit,
               pointerEvents: 'none',
               backgroundColor: 'transparent',
             }}
@@ -1489,8 +1528,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             }}
             source={{ uri: item.videoUrl }}
             style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
-            videoStyle={{ width: '100%', height: '100%', objectFit: 'cover' } as any}
-            resizeMode={ResizeMode.COVER}
+            videoStyle={{ width: '100%', height: '100%', objectFit: adaptiveFit } as any}
+            resizeMode={adaptiveFit === 'cover' ? ResizeMode.COVER : ResizeMode.CONTAIN}
             shouldPlay={isFocused && (!isPaused || isFastForward)}
             rate={isFocused && isFastForward ? 2.0 : 1.0}
             shouldCorrectPitch
@@ -1502,8 +1541,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               setBufferingById((prev) => ({ ...prev, [item.id]: true }));
               setErrorById((prev) => ({ ...prev, [item.id]: false }));
             }}
-            onReadyForDisplay={() => {
+            onReadyForDisplay={(e: any) => {
               setBufferingById((prev) => ({ ...prev, [item.id]: false }));
+              const ns = e?.naturalSize;
+              if (ns?.width && ns?.height) {
+                recordVideoNaturalSize(item.id, ns.width, ns.height);
+              }
             }}
             onError={() => {
               setBufferingById((prev) => ({ ...prev, [item.id]: false }));
