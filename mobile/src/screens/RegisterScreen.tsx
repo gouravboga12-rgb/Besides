@@ -23,9 +23,8 @@ import {
 } from 'lucide-react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '../theme/ThemeContext';
-import { useAuth, UserLocationPayload } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext';
 import { UsernameField, UsernameAvailabilityStatus } from '../components/UsernameField';
-import { LocationAutocompleteField } from '../components/LocationAutocompleteField';
 import { validateUsername } from '../utils/username';
 
 interface RegisterScreenProps {
@@ -70,7 +69,6 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [locationValue, setLocationValue] = useState<UserLocationPayload | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [agreeTerms, setAgreeTerms] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
@@ -166,7 +164,6 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
         username: username.trim(),
         fullName: fullName.trim(),
         password,
-        location: locationValue,
       });
       if (res.success) {
         onRegisterSuccess();
@@ -205,7 +202,6 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
       email: email.trim(),
       password,
       otpCode: otpCode.trim(),
-      location: locationValue,
       interests: selectedInterests,
     });
     if (res.success) {
@@ -487,13 +483,6 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
                 secureTextEntry={!showPassword}
               />
             </View>
-
-            {/* Location / Address Autocomplete */}
-            <LocationAutocompleteField
-              value={locationValue}
-              onChange={setLocationValue}
-              placeholder="City or Address (for local discovery)"
-            />
 
             {/* Terms Checkbox */}
             <TouchableOpacity

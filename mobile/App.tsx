@@ -506,6 +506,21 @@ export default function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(checkIsAdminPath);
 
   useEffect(() => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const styleId = 'besides-no-focus-outline';
+      if (!document.getElementById(styleId)) {
+        const styleEl = document.createElement('style');
+        styleEl.id = styleId;
+        styleEl.textContent = `
+          input, textarea, select, input:focus, input:focus-visible, textarea:focus, textarea:focus-visible, select:focus, select:focus-visible {
+            outline: none !important;
+            outline-width: 0 !important;
+            box-shadow: none !important;
+          }
+        `;
+        document.head?.appendChild(styleEl);
+      }
+    }
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const handlePopState = () => {
         setIsAdminRoute(checkIsAdminPath());

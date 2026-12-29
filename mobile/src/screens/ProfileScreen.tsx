@@ -56,6 +56,7 @@ import api, {
 import { UsernameField, UsernameAvailabilityStatus } from '../components/UsernameField';
 import { LocationAutocompleteField } from '../components/LocationAutocompleteField';
 import { FollowersListModal, FollowersModalTab } from '../components/FollowersListModal';
+import { AvatarCropModal, AvatarCropSource } from '../components/AvatarCropModal';
 import { validateUsername } from '../utils/username';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -260,6 +261,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [videoComments, setVideoComments] = useState<any[]>([]);
   const [likedMoments, setLikedMoments] = useState<any[]>([]);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [pendingAvatarCrop, setPendingAvatarCrop] = useState<AvatarCropSource | null>(null);
   const [confirmDeleteVideo, setConfirmDeleteVideo] = useState<any | null>(null);
   const [deletingVideo, setDeletingVideo] = useState(false);
 
@@ -363,30 +365,43 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.85,
+        allowsEditing: false,
+        quality: 0.95,
       });
       if (result.canceled || !result.assets?.[0]) return;
       const asset = result.assets[0];
-      setUploadingAvatar(true);
+      setPendingAvatarCrop({
+        uri: asset.uri,
+        width: asset.width,
+        height: asset.height,
+      });
+    } catch {}
+  };
 
+  const uploadCroppedAvatar = async (croppedUri: string) => {
+    if (isOtherUser || uploadingAvatar) return;
+    setPendingAvatarCrop(null);
+    setUploadingAvatar(true);
+    try {
       // Optimistic preview across Profile & BottomNavBar
-      setProfileData((prev: any) => ({ ...prev, avatarUrl: asset.uri }));
+      setProfileData((prev: any) => ({ ...prev, avatarUrl: croppedUri }));
       if (updateUser) {
         updateUser({
-          profile: { ...authUser?.profile, avatarUrl: asset.uri },
+          profile: { ...authUser?.profile, avatarUrl: croppedUri },
         });
       }
 
       const formData = new FormData();
-      if (Platform.OS === 'web' && (asset.uri.startsWith('blob:') || asset.uri.startsWith('data:'))) {
-        const resp = await fetch(asset.uri);
+      if (
+        Platform.OS === 'web' &&
+        (croppedUri.startsWith('blob:') || croppedUri.startsWith('data:'))
+      ) {
+        const resp = await fetch(croppedUri);
         const blob = await resp.blob();
         formData.append('avatar', blob as any, `avatar_${Date.now()}.jpg`);
       } else {
         formData.append('avatar', {
-          uri: asset.uri,
+          uri: croppedUri,
           name: `avatar_${Date.now()}.jpg`,
           type: 'image/jpeg',
         } as any);
@@ -1765,6 +1780,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
         </View>
       </MobileModal>
+      <AvatarCropModal
+        visible={Boolean(pendingAvatarCrop)}
+        source={pendingAvatarCrop}
+        onCancel={() => setPendingAvatarCrop(null)}
+        onConfirm={(croppedUri) => {
+          void uploadCroppedAvatar(croppedUri);
+        }}
+      />
     </View>
   );
 };
