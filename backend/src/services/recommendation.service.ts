@@ -148,7 +148,8 @@ export const rankForYouFeed = (
   profile: UserAffinityProfile,
   algo: any,
   followingUserIds: Set<string>,
-  randomize: boolean
+  randomize: boolean,
+  demoteVideoIds: Set<string> = new Set<string>()
 ): any[] => {
   const decayHours = Math.max(1, algo.recencyDecayHours || 48);
   const decayRate = 100 / decayHours;
@@ -159,10 +160,11 @@ export const rankForYouFeed = (
   const pool = filtered.length > 0 ? filtered : items;
 
   const scored = pool.map((v) => {
+    const isDemoted = demoteVideoIds.has(v.id);
     const ageHours = Math.max(0, (Date.now() - new Date(v.createdAt).getTime()) / (1000 * 60 * 60));
     const freshnessBoost = Math.max(0, 100 - ageHours * decayRate);
     const followBoost = followingUserIds.has(v.userId) ? 25 * (algo.locationBoostWeight || 1) : 0;
-    const featuredBoost = v.isFeatured ? 1000 : 0;
+    const featuredBoost = v.isFeatured && !isDemoted ? 1000 : 0;
     const engagementScore =
       (v.likeCount || 0) * (algo.likeWeight ?? 1.5) +
       (v.commentCount || 0) * (algo.replyWeight ?? 2.5) +
@@ -182,8 +184,9 @@ export const rankForYouFeed = (
     const isSkipped = profile.skippedVideoIds.has(v.id);
     const seenPenalty =
       algo.preventDuplicates !== false ? (isSkipped ? -600 : isSeen ? -350 : 120) : 0;
+    const demotePenalty = isDemoted ? -900 : 0;
 
-    const jitter = randomize ? Math.random() * 25 : Math.random() * 4;
+    const jitter = randomize ? (isDemoted ? Math.random() * 25 : Math.random() * 140) : Math.random() * 4;
 
     return {
       video: v,
@@ -196,6 +199,7 @@ export const rankForYouFeed = (
         creatorAffinity +
         newCreatorBoost +
         seenPenalty +
+        demotePenalty +
         jitter,
     };
   });

@@ -22,6 +22,7 @@ import {
   Maximize2,
   Music,
   Palette,
+  Play,
   RefreshCw,
   RotateCcw,
   Sparkles,
@@ -119,6 +120,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
 
   const [caption, setCaption] = useState('');
   const [hasRecordedMedia, setHasRecordedMedia] = useState(false);
+  const [isPreviewPaused, setIsPreviewPaused] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [recordedVideoUri, setRecordedVideoUri] = useState<string | null>(null);
@@ -367,7 +369,8 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         const picked = await ImagePicker.launchCameraAsync({
           mediaTypes: ImagePicker.MediaTypeOptions.Videos,
           videoMaxDuration: 60,
-          quality: 0.8,
+          quality: 0.7,
+          videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
         });
         if (!picked.canceled && picked.assets?.[0]) {
           const asset = picked.assets[0];
@@ -520,7 +523,8 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
       const picked = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Videos,
         videoMaxDuration: 60,
-        quality: 0.8,
+        quality: 0.7,
+        videoExportPreset: ImagePicker.VideoExportPreset.MediumQuality,
       });
       if (!picked.canceled && picked.assets?.[0]) {
         const asset = picked.assets[0];
@@ -1011,21 +1015,50 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
             <View style={styles.cameraPreviewBox}>
               {hasRecordedMedia && recordedVideoUri ? (
                 <View style={StyleSheet.absoluteFillObject}>
-                  <VideoPlayer
-                    source={{ uri: recordedVideoUri }}
-                    style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
-                    videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
-                    resizeMode={ResizeMode.CONTAIN}
-                    shouldPlay={true}
-                    isLooping
-                    isMuted={false}
-                    useNativeControls={false}
-                  />
-                  <LinearGradient
-                    colors={['rgba(0,0,0,0.35)', 'transparent', 'rgba(0,0,0,0.65)']}
+                  <TouchableOpacity
                     style={StyleSheet.absoluteFillObject}
-                    pointerEvents="none"
-                  />
+                    activeOpacity={0.95}
+                    onPress={() => setIsPreviewPaused((p) => !p)}
+                  >
+                    <VideoPlayer
+                      source={{ uri: recordedVideoUri }}
+                      style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%', overflow: 'hidden' }]}
+                      videoStyle={{ width: '100%', height: '100%', objectFit: 'contain' } as any}
+                      resizeMode={ResizeMode.CONTAIN}
+                      shouldPlay={!isPreviewPaused && !isSubmitting}
+                      isLooping
+                      isMuted={false}
+                      useNativeControls={false}
+                    />
+                    <LinearGradient
+                      colors={['rgba(0,0,0,0.35)', 'transparent', 'rgba(0,0,0,0.65)']}
+                      style={StyleSheet.absoluteFillObject}
+                      pointerEvents="none"
+                    />
+                    {isPreviewPaused && !isSubmitting ? (
+                      <View
+                        pointerEvents="none"
+                        style={{
+                          ...StyleSheet.absoluteFillObject,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: 54,
+                            height: 54,
+                            borderRadius: 27,
+                            backgroundColor: 'rgba(0, 0, 0, 0.55)',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Play size={26} color="#FFFFFF" fill="#FFFFFF" />
+                        </View>
+                      </View>
+                    ) : null}
+                  </TouchableOpacity>
                   <View style={styles.recordedBadge}>
                     <VideoIcon size={12} color="#FFFFFF" style={{ marginRight: 4 }} />
                     <Text style={styles.recordedBadgeText}>{videoDurationSec}s Reply Ready</Text>

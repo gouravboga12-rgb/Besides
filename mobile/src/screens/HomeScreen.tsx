@@ -218,13 +218,28 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         isDemo: false,
       }));
 
+  const sessionShownIdsRef = useRef<Set<string>>(new Set());
+
   const handleRefreshFeed = async () => {
     if (refreshingFeed) return;
     setRefreshingFeed(true);
     try {
-      const live = await fetchLiveFeed(activeTab, selectedTopic, true);
+      const currentId = videos[currentIndex]?.id;
+      if (currentId && !String(currentId).startsWith('deck-')) {
+        sessionShownIdsRef.current.add(currentId);
+      }
+      // If the user has already cycled through the whole catalog, reset history except currentId
+      if (videos.length > 1 && sessionShownIdsRef.current.size >= videos.length) {
+        sessionShownIdsRef.current.clear();
+        if (currentId) sessionShownIdsRef.current.add(currentId);
+      }
+      const demoteList = Array.from(sessionShownIdsRef.current);
+      const live = await fetchLiveFeed(activeTab, selectedTopic, true, demoteList);
       if (Array.isArray(live)) {
-        const mapped = mapLiveVideos(live);
+        let mapped = mapLiveVideos(live);
+        if (mapped.length > 1 && currentId && mapped[0]?.id === currentId) {
+          mapped = [...mapped.slice(1), mapped[0]];
+        }
         setVideos(mapped);
         setCurrentIndex(0);
         setTimeout(() => {
@@ -408,6 +423,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   // Current active index in full-screen vertical feed
   const [currentIndex, setCurrentIndex] = useState(0);
+
+  useEffect(() => {
+    const curId = videos[currentIndex]?.id;
+    if (curId && !String(curId).startsWith('deck-')) {
+      sessionShownIdsRef.current.add(curId);
+    }
+  }, [currentIndex, videos]);
 
   // Deck Mode toggle (triggered by clicking preview card or grid icon)
   const [isDeckMode, setIsDeckMode] = useState(false);
@@ -2001,7 +2023,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     const safeIdx = miniDeckIndex % replyList.length;
     const activeReply = replyList[safeIdx];
     const renderMiniReplyVisual = (replyItem: any, imgStyle: any, blurPx = 0, isActiveMini = false) => {
-      if (isActiveMini && replyItem?.videoUrl) {
+      const activeParentId = reelItem?.id || videos[currentIndex]?.id;
+      const allowMiniStream = !activeParentId || !bufferingById[activeParentId];
+      if (isActiveMini && replyItem?.videoUrl && allowMiniStream) {
         const shouldPlayMini = !isDeckMode && isVisible && appState === 'active' && !hasOverlayModalOpen;
         if (Platform.OS === 'web') {
           return (
@@ -2912,10 +2936,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     fetchVideoReplies(activeVid.id)
       .then((list) => {
         if (!cancelled) {
+          const arr = Array.isArray(list) ? list : [];
           setRepliesByVideoId((prev) => ({
             ...prev,
-            [activeVid.id]: Array.isArray(list) ? list : [],
+            [activeVid.id]: arr,
           }));
+          arr.slice(0, 2).forEach((r: any) => {
+            if (r?.thumbnailUrl && typeof Image.prefetch === 'function') {
+              Image.prefetch(r.thumbnailUrl).catch(() => {});
+            }
+          });
         }
       })
       .catch(() => {
@@ -2931,6 +2961,31 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           prev[activeVid.id] ? { ...prev, [activeVid.id]: false } : prev
         );
       });
+
+    // Prefetch replies & thumbnails for the next 2 reels so swiping shows video comments immediately
+    const upcoming = [videos[currentIndex + 1], videos[currentIndex + 2]].filter(
+      (v) =>
+        v?.id &&
+        !String(v.id).startsWith('deck-') &&
+        (v.commentCount ?? 0) > 0 &&
+        repliesByVideoId[v.id] === undefined
+    );
+    upcoming.forEach((nextVid) => {
+      fetchVideoReplies(nextVid.id)
+        .then((list) => {
+          if (cancelled) return;
+          const arr = Array.isArray(list) ? list : [];
+          setRepliesByVideoId((prev) =>
+            prev[nextVid.id] !== undefined ? prev : { ...prev, [nextVid.id]: arr }
+          );
+          arr.slice(0, 2).forEach((r: any) => {
+            if (r?.thumbnailUrl && typeof Image.prefetch === 'function') {
+              Image.prefetch(r.thumbnailUrl).catch(() => {});
+            }
+          });
+        })
+        .catch(() => {});
+    });
     return () => {
       cancelled = true;
     };

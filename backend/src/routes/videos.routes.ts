@@ -25,6 +25,14 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
     const feedType = (req.query.type as string) || (req.query.feedType as string) || 'for_you';
     const topic = ((req.query.topic as string) || '').trim();
     const randomize = req.query.randomize === '1' || req.query.randomize === 'true';
+    const rawDemoteIds = typeof req.query.demoteIds === 'string' ? req.query.demoteIds : '';
+    const demoteVideoIds = new Set(
+      rawDemoteIds
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean)
+        .slice(0, 60)
+    );
     const currentUserId = req.userId || null;
     const limit = Math.min(40, Math.max(1, parseInt(req.query.limit as string) || 20));
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
@@ -145,8 +153,13 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
     const algo = appConfig.algorithm;
     const rankedRawVideos =
       feedType === 'following' || !affinityProfile
-        ? videos
-        : rankForYouFeed(videos, affinityProfile, algo, followingUserIds, randomize);
+        ? randomize && demoteVideoIds.size > 0
+          ? [
+              ...videos.filter((v) => !demoteVideoIds.has(v.id)),
+              ...videos.filter((v) => demoteVideoIds.has(v.id)),
+            ]
+          : videos
+        : rankForYouFeed(videos, affinityProfile, algo, followingUserIds, randomize, demoteVideoIds);
     const decayRate = 100 / Math.max(1, algo.recencyDecayHours || 48);
 
     const formatted = rankedRawVideos.map((v) => {

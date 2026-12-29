@@ -130,14 +130,19 @@ export const getSyncSocket = (): Socket => {
 export const fetchLiveFeed = async (
   type: 'for_you' | 'following' = 'for_you',
   topic?: string,
-  randomize = false
+  randomize = false,
+  demoteIds?: string[]
 ) => {
+  const cleanDemote = Array.isArray(demoteIds)
+    ? demoteIds.map((id) => String(id).trim()).filter(Boolean).slice(0, 40)
+    : [];
   const res = await api.get(`/videos/feed`, {
     params: {
       type,
       limit: 30,
       ...(topic && topic !== 'All' ? { topic } : {}),
       ...(randomize ? { randomize: '1' } : {}),
+      ...(cleanDemote.length > 0 ? { demoteIds: cleanDemote.join(',') } : {}),
       _t: Date.now(),
     },
   });
