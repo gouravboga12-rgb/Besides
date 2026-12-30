@@ -111,6 +111,7 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
   const [loggedInAdminEmail, setLoggedInAdminEmail] = useState<string | null>(null);
   const [activeNav, setActiveNav] = useState<AdminNavId>('dashboard');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [pendingInspectUserId, setPendingInspectUserId] = useState<string | null>(null);
 
   // Centralized Platform State (live backend only — zero dummy records)
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
@@ -407,6 +408,8 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
           {activeNav === 'users' && (
             <UsersView
               users={users}
+              initialInspectUserId={pendingInspectUserId}
+              onConsumedInspectUser={() => setPendingInspectUserId(null)}
               onUpdateStatus={async (userId: string, status: UserStatus) => {
                 setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, status } : u)));
                 addAudit(`Changed user status to ${status}`, userId);
@@ -564,6 +567,10 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
             <ReportsComplaintsView
               complaints={complaints}
               onOpenUserSection={() => setActiveNav('users')}
+              onInspectOwner={(userId: string) => {
+                setPendingInspectUserId(userId);
+                setActiveNav('users');
+              }}
               onUpdateComplaint={(id: string, status: AdminComplaint['status'], note: string) => {
                 setComplaints((prev) =>
                   prev.map((c) => (c.id === id ? { ...c, status, resolutionNote: note } : c))

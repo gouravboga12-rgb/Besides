@@ -807,7 +807,8 @@ export const ReportsComplaintsView: React.FC<{
   complaints: AdminComplaint[];
   onUpdateComplaint: (id: string, status: AdminComplaint['status'], note: string) => void;
   onOpenUserSection?: () => void;
-}> = ({ complaints, onUpdateComplaint, onOpenUserSection }) => {
+  onInspectOwner?: (userId: string) => void;
+}> = ({ complaints, onUpdateComplaint, onOpenUserSection, onInspectOwner }) => {
   const [filter, setFilter] = useState<'all' | 'open' | 'warned' | 'suspended' | 'resolved'>('all');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'VIDEO' | 'USER' | 'REPLY' | 'COMMENT' | 'MESSAGE'>('ALL');
   const [searchQ, setSearchQ] = useState('');
@@ -823,6 +824,27 @@ export const ReportsComplaintsView: React.FC<{
   } | null>(null);
   const [actionNote, setActionNote] = useState('');
   const [toast, setToast] = useState('');
+  const [copiedOwnerId, setCopiedOwnerId] = useState(false);
+
+  const handleCopyOwnerId = async (id: string) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(id);
+      }
+      setCopiedOwnerId(true);
+      setTimeout(() => setCopiedOwnerId(false), 1800);
+    } catch {}
+  };
+
+  const handleOpenOwnerProfile = (username: string) => {
+    if (typeof window !== 'undefined') {
+      window.open(
+        `https://besides.co.in/@${encodeURIComponent(username)}`,
+        '_blank',
+        'noopener,noreferrer'
+      );
+    }
+  };
 
   const loadReports = async () => {
     try {
@@ -969,7 +991,7 @@ export const ReportsComplaintsView: React.FC<{
         ) : (
           filtered.map((c) => {
             const st = statusColors[c.status] || statusColors.open;
-            const isClosed = c.status === 'resolved';
+            const removeLabel = c.targetType === 'VIDEO' ? 'Remove Video' : 'Remove Content';
             return (
               <View key={c.id} style={adminStyles.rowItem}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 220, maxWidth: '100%' }}>
@@ -1020,73 +1042,69 @@ export const ReportsComplaintsView: React.FC<{
                   {c.targetOwner ? (
                     <TouchableOpacity style={adminStyles.smallBtn} onPress={() => setOwnerModalReport(c)}>
                       <Eye size={13} color="#FFFFFF" />
-                      <Text style={adminStyles.smallBtnText}>Owner</Text>
+                      <Text style={adminStyles.smallBtnText}>Owner Details</Text>
                     </TouchableOpacity>
                   ) : null}
-                  {!isClosed && (
-                    <>
-                      <TouchableOpacity
-                        style={adminStyles.smallBtn}
-                        onPress={() =>
-                          setConfirmAction({
-                            id: c.id,
-                            action: 'WARN',
-                            localStatus: 'warned',
-                            label: 'Issue Official Warning',
-                            defaultNote: 'Official warning sent to user',
-                          })
-                        }
-                      >
-                        <AlertTriangle size={13} color="#FBBF24" />
-                        <Text style={adminStyles.smallBtnText}>Warn</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[adminStyles.smallBtn, { borderColor: 'rgba(239, 68, 68, 0.45)' }]}
-                        onPress={() =>
-                          setConfirmAction({
-                            id: c.id,
-                            action: 'REMOVE_CONTENT',
-                            localStatus: 'resolved',
-                            label: 'Remove Reported Content',
-                            defaultNote: 'Reported content removed by moderation',
-                          })
-                        }
-                      >
-                        <Trash2 size={13} color="#F87171" />
-                        <Text style={adminStyles.smallBtnText}>Remove</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={adminStyles.smallBtn}
-                        onPress={() =>
-                          setConfirmAction({
-                            id: c.id,
-                            action: 'SUSPEND',
-                            localStatus: 'suspended',
-                            label: 'Suspend User Account',
-                            defaultNote: 'Account suspended for violation',
-                          })
-                        }
-                      >
-                        <Ban size={13} color="#F87171" />
-                        <Text style={adminStyles.smallBtnText}>Suspend</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={adminStyles.smallBtn}
-                        onPress={() =>
-                          setConfirmAction({
-                            id: c.id,
-                            action: 'RESOLVE',
-                            localStatus: 'resolved',
-                            label: 'Mark Report Resolved',
-                            defaultNote: 'Reviewed and closed',
-                          })
-                        }
-                      >
-                        <CheckCircle2 size={13} color={darkPalette.success} />
-                        <Text style={adminStyles.smallBtnText}>Resolve</Text>
-                      </TouchableOpacity>
-                    </>
-                  )}
+                  <TouchableOpacity
+                    style={adminStyles.smallBtn}
+                    onPress={() =>
+                      setConfirmAction({
+                        id: c.id,
+                        action: 'WARN',
+                        localStatus: 'warned',
+                        label: 'Issue Official Warning',
+                        defaultNote: 'Official warning sent to user',
+                      })
+                    }
+                  >
+                    <AlertTriangle size={13} color="#FBBF24" />
+                    <Text style={adminStyles.smallBtnText}>Warn</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[adminStyles.smallBtn, { borderColor: 'rgba(239, 68, 68, 0.45)' }]}
+                    onPress={() =>
+                      setConfirmAction({
+                        id: c.id,
+                        action: 'REMOVE_CONTENT',
+                        localStatus: 'resolved',
+                        label: removeLabel,
+                        defaultNote: 'Reported content removed by moderation',
+                      })
+                    }
+                  >
+                    <Trash2 size={13} color="#F87171" />
+                    <Text style={adminStyles.smallBtnText}>{removeLabel}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={adminStyles.smallBtn}
+                    onPress={() =>
+                      setConfirmAction({
+                        id: c.id,
+                        action: 'SUSPEND',
+                        localStatus: 'suspended',
+                        label: 'Suspend User Account',
+                        defaultNote: 'Account suspended for violation',
+                      })
+                    }
+                  >
+                    <Ban size={13} color="#F87171" />
+                    <Text style={adminStyles.smallBtnText}>Suspend</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={adminStyles.smallBtn}
+                    onPress={() =>
+                      setConfirmAction({
+                        id: c.id,
+                        action: 'RESOLVE',
+                        localStatus: 'resolved',
+                        label: 'Mark Report Resolved',
+                        defaultNote: 'Reviewed and closed',
+                      })
+                    }
+                  >
+                    <CheckCircle2 size={13} color={darkPalette.success} />
+                    <Text style={adminStyles.smallBtnText}>Resolve</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
             );
@@ -1180,18 +1198,44 @@ export const ReportsComplaintsView: React.FC<{
                 Status: {String(ownerModalReport.targetOwner.status || 'active').toUpperCase()} • Warnings: {ownerModalReport.targetOwner.warningCount ?? 0}
               </Text>
             </View>
-            {onOpenUserSection ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
               <TouchableOpacity
                 style={adminStyles.primarySmallBtn}
                 onPress={() => {
-                  setOwnerModalReport(null);
-                  onOpenUserSection();
+                  const username = ownerModalReport.targetOwner.username;
+                  if (username) handleOpenOwnerProfile(username);
                 }}
               >
                 <Eye size={14} color="#FFFFFF" />
-                <Text style={adminStyles.smallBtnText}>Open in Users Management</Text>
+                <Text style={adminStyles.smallBtnText}>
+                  Open @{ownerModalReport.targetOwner.username}'s Profile ↗
+                </Text>
               </TouchableOpacity>
-            ) : null}
+              {(onInspectOwner || onOpenUserSection) ? (
+                <TouchableOpacity
+                  style={adminStyles.smallBtn}
+                  onPress={() => {
+                    const ownerId = ownerModalReport.targetOwner.id;
+                    setOwnerModalReport(null);
+                    if (onInspectOwner && ownerId) {
+                      onInspectOwner(ownerId);
+                    } else if (onOpenUserSection) {
+                      onOpenUserSection();
+                    }
+                  }}
+                >
+                  <Text style={adminStyles.smallBtnText}>View Activity Ledger</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity
+                style={adminStyles.smallBtn}
+                onPress={() => handleCopyOwnerId(ownerModalReport.targetOwner.id)}
+              >
+                <Text style={adminStyles.smallBtnText}>
+                  {copiedOwnerId ? 'Copied! ✓' : 'Copy ID'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       )}

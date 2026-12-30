@@ -266,7 +266,9 @@ export const DashboardView: React.FC<{
 export const UsersView: React.FC<{
   users: AdminUserRecord[];
   onUpdateStatus: (userId: string, status: UserStatus) => void;
-}> = ({ users, onUpdateStatus }) => {
+  initialInspectUserId?: string | null;
+  onConsumedInspectUser?: () => void;
+}> = ({ users, onUpdateStatus, initialInspectUserId, onConsumedInspectUser }) => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'active' | 'suspended' | 'blocked' | 'reported'>('all');
   const [inspectUser, setInspectUser] = useState<AdminUserRecord | null>(null);
@@ -276,6 +278,15 @@ export const UsersView: React.FC<{
   const [copiedId, setCopiedId] = useState(false);
   const [impersonating, setImpersonating] = useState(false);
   const [actionToast, setActionToast] = useState('');
+
+  useEffect(() => {
+    if (!initialInspectUserId || users.length === 0) return;
+    const found = users.find((u) => u.id === initialInspectUserId);
+    if (found) {
+      void openUserDetails(found);
+      onConsumedInspectUser?.();
+    }
+  }, [initialInspectUserId, users]);
 
   const openUserDetails = async (u: AdminUserRecord) => {
     setInspectUser(u);

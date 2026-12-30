@@ -74,6 +74,11 @@ const MainNavigator: React.FC = () => {
   const [followRefreshKey, setFollowRefreshKey] = useState(0);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const hasAutoCheckedLocRef = useRef(false);
+  const isDirectProfileUrlRef = useRef(
+    Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      /^\/@([A-Za-z0-9._-]+)$/.test(window.location.pathname)
+  );
   const [lastMessageEvent, setLastMessageEvent] = useState<{
     conversationId: string;
     text: string;
@@ -136,7 +141,7 @@ const MainNavigator: React.FC = () => {
       if (pathMatch && pathMatch[1]) {
         const handle = pathMatch[1];
         api
-          .get(`/users/profile/${encodeURIComponent(handle)}`)
+          .get(`/users/${encodeURIComponent(handle)}`)
           .then((res) => {
             const targetId = res.data?.user?.id || res.data?.profile?.id;
             if (targetId) {
@@ -190,10 +195,11 @@ const MainNavigator: React.FC = () => {
     if (user || isGoogleSession) {
       wasAuthenticatedRef.current = true;
       if (
-        currentScreen === 'splash' ||
-        currentScreen === 'login' ||
-        currentScreen === 'register' ||
-        currentScreen === 'forgot_password'
+        !isDirectProfileUrlRef.current &&
+        (currentScreen === 'splash' ||
+          currentScreen === 'login' ||
+          currentScreen === 'register' ||
+          currentScreen === 'forgot_password')
       ) {
         setCurrentScreen('main');
       }
@@ -272,7 +278,7 @@ const MainNavigator: React.FC = () => {
         <SplashScreen
           onGetStarted={() => setCurrentScreen('register')}
           onLogin={() => setCurrentScreen('login')}
-          autoTransition={true}
+          autoTransition={!isDirectProfileUrlRef.current}
         />
       </MobileFrame>
     );
