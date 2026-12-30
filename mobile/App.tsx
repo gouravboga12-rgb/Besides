@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Platform, Linking, StatusBar } from 'react-native';
+import { AppState, View, Text, TouchableOpacity, StyleSheet, Platform, Linking, StatusBar } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Bell, X } from 'lucide-react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from './src/theme/ThemeContext';
@@ -10,7 +11,7 @@ import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { LocationPickerModal } from './src/components/LocationPickerModal';
 import { AdminApp } from './src/admin/AdminApp';
 import { chatApi } from './src/services/chatApi';
-import api, { fetchAppConfig, getSyncSocket } from './src/services/api';
+import api, { fetchAppConfig, fetchNotifications, getSyncSocket } from './src/services/api';
 import { reverseGeocodeCoords } from './src/utils/location';
 import { playInAppNotificationFeedback } from './src/utils/notificationSound';
 
@@ -54,6 +55,34 @@ const isVersionOlder = (current: string, min: string) => {
     if ((c[i] || 0) > (m[i] || 0)) return false;
   }
   return false;
+};
+
+const LAST_ALERTED_NOTIF_PREFIX = 'besides_last_alerted_notif_';
+
+const getLastAlertedNotifMs = async (userId: string): Promise<number> => {
+  const key = `${LAST_ALERTED_NOTIF_PREFIX}${userId}`;
+  const fallback = Date.now() - 24 * 60 * 60 * 1000;
+  try {
+    const raw =
+      Platform.OS === 'web' && typeof window !== 'undefined'
+        ? window.localStorage.getItem(key)
+        : await AsyncStorage.getItem(key);
+    const parsed = raw ? Number(raw) : NaN;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const setLastAlertedNotifMs = async (userId: string, ts: number): Promise<void> => {
+  const key = `${LAST_ALERTED_NOTIF_PREFIX}${userId}`;
+  try {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.localStorage.setItem(key, String(ts));
+    } else {
+      await AsyncStorage.setItem(key, String(ts));
+    }
+  } catch {}
 };
 
 const MainNavigator: React.FC = () => {
@@ -157,6 +186,15 @@ const MainNavigator: React.FC = () => {
     } catch {}
   }, []);
 
+  const showNotificationBanner = (title: string, body: string, playSound = true) => {
+    setInAppToast({ title, body });
+    if (playSound) {
+      void playInAppNotificationFeedback();
+    }
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setInAppToast(null), 5000);
+  };
+
   // Real-time Socket.IO notification toast with chime & vibration on Android APK, iOS & Web
   useEffect(() => {
     if (!user?.id) return;
@@ -167,12 +205,12 @@ const MainNavigator: React.FC = () => {
     };
     const handleNotif = (payload: any) => {
       if (!payload?.title) return;
-      setInAppToast({ title: String(payload.title), body: String(payload.body || '') });
-      if (payload.playSound !== false) {
-        void playInAppNotificationFeedback();
-      }
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = setTimeout(() => setInAppToast(null), 5000);
+      showNotificationBanner(
+        String(payload.title),
+        String(payload.body || ''),
+        payload.playSound !== false
+      );
+      void setLastAlertedNotifMs(user.id, Date.now());
     };
     joinUserRoom();
     sock.on('connect', joinUserRoom);
@@ -183,6 +221,73 @@ const MainNavigator: React.FC = () => {
       if (toastTimerRef.current) {
         clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
+      }
+    };
+  }, [user?.id]);
+
+  // Deliver missed unread notifications on app open & whenever returning to foreground
+  useEffect(() => {
+    if (!user?.id) return;
+    const userId = user.id;
+    let isMounted = true;
+    let checking = false;
+
+    const checkMissedNotifications = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const list = await fetchNotifications();
+        if (!isMounted || !Array.isArray(list) || list.length === 0) return;
+        const lastMs = await getLastAlertedNotifMs(userId);
+        const unseen = list.filter(
+          (n: any) =>
+            !n.isRead &&
+            n.createdAt &&
+            new Date(n.createdAt).getTime() > lastMs
+        );
+        if (unseen.length > 0) {
+          const newest = unseen[0];
+          const newestMs = Math.max(
+            ...unseen.map((n: any) => new Date(n.createdAt).getTime())
+          );
+          await setLastAlertedNotifMs(userId, newestMs);
+          if (!isMounted) return;
+          const title =
+            unseen.length > 1
+              ? `${newest.title || 'New Notification'} (+${unseen.length - 1} more)`
+              : String(newest.title || 'New Notification');
+          showNotificationBanner(title, String(newest.body || ''), true);
+        }
+      } catch {
+        // Ignore transient network errors
+      } finally {
+        checking = false;
+      }
+    };
+
+    const initTimer = setTimeout(() => {
+      void checkMissedNotifications();
+    }, 600);
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void checkMissedNotifications();
+      }
+    });
+
+    const onWebFocus = () => {
+      void checkMissedNotifications();
+    };
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.addEventListener('focus', onWebFocus);
+    }
+
+    return () => {
+      isMounted = false;
+      clearTimeout(initTimer);
+      appStateSub.remove();
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.removeEventListener('focus', onWebFocus);
       }
     };
   }, [user?.id]);
