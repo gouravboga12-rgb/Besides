@@ -45,6 +45,7 @@ import {
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import api, { API_BASE_URL, ensureMusicTrack, fetchChallenges, fetchMusicTracks, getAuthToken, presignReelUpload, publishReel, resolveMusicStreamUrl, uploadToPresignedUrlWithRetry } from '../services/api';
+import { compressVideoForUpload } from '../utils/videoCompression';
 import { LocationAutocompleteField, SelectedLocationValue } from '../components/LocationAutocompleteField';
 import { MusicPickerModal, MusicTrackItem } from '../components/MusicPickerModal';
 import { GradientPlayIcon } from '../components/GradientPlayIcon';
@@ -844,7 +845,14 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
       let contentType = capturedMediaType === 'image' ? 'image/jpeg' : 'video/mp4';
 
       if (!isExternalUrl) {
-        const nativeUploadTarget = Platform.OS !== 'web' && !videoFile && videoUri ? videoUri : null;
+        let nativeUploadTarget = Platform.OS !== 'web' && !videoFile && videoUri ? videoUri : null;
+        if (nativeUploadTarget && capturedMediaType === 'video') {
+          setUploadProgress(15);
+          nativeUploadTarget = await compressVideoForUpload(nativeUploadTarget, (frac) =>
+            setUploadProgress(15 + Math.round(frac * 22))
+          );
+          setUploadProgress(38);
+        }
         if (!nativeUploadTarget) {
           blobToUpload = videoFile || (await (await fetch(videoUri)).blob());
         }

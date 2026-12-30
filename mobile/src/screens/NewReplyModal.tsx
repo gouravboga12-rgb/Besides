@@ -33,6 +33,7 @@ import {
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { postVideoReply, presignReelUpload, uploadToPresignedUrlWithRetry } from '../services/api';
+import { compressVideoForUpload } from '../utils/videoCompression';
 import { UploadProgressButton } from '../components/UploadProgressButton';
 import { MobileModal } from '../components/MobileModal';
 
@@ -426,8 +427,8 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
       });
 
       const recorder = chosenMime
-        ? new MediaRecorder(stream, { mimeType: chosenMime })
-        : new MediaRecorder(stream);
+        ? new MediaRecorder(stream, { mimeType: chosenMime, videoBitsPerSecond: 1_500_000 })
+        : new MediaRecorder(stream, { videoBitsPerSecond: 1_500_000 });
       mediaRecorderRef.current = recorder;
 
       recorder.ondataavailable = (ev) => {
@@ -572,22 +573,29 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
 
     isSubmittingRef.current = true;
     setIsSubmitting(true);
-    setReplyUploadProgress(15);
+    setReplyUploadProgress(5);
     try {
       const safeDuration = Math.max(1, Math.min(60, videoDurationSec || 5));
       const safeCaption = caption.trim() || 'Video Reply';
+      const uploadSourceUri =
+        Platform.OS !== 'web' && recordedVideoUri
+          ? await compressVideoForUpload(recordedVideoUri, (frac) =>
+              setReplyUploadProgress(5 + Math.round(frac * 28))
+            )
+          : recordedVideoUri;
+      setReplyUploadProgress(35);
 
       let res: any = null;
       let uploadedViaPresign = false;
 
       // Fast direct-to-S3 presigned upload (bypasses proxy size limits & speeds up 60s uploads)
       try {
-        const nativeReplyUri = Platform.OS !== 'web' ? recordedVideoUri : null;
+        const nativeReplyUri = Platform.OS !== 'web' ? uploadSourceUri : null;
         const videoBlob = nativeReplyUri
           ? null
           : Platform.OS === 'web' && selectedVideoFile
             ? selectedVideoFile
-            : await (await fetch(recordedVideoUri)).blob();
+            : await (await fetch(uploadSourceUri)).blob();
         const mime = videoBlob?.type || (Platform.OS === 'web' ? 'video/webm' : 'video/mp4');
         const presign = await presignReelUpload(mime, 'image/jpeg');
 
@@ -603,7 +611,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
             vidUploadUrl,
             nativeReplyUri || (videoBlob as Blob | File),
             vidMime,
-            (fraction) => setReplyUploadProgress(40 + Math.round(fraction * 45))
+            (fraction) => setReplyUploadProgress(40 + Math.round(fraction * 50))
           );
           if (putVideo.ok) {
             let uploadedThumbUrl: string | null = null;
@@ -1046,15 +1054,17 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                       >
                         <View
                           style={{
-                            width: 54,
-                            height: 54,
-                            borderRadius: 27,
-                            backgroundColor: 'rgba(0, 0, 0, 0.55)',
+                            width: 56,
+                            height: 56,
+                            borderRadius: 28,
+                            backgroundColor: 'rgba(11, 8, 20, 0.72)',
+                            borderWidth: 1.5,
+                            borderColor: 'rgba(224, 40, 125, 0.65)',
                             alignItems: 'center',
                             justifyContent: 'center',
                           }}
                         >
-                          <Play size={26} color="#FFFFFF" fill="#FFFFFF" />
+                          <Play size={26} color={colors.primary} fill={colors.primary} />
                         </View>
                       </View>
                     ) : null}

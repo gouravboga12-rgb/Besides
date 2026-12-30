@@ -2752,7 +2752,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {/* Top Bar on Active Card (avatar + ↩ @creator + 2x2 Grid + Mute) */}
           {isActive && (
             <View style={styles.deckCardTopBar}>
-              <View style={styles.deckCardUserRow}>
+              <View style={[styles.deckCardUserRow, { flex: 1, minWidth: 0, marginRight: 8 }]}>
                 <TouchableOpacity
                   onPress={() => {
                     if (deckSource === 'comments') {
@@ -2762,7 +2762,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     }
                   }}
                   activeOpacity={0.7}
-                  style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 4 }}
+                  style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 4, flexShrink: 0 }}
                 >
                   {item.user?.avatarUrl ? (
                     <Image source={{ uri: item.user.avatarUrl }} style={styles.deckCardTopAvatar} />
@@ -2773,12 +2773,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <TouchableOpacity
                   onPress={() => onOpenProfile && onOpenProfile(item.user.username)}
                   activeOpacity={0.7}
+                  style={{ flexShrink: 1, minWidth: 0 }}
                 >
-                  <Text style={styles.deckCardUsername}>@{item.user.username}</Text>
+                  <Text
+                    style={styles.deckCardUsername}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    @{item.user.username}
+                  </Text>
                 </TouchableOpacity>
               </View>
 
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 0 }}>
                 {/* Delete Video Comment (available to reply author AND parent reel owner) */}
                 {deckSource === 'comments' &&
                   authUser?.id &&
@@ -2788,7 +2795,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       style={[
                         styles.deckCardMuteBtn,
                         {
-                          marginRight: 8,
+                          marginRight: 6,
                           backgroundColor: 'rgba(239, 68, 68, 0.82)',
                           borderColor: 'rgba(255, 255, 255, 0.25)',
                         },
