@@ -1,5 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
+  Animated,
+  PanResponder,
+  Platform,
   View,
   Text,
   StyleSheet,
@@ -22,6 +25,7 @@ import {
   X,
   BellOff,
   MapPin,
+  Trash2,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -47,6 +51,72 @@ const formatRelativeTime = (iso?: string) => {
   const diffHr = Math.floor(diffMin / 60);
   if (diffHr < 24) return `${diffHr}h`;
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+};
+
+const SwipeableChatRow: React.FC<{
+  onDeleteRequest: () => void;
+  children: React.ReactNode;
+}> = ({ onDeleteRequest, children }) => {
+  const translateX = useRef(new Animated.Value(0)).current;
+  const offset = useRef(0);
+
+  const reset = () => {
+    offset.current = 0;
+    Animated.spring(translateX, { toValue: 0, useNativeDriver: true, bounciness: 5 }).start();
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_evt, gesture) =>
+        Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
+      onPanResponderMove: (_evt, gesture) => {
+        const next = Math.min(0, Math.max(-100, offset.current + gesture.dx));
+        translateX.setValue(next);
+      },
+      onPanResponderRelease: (_evt, gesture) => {
+        const finalX = Math.min(0, Math.max(-100, offset.current + gesture.dx));
+        if (finalX < -42) {
+          offset.current = -84;
+          Animated.spring(translateX, { toValue: -84, useNativeDriver: true, bounciness: 4 }).start();
+        } else {
+          reset();
+        }
+      },
+      onPanResponderTerminate: reset,
+    })
+  ).current;
+
+  return (
+    <View style={{ position: 'relative', overflow: 'hidden' }}>
+      <View
+        style={{
+          position: 'absolute',
+          top: 0,
+          bottom: 0,
+          right: 0,
+          width: 86,
+          backgroundColor: '#EF4444',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <TouchableOpacity
+          onPress={() => {
+            reset();
+            onDeleteRequest();
+          }}
+          style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', gap: 2 }}
+          activeOpacity={0.8}
+        >
+          <Trash2 size={17} color="#FFFFFF" />
+          <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '800' }}>Delete</Text>
+        </TouchableOpacity>
+      </View>
+      <Animated.View style={{ transform: [{ translateX }] }} {...panResponder.panHandlers}>
+        {children}
+      </Animated.View>
+    </View>
+  );
 };
 
 export const ChatScreen: React.FC<ChatScreenProps> = ({
@@ -82,6 +152,24 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const [selectedGroupMembers, setSelectedGroupMembers] = useState<ChatUserSummary[]>([]);
   const [composeError, setComposeError] = useState('');
   const [creatingConv, setCreatingConv] = useState(false);
+  const [deleteTargetConv, setDeleteTargetConv] = useState<any | null>(null);
+  const [deletingConv, setDeletingConv] = useState(false);
+
+  const handleConfirmDeleteConversation = async () => {
+    if (!deleteTargetConv || deletingConv) return;
+    setDeletingConv(true);
+    try {
+      await chatApi.deleteConversation(deleteTargetConv.id);
+      setConversations((prev) => prev.filter((c) => c.id !== deleteTargetConv.id));
+      saveCachedConversations(
+        user?.id,
+        conversations.filter((c) => c.id !== deleteTargetConv.id)
+      );
+    } catch {} finally {
+      setDeletingConv(false);
+      setDeleteTargetConv(null);
+    }
+  };
 
   const loadConversations = useCallback(async () => {
     if (!user?.id) return;
@@ -435,13 +523,20 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               const timeStr = formatRelativeTime(item.lastMessage?.createdAt || item.lastMessageAt);
 
               return (
-                <TouchableOpacity
+                <SwipeableChatRow
                   key={item.id}
+                  onDeleteRequest={() => setDeleteTargetConv(item)}
+                >
+                <TouchableOpacity
                   style={[
                     styles.chatRow,
-                    { borderBottomColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)' },
+                    {
+                      backgroundColor: colors.background,
+                      borderBottomColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)',
+                    },
                   ]}
                   onPress={() => onOpenConversation(item)}
+                  onLongPress={() => setDeleteTargetConv(item)}
                   activeOpacity={0.75}
                 >
                   <View style={styles.avatarWrap}>
@@ -503,20 +598,65 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                     {timeStr ? (
                       <Text style={[styles.timeText, { color: colors.textMuted }]}>{timeStr}</Text>
                     ) : null}
-                    {item.unreadCount > 0 ? (
-                      <View style={[styles.unreadBadge, { backgroundColor: colors.primary }]}>
-                        <Text style={styles.unreadBadgeText}>
-                          {item.unreadCount > 99 ? '99+' : item.unreadCount}
-                        </Text>
-                      </View>
-                    ) : null}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      {item.unreadCount > 0 ? (
+                        <View style={[styles.unreadBadge, { backgroundColor: colors.primary }]}>
+                          <Text style={styles.unreadBadgeText}>
+                            {item.unreadCount > 99 ? '99+' : item.unreadCount}
+                          </Text>
+                        </View>
+                      ) : null}
+                      {Platform.OS === 'web' && (
+                        <TouchableOpacity
+                          onPress={(e) => {
+                            e.stopPropagation?.();
+                            setDeleteTargetConv(item);
+                          }}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Trash2 size={14} color={colors.textMuted} />
+                        </TouchableOpacity>
+                      )}
+                    </View>
                   </View>
                 </TouchableOpacity>
+                </SwipeableChatRow>
               );
             })}
           </View>
         )}
       </ScrollView>
+
+      {/* Delete Chat Confirmation Modal */}
+      <MobileModal
+        visible={Boolean(deleteTargetConv)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDeleteTargetConv(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Delete Chat?</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13.5, marginBottom: 16 }}>
+              Delete your conversation with {deleteTargetConv?.name || 'this user'}?
+            </Text>
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setDeleteTargetConv(null)}>
+                <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryModalBtn, { backgroundColor: '#EF4444', opacity: deletingConv ? 0.6 : 1 }]}
+                disabled={deletingConv}
+                onPress={handleConfirmDeleteConversation}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>
+                  {deletingConv ? 'Deleting...' : 'Delete'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </MobileModal>
 
       {/* "Your Note" Composer Modal */}
       <MobileModal visible={showNoteModal} transparent animationType="fade" onRequestClose={() => setShowNoteModal(false)}>

@@ -835,16 +835,14 @@ router.get(
 
       const blockedSet = await getBlockedUserIds(viewerId);
       const blockedList = Array.from(blockedSet);
+      if (blockedList.includes(targetUser.id)) {
+        return res.json({ success: true, replies: [] });
+      }
 
       const replies = await prisma.videoReply.findMany({
         where: {
-          OR: [
-            // 1. Video comments posted by target user (on others' videos or own videos)
-            { userId: targetUser.id },
-            // 2. Video comments posted by others on target user's videos
-            { comment: { video: { userId: targetUser.id } } },
-          ],
-          ...(blockedList.length > 0 ? { userId: { notIn: blockedList } } : {}),
+          // Only video comments authored by this profile user
+          userId: targetUser.id,
         },
         orderBy: { createdAt: 'desc' },
         take: 40,

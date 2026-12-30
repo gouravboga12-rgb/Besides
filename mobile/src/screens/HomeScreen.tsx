@@ -1710,6 +1710,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </TouchableOpacity>
         )}
 
+        {/* Top-Left Views Count Frosted Glass Pill */}
+        {!isDeckMode && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 64,
+              left: 16,
+              zIndex: 25,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              backgroundColor: 'rgba(15, 11, 26, 0.62)',
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.14)',
+              borderRadius: 16,
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+            }}
+          >
+            <Eye size={13} color="#FFFFFF" />
+            <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+              {(item.viewCount ?? 0) > 999
+                ? `${((item.viewCount ?? 0) / 1000).toFixed(1)}K`
+                : item.viewCount ?? 0}
+            </Text>
+          </View>
+        )}
+
         {/* Floating Mute Button (Hidden in deck mode so background is clean) */}
         {!isDeckMode && (
           <TouchableOpacity
@@ -1925,8 +1954,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               )}
             </TouchableOpacity>
 
-            {/* Music & Views Row */}
-            <View style={[styles.musicRow, { justifyContent: 'space-between', paddingRight: 4 }]}>
+            {/* Music Row */}
+            <View style={styles.musicRow}>
               <TouchableOpacity
                 activeOpacity={0.75}
                 onPress={() => {
@@ -1956,12 +1985,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     : `Original Audio • @${item.user?.username || 'besides'}`}
                 </Text>
               </TouchableOpacity>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Eye size={11} color="#CBD5E1" />
-                <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
-                  {item.viewCount ?? 0}
-                </Text>
-              </View>
             </View>
           </View>
 

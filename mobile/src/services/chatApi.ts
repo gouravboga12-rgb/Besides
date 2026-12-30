@@ -176,6 +176,11 @@ export const chatApi = {
     return res.data?.message;
   },
 
+  deleteConversation: async (conversationId: string) => {
+    const res = await api.delete(`/chat/conversations/${encodeURIComponent(conversationId)}`);
+    return res.data;
+  },
+
   markDelivered: async (conversationId: string) => {
     await api.post(`/chat/${conversationId}/delivered`);
   },

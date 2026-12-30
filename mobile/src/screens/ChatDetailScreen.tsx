@@ -109,6 +109,9 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
   const [replyTo, setReplyTo] = useState<any | null>(null);
   const [editingMsg, setEditingMsg] = useState<any | null>(null);
   const [actionMsg, setActionMsg] = useState<any | null>(null);
+  const [confirmDeleteMsg, setConfirmDeleteMsg] = useState<any | null>(null);
+  const [confirmDeleteChat, setConfirmDeleteChat] = useState(false);
+  const [deletingChat, setDeletingChat] = useState(false);
 
   // Media Attachment & Voice Recording
   const [pendingMedia, setPendingMedia] = useState<{
@@ -140,7 +143,7 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
   const scrollToBottom = (animated = false) => {
     const run = () => {
       try {
-        flatListRef.current?.scrollToEnd({ animated });
+        flatListRef.current?.scrollToOffset({ offset: 0, animated });
       } catch {}
     };
     run();
@@ -149,6 +152,8 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
     }
     setTimeout(run, 60);
   };
+
+  const invertedMessages = React.useMemo(() => [...messages].reverse(), [messages]);
 
   useEffect(() => {
     hasDoneInitialScrollRef.current = false;
@@ -599,11 +604,28 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
 
   const handleDeleteMsg = async (msg: any) => {
     setActionMsg(null);
+    setConfirmDeleteMsg(null);
     try {
       const deleted = await chatApi.deleteMessage(msg.id);
       if (deleted) mergeAndCacheMessages([deleted]);
     } catch (err: any) {
       setErrorBanner(err?.response?.data?.message || 'Could not delete message');
+    }
+  };
+
+  const handleConfirmDeleteChat = async () => {
+    if (deletingChat) return;
+    setDeletingChat(true);
+    try {
+      await chatApi.deleteConversation(convId);
+      setConfirmDeleteChat(false);
+      setShowInfoModal(false);
+      onBack();
+    } catch (err: any) {
+      setErrorBanner(err?.response?.data?.message || 'Could not delete conversation');
+      setConfirmDeleteChat(false);
+    } finally {
+      setDeletingChat(false);
     }
   };
 
@@ -786,40 +808,20 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
       <View style={{ flex: 1, position: 'relative' }}>
       <FlatList
         ref={flatListRef}
-        data={messages}
+        data={invertedMessages}
+        inverted
         keyExtractor={(item) => item.id || item.clientMessageId}
         style={styles.messagesList}
-        contentContainerStyle={{ paddingBottom: 14 }}
+        contentContainerStyle={{ paddingTop: 14, paddingBottom: 8 }}
         showsVerticalScrollIndicator={false}
-        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-        onLayout={() => {
-          if (!hasDoneInitialScrollRef.current && messages.length > 0 && !isLoadingOlderRef.current) {
-            scrollToBottom(false);
-            hasDoneInitialScrollRef.current = true;
-          }
-        }}
-        onContentSizeChange={() => {
-          if (isLoadingOlderRef.current) return;
-          if (!hasDoneInitialScrollRef.current || isNearBottomRef.current) {
-            const shouldAnimate = hasDoneInitialScrollRef.current;
-            flatListRef.current?.scrollToEnd({ animated: shouldAnimate });
-            if (messages.length > 0 && !hasDoneInitialScrollRef.current) {
-              if (typeof requestAnimationFrame === 'function') {
-                requestAnimationFrame(() => flatListRef.current?.scrollToEnd({ animated: false }));
-              }
-              hasDoneInitialScrollRef.current = true;
-            }
-          }
-        }}
         scrollEventThrottle={100}
         onScroll={(e) => {
-          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-          const distFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
-          const near = distFromBottom < 120;
+          const { contentOffset } = e.nativeEvent;
+          const near = contentOffset.y < 120;
           isNearBottomRef.current = near;
           setShowScrollToBottom(!near && messages.length > 6);
         }}
-        ListHeaderComponent={
+        ListFooterComponent={
           hasMore ? (
             <TouchableOpacity onPress={loadOlder} style={styles.loadOlderBtn} disabled={loadingOlder}>
               {loadingOlder ? (
@@ -1097,7 +1099,14 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
             ) : null}
 
             {(actionMsg?.senderId === user?.id || isGroupAdmin) && (
-              <TouchableOpacity style={styles.actionRow} onPress={() => handleDeleteMsg(actionMsg)}>
+              <TouchableOpacity
+                style={styles.actionRow}
+                onPress={() => {
+                  const target = actionMsg;
+                  setActionMsg(null);
+                  setConfirmDeleteMsg(target);
+                }}
+              >
                 <Trash2 size={18} color="#EF4444" />
                 <Text style={[styles.actionText, { color: '#EF4444' }]}>Delete Message</Text>
               </TouchableOpacity>
@@ -1133,12 +1142,24 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
             </TouchableOpacity>
 
             {!isGroup && convInfo?.otherUser ? (
-              <TouchableOpacity style={styles.infoRow} onPress={handleBlockOther}>
-                <Ban size={18} color="#EF4444" />
-                <Text style={[styles.infoRowText, { color: '#EF4444' }]}>
-                  Block {convInfo.otherUser.fullName || convInfo.name || 'User'}
-                </Text>
-              </TouchableOpacity>
+              <>
+                <TouchableOpacity style={styles.infoRow} onPress={handleBlockOther}>
+                  <Ban size={18} color="#EF4444" />
+                  <Text style={[styles.infoRowText, { color: '#EF4444' }]}>
+                    Block {convInfo.otherUser.fullName || convInfo.name || 'User'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.infoRow}
+                  onPress={() => {
+                    setShowInfoModal(false);
+                    setConfirmDeleteChat(true);
+                  }}
+                >
+                  <Trash2 size={18} color="#EF4444" />
+                  <Text style={[styles.infoRowText, { color: '#EF4444' }]}>Delete Chat</Text>
+                </TouchableOpacity>
+              </>
             ) : null}
 
             {isGroup ? (
@@ -1213,6 +1234,71 @@ export const ChatDetailScreen: React.FC<ChatDetailScreenProps> = ({
                 </TouchableOpacity>
               </ScrollView>
             ) : null}
+          </View>
+        </View>
+      </MobileModal>
+      {/* Confirm Delete Message Modal */}
+      <MobileModal
+        visible={Boolean(confirmDeleteMsg)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setConfirmDeleteMsg(null)}
+      >
+        <View style={styles.infoBackdrop}>
+          <View style={[styles.infoSheet, { backgroundColor: colors.card, borderColor: colors.cardBorder, maxWidth: 360, alignSelf: 'center', width: '90%' }]}>
+            <Text style={[styles.infoTitle, { color: colors.text, marginBottom: 8 }]}>Delete Message?</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13.5, marginBottom: 18 }}>
+              This message will be permanently deleted for everyone in this chat.
+            </Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setConfirmDeleteMsg(null)}
+                style={{ paddingHorizontal: 16, paddingVertical: 9, borderRadius: 10, borderWidth: 1, borderColor: colors.cardBorder }}
+              >
+                <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => confirmDeleteMsg && handleDeleteMsg(confirmDeleteMsg)}
+                style={{ paddingHorizontal: 16, paddingVertical: 9, borderRadius: 10, backgroundColor: '#EF4444' }}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>Delete</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </MobileModal>
+
+      {/* Confirm Delete Chat Modal */}
+      <MobileModal
+        visible={confirmDeleteChat}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setConfirmDeleteChat(false)}
+      >
+        <View style={styles.infoBackdrop}>
+          <View style={[styles.infoSheet, { backgroundColor: colors.card, borderColor: colors.cardBorder, maxWidth: 360, alignSelf: 'center', width: '90%' }]}>
+            <Text style={[styles.infoTitle, { color: colors.text, marginBottom: 8 }]}>Delete Chat?</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13.5, marginBottom: 18 }}>
+              Are you sure you want to delete your conversation with{' '}
+              {convInfo?.otherUser?.fullName || convInfo?.name || 'this user'}?
+            </Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setConfirmDeleteChat(false)}
+                style={{ paddingHorizontal: 16, paddingVertical: 9, borderRadius: 10, borderWidth: 1, borderColor: colors.cardBorder }}
+              >
+                <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleConfirmDeleteChat}
+                disabled={deletingChat}
+                style={{ paddingHorizontal: 16, paddingVertical: 9, borderRadius: 10, backgroundColor: '#EF4444', opacity: deletingChat ? 0.6 : 1 }}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>
+                  {deletingChat ? 'Deleting...' : 'Delete Chat'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </MobileModal>

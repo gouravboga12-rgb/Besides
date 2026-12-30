@@ -33,6 +33,9 @@ import {
   MessageCircle,
   Lock,
   Trash2,
+  Mic,
+  Square,
+  Pause,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Audio, Video, ResizeMode } from 'expo-av';
@@ -52,6 +55,8 @@ import api, {
   getSyncSocket,
   unfollowUser,
   updateReelMetadata,
+  uploadVoiceBio,
+  deleteMyVoiceBio,
 } from '../services/api';
 import { UsernameField, UsernameAvailabilityStatus } from '../components/UsernameField';
 import { LocationAutocompleteField } from '../components/LocationAutocompleteField';
@@ -473,6 +478,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   }, [isPlayingVoice]);
 
   const nativeVoiceSoundRef = useRef<Audio.Sound | null>(null);
+  const webVoiceAudioRef = useRef<any>(null);
+
+  // Custom Voice Bio recorder modal state (max 30s)
+  const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
+  const [isRecordingBio, setIsRecordingBio] = useState(false);
+  const [recordBioSeconds, setRecordBioSeconds] = useState(0);
+  const [recordedBioUri, setRecordedBioUri] = useState<string | null>(null);
+  const [recordedBioBlob, setRecordedBioBlob] = useState<Blob | null>(null);
+  const [recordedBioDuration, setRecordedBioDuration] = useState(0);
+  const [isPreviewingBio, setIsPreviewingBio] = useState(false);
+  const [savingVoiceBio, setSavingVoiceBio] = useState(false);
+  const [confirmDeleteBio, setConfirmDeleteBio] = useState(false);
+  const [voiceBioError, setVoiceBioError] = useState('');
+  const bioTimerRef = useRef<any>(null);
+  const bioNativeRecRef = useRef<Audio.Recording | null>(null);
+  const bioWebRecRef = useRef<any>(null);
+  const bioWebChunksRef = useRef<Blob[]>([]);
+  const bioPreviewSoundRef = useRef<Audio.Sound | null>(null);
+  const bioPreviewWebAudioRef = useRef<any>(null);
 
   const stopNativeVoiceSound = async () => {
     try {
@@ -481,11 +505,246 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         await nativeVoiceSoundRef.current.unloadAsync().catch(() => {});
         nativeVoiceSoundRef.current = null;
       }
+      if (webVoiceAudioRef.current) {
+        webVoiceAudioRef.current.pause?.();
+        webVoiceAudioRef.current = null;
+      }
     } catch {}
+  };
+
+  const stopBioPreview = async () => {
+    setIsPreviewingBio(false);
+    try {
+      if (bioPreviewSoundRef.current) {
+        await bioPreviewSoundRef.current.stopAsync().catch(() => {});
+        await bioPreviewSoundRef.current.unloadAsync().catch(() => {});
+        bioPreviewSoundRef.current = null;
+      }
+      if (bioPreviewWebAudioRef.current) {
+        bioPreviewWebAudioRef.current.pause?.();
+        bioPreviewWebAudioRef.current = null;
+      }
+    } catch {}
+  };
+
+  const stopBioRecording = async () => {
+    if (bioTimerRef.current) {
+      clearInterval(bioTimerRef.current);
+      bioTimerRef.current = null;
+    }
+    setIsRecordingBio(false);
+    try {
+      if (Platform.OS === 'web') {
+        if (bioWebRecRef.current && bioWebRecRef.current.state !== 'inactive') {
+          bioWebRecRef.current.stop();
+        }
+      } else if (bioNativeRecRef.current) {
+        const rec = bioNativeRecRef.current;
+        bioNativeRecRef.current = null;
+        await rec.stopAndUnloadAsync();
+        const uri = rec.getURI();
+        if (uri) {
+          setRecordedBioUri(uri);
+          setRecordedBioBlob(null);
+          setRecordedBioDuration((prev) => Math.max(1, prev || recordBioSeconds));
+        }
+      }
+    } catch {}
+  };
+
+  const startBioRecording = async () => {
+    setVoiceBioError('');
+    await stopNativeVoiceSound();
+    await stopBioPreview();
+    setRecordedBioUri(null);
+    setRecordedBioBlob(null);
+    setRecordBioSeconds(0);
+    setRecordedBioDuration(0);
+
+    try {
+      if (Platform.OS === 'web') {
+        if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+          setVoiceBioError('Microphone recording is not supported in this browser.');
+          return;
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType =
+          typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/webm')
+            ? 'audio/webm'
+            : 'audio/mp4';
+        const recorder = new MediaRecorder(stream, { mimeType });
+        bioWebChunksRef.current = [];
+        recorder.ondataavailable = (ev: any) => {
+          if (ev.data && ev.data.size > 0) bioWebChunksRef.current.push(ev.data);
+        };
+        recorder.onstop = () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(bioWebChunksRef.current, { type: mimeType });
+          const url = URL.createObjectURL(blob);
+          setRecordedBioBlob(blob);
+          setRecordedBioUri(url);
+        };
+        bioWebRecRef.current = recorder;
+        recorder.start();
+      } else {
+        const perm = await Audio.requestPermissionsAsync();
+        if (!perm.granted) {
+          setVoiceBioError('Microphone permission is required to record your Voice Bio.');
+          return;
+        }
+        await Audio.setAudioModeAsync({
+          allowsRecordingIOS: true,
+          playsInSilentModeIOS: true,
+        });
+        const { recording } = await Audio.Recording.createAsync(
+          Audio.RecordingOptionsPresets.HIGH_QUALITY
+        );
+        bioNativeRecRef.current = recording;
+      }
+
+      setIsRecordingBio(true);
+      let elapsed = 0;
+      bioTimerRef.current = setInterval(() => {
+        elapsed += 1;
+        setRecordBioSeconds(elapsed);
+        setRecordedBioDuration(elapsed);
+        if (elapsed >= 30) {
+          void stopBioRecording();
+        }
+      }, 1000);
+    } catch (err: any) {
+      setVoiceBioError(err?.message || 'Could not start microphone recording.');
+      setIsRecordingBio(false);
+    }
+  };
+
+  const togglePreviewRecordedBio = async () => {
+    if (isPreviewingBio) {
+      await stopBioPreview();
+      return;
+    }
+    if (!recordedBioUri) return;
+    try {
+      setIsPreviewingBio(true);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        const audio = new (window as any).Audio(recordedBioUri);
+        bioPreviewWebAudioRef.current = audio;
+        audio.onended = () => setIsPreviewingBio(false);
+        audio.onerror = () => setIsPreviewingBio(false);
+        await audio.play();
+      } else {
+        await Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true }).catch(() => {});
+        const { sound } = await Audio.Sound.createAsync(
+          { uri: recordedBioUri },
+          { shouldPlay: true },
+          (status: any) => {
+            if (status?.isLoaded && status.didJustFinish) {
+              setIsPreviewingBio(false);
+            }
+          }
+        );
+        bioPreviewSoundRef.current = sound;
+      }
+    } catch {
+      setIsPreviewingBio(false);
+    }
+  };
+
+  const handleSaveVoiceBio = async () => {
+    if (!recordedBioUri && !recordedBioBlob) return;
+    setSavingVoiceBio(true);
+    setVoiceBioError('');
+    try {
+      const saved = await uploadVoiceBio({
+        uri: recordedBioUri || undefined,
+        blob: recordedBioBlob || undefined,
+        durationSec: Math.max(1, recordedBioDuration || recordBioSeconds || 1),
+      });
+      if (saved) {
+        setProfileData((prev: any) => ({ ...prev, voiceBio: saved }));
+        updateUser({ voiceBio: saved });
+      }
+      await stopBioPreview();
+      setShowVoiceRecorder(false);
+      setRecordedBioUri(null);
+      setRecordedBioBlob(null);
+      setRecordBioSeconds(0);
+    } catch (err: any) {
+      setVoiceBioError(err?.response?.data?.message || 'Failed to save Voice Bio.');
+    } finally {
+      setSavingVoiceBio(false);
+    }
+  };
+
+  const handleDeleteSavedVoiceBio = async () => {
+    setConfirmDeleteBio(false);
+    try {
+      await deleteMyVoiceBio();
+      setProfileData((prev: any) => ({ ...prev, voiceBio: null }));
+      updateUser({ voiceBio: undefined });
+      setShowVoiceRecorder(false);
+    } catch {
+      setVoiceBioError('Failed to delete Voice Bio.');
+    }
+  };
+
+  const closeVoiceRecorder = () => {
+    if (isRecordingBio) void stopBioRecording();
+    void stopBioPreview();
+    setVoiceBioError('');
+    setRecordedBioUri(null);
+    setRecordedBioBlob(null);
+    setRecordBioSeconds(0);
+    setShowVoiceRecorder(false);
+  };
+
+  // Play REAL recorded Voice Bio when present, otherwise fallback to generated greeting TTS
+  const playVoiceBioAudio = (audioUrl: string) => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      try {
+        void stopNativeVoiceSound();
+        const audio = new (window as any).Audio(audioUrl);
+        webVoiceAudioRef.current = audio;
+        setIsPlayingVoice(true);
+        audio.onended = () => setIsPlayingVoice(false);
+        audio.onerror = () => setIsPlayingVoice(false);
+        void audio.play().catch(() => setIsPlayingVoice(false));
+      } catch {
+        setIsPlayingVoice(false);
+      }
+      return;
+    }
+    void (async () => {
+      try {
+        await stopNativeVoiceSound();
+        await Audio.setAudioModeAsync({
+          allowsRecordingIOS: false,
+          playsInSilentModeIOS: true,
+          staysActiveInBackground: false,
+        }).catch(() => {});
+        setIsPlayingVoice(true);
+        const { sound } = await Audio.Sound.createAsync(
+          { uri: audioUrl },
+          { shouldPlay: true },
+          (status: any) => {
+            if (status?.isLoaded && status.didJustFinish) {
+              setIsPlayingVoice(false);
+            }
+          }
+        );
+        nativeVoiceSoundRef.current = sound;
+      } catch {
+        setIsPlayingVoice(false);
+      }
+    })();
   };
 
   // Speak greeting using Web Speech API on Web and expo-av TTS audio stream on Android/iOS
   const speakGreeting = (name: string) => {
+    if (profileData?.voiceBio?.audioUrl) {
+      playVoiceBioAudio(profileData.voiceBio.audioUrl);
+      return;
+    }
     const cleanName = String(name || '').trim();
     if (!cleanName || cleanName === 'Besides User') return;
     const greetingText = isOtherUser
@@ -534,9 +793,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     if (isPlayingVoice) {
       if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
-      } else {
-        void stopNativeVoiceSound();
       }
+      void stopNativeVoiceSound();
       setIsPlayingVoice(false);
     } else {
       speakGreeting(profileData.fullName || profileData.username);
@@ -846,33 +1104,63 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </Text>
             ) : null}
 
-            {/* Voice Bio Pill Button */}
-            <TouchableOpacity
-              style={[
-                styles.voiceBioPill,
-                isPlayingVoice && {
-                  borderColor: '#22C55E',
-                  backgroundColor: 'rgba(34, 197, 94, 0.12)',
-                },
-              ]}
-              onPress={togglePlayVoiceBio}
-              activeOpacity={0.8}
-            >
-              {isPlayingVoice ? (
-                <Volume2 size={15} color="#22C55E" style={{ marginRight: 6 }} />
-              ) : (
-                <Volume2 size={15} color={colors.text} style={{ marginRight: 6 }} />
-              )}
-              <Text
+            {/* Voice Bio Pill Button + Record Mic Button (own profile) */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <TouchableOpacity
                 style={[
-                  styles.voiceBioText,
-                  { color: isPlayingVoice ? '#22C55E' : colors.text },
-                  isPlayingVoice && { fontWeight: '700' },
+                  styles.voiceBioPill,
+                  isPlayingVoice && {
+                    borderColor: '#22C55E',
+                    backgroundColor: 'rgba(34, 197, 94, 0.12)',
+                  },
                 ]}
+                onPress={togglePlayVoiceBio}
+                activeOpacity={0.8}
               >
-                {isPlayingVoice ? 'Speaking...' : 'Voice bio • generated voice'}
-              </Text>
-            </TouchableOpacity>
+                <Volume2 size={15} color={isPlayingVoice ? '#22C55E' : colors.text} style={{ marginRight: 6 }} />
+                <Text
+                  style={[
+                    styles.voiceBioText,
+                    { color: isPlayingVoice ? '#22C55E' : colors.text },
+                    isPlayingVoice && { fontWeight: '700' },
+                  ]}
+                >
+                  {isPlayingVoice
+                    ? profileData.voiceBio?.audioUrl
+                      ? 'Playing Voice Bio...'
+                      : 'Speaking...'
+                    : profileData.voiceBio?.audioUrl
+                      ? `Voice Bio • ${Math.max(1, Math.round(profileData.voiceBio.duration || 5))}s`
+                      : isOtherUser
+                        ? 'Voice bio • generated voice'
+                        : 'Voice bio • Tap mic to record'}
+                </Text>
+              </TouchableOpacity>
+              {!isOtherUser && (
+                <TouchableOpacity
+                  onPress={() => {
+                    setVoiceBioError('');
+                    setRecordedBioUri(null);
+                    setRecordedBioBlob(null);
+                    setRecordBioSeconds(0);
+                    setShowVoiceRecorder(true);
+                  }}
+                  activeOpacity={0.8}
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 15,
+                    backgroundColor: 'rgba(224, 40, 125, 0.18)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(224, 40, 125, 0.5)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Mic size={14} color="#F472B6" />
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
         </View>
 
@@ -1788,6 +2076,142 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           void uploadCroppedAvatar(croppedUri);
         }}
       />
+
+      {/* Custom Voice Bio Recorder Modal (max 30s) */}
+      <MobileModal
+        visible={showVoiceRecorder}
+        transparent
+        animationType="slide"
+        onRequestClose={closeVoiceRecorder}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+              <Text style={[styles.modalTitle, { color: colors.text, marginBottom: 0 }]}>Record Voice Bio</Text>
+              <TouchableOpacity onPress={closeVoiceRecorder}>
+                <X size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: colors.textSecondary, fontSize: 12.5, marginBottom: 16 }}>
+              Record up to 30 seconds introducing yourself. Visitors hear this when they open your profile.
+            </Text>
+
+            <View style={{ alignItems: 'center', paddingVertical: 14 }}>
+              <Text style={{ color: isRecordingBio ? '#F43F5E' : colors.text, fontSize: 30, fontWeight: '900', marginBottom: 14 }}>
+                {`0:${String(isRecordingBio ? recordBioSeconds : recordedBioDuration).padStart(2, '0')} / 0:30`}
+              </Text>
+
+              <TouchableOpacity
+                onPress={isRecordingBio ? stopBioRecording : startBioRecording}
+                activeOpacity={0.85}
+                style={{
+                  width: 68,
+                  height: 68,
+                  borderRadius: 34,
+                  backgroundColor: isRecordingBio ? '#EF4444' : '#E0287D',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {isRecordingBio ? <Square size={24} color="#FFFFFF" fill="#FFFFFF" /> : <Mic size={28} color="#FFFFFF" />}
+              </TouchableOpacity>
+              <Text style={{ color: colors.textMuted, fontSize: 11.5, marginTop: 8 }}>
+                {isRecordingBio ? 'Tap to stop recording' : recordedBioUri ? 'Tap mic to re-record' : 'Tap mic to start'}
+              </Text>
+            </View>
+
+            {voiceBioError ? (
+              <Text style={{ color: '#F87171', fontSize: 12, textAlign: 'center', marginBottom: 10 }}>
+                {voiceBioError}
+              </Text>
+            ) : null}
+
+            {recordedBioUri && !isRecordingBio ? (
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+                <TouchableOpacity
+                  onPress={togglePreviewRecordedBio}
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    paddingVertical: 11,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: colors.cardBorder,
+                  }}
+                >
+                  {isPreviewingBio ? <Pause size={15} color={colors.text} /> : <Play size={15} color={colors.text} />}
+                  <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>
+                    {isPreviewingBio ? 'Pause' : 'Preview'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={handleSaveVoiceBio}
+                  disabled={savingVoiceBio}
+                  style={{
+                    flex: 1.4,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    paddingVertical: 11,
+                    borderRadius: 12,
+                    backgroundColor: '#E0287D',
+                    opacity: savingVoiceBio ? 0.65 : 1,
+                  }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>
+                    {savingVoiceBio ? 'Saving...' : 'Save Voice Bio'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+            {profileData?.voiceBio?.audioUrl && !isRecordingBio ? (
+              <TouchableOpacity
+                onPress={() => setConfirmDeleteBio(true)}
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 14, paddingVertical: 8 }}
+              >
+                <Trash2 size={14} color="#F87171" />
+                <Text style={{ color: '#F87171', fontSize: 12.5, fontWeight: '700' }}>
+                  Delete Current Voice Bio
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+      </MobileModal>
+
+      {/* Confirm Delete Voice Bio Modal */}
+      <MobileModal
+        visible={confirmDeleteBio}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setConfirmDeleteBio(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+            <Text style={[styles.modalTitle, { color: colors.text, marginBottom: 8 }]}>Delete Voice Bio?</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: 16 }}>
+              Your recorded Voice Bio will be removed and your profile will revert to the default greeting.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setConfirmDeleteBio(false)}
+                style={{ flex: 1, paddingVertical: 11, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center' }}
+              >
+                <Text style={{ color: colors.text, fontWeight: '700' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleDeleteSavedVoiceBio}
+                style={{ flex: 1, paddingVertical: 11, borderRadius: 12, backgroundColor: '#EF4444', alignItems: 'center' }}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '800' }}>Delete</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </MobileModal>
     </View>
   );
 };

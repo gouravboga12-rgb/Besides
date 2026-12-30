@@ -735,7 +735,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                 height: '100%',
                 objectFit: 'contain',
                 backgroundColor: '#050508',
-                transform: `${cameraFacing === 'user' ? 'scaleX(-1) ' : ''}scale(${replyZoom})`,
+                transform: `scale(${replyZoom})`,
               }}
             />
           ) : Platform.OS !== 'web' ? (
@@ -746,7 +746,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                 facing={cameraFacing === 'user' ? 'front' : 'back'}
                 mode="video"
                 zoom={replyZoom === 2 ? 0.35 : replyZoom === 1.5 ? 0.18 : 0}
-                mirror={cameraFacing === 'user'}
+                mirror={false}
                 onCameraReady={() => {
                   setNativeCameraReady(true);
                   setReplyPreviewReady(true);
@@ -1093,7 +1093,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                         width: '100%',
                         height: '100%',
                         objectFit: 'contain',
-                        transform: cameraFacing === 'user' ? 'scaleX(-1)' : 'none',
+                        transform: 'none',
                       }}
                     />
                   )}

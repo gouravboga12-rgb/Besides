@@ -396,6 +396,39 @@ export const deleteNotification = async (id: string) => {
   return res.data;
 };
 
+export const uploadVoiceBio = async (payload: {
+  uri?: string;
+  blob?: Blob | File;
+  durationSec: number;
+  waveform?: number[];
+}) => {
+  const formData = new FormData();
+  formData.append('duration', String(Math.max(1, Math.min(30, payload.durationSec))));
+  if (payload.waveform?.length) {
+    formData.append('waveform', JSON.stringify(payload.waveform));
+  }
+  if (payload.blob) {
+    const ext = (payload.blob.type || '').includes('webm') ? 'webm' : 'm4a';
+    formData.append('audio', payload.blob as any, `voice_bio_${Date.now()}.${ext}`);
+  } else if (payload.uri) {
+    formData.append('audio', {
+      uri: payload.uri,
+      name: `voice_bio_${Date.now()}.m4a`,
+      type: 'audio/m4a',
+    } as any);
+  }
+  const res = await api.post('/users/voice-bio', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
+  });
+  return res.data?.voiceBio;
+};
+
+export const deleteMyVoiceBio = async () => {
+  const res = await api.delete('/users/voice-bio');
+  return res.data;
+};
+
 // ==================== ADMIN REAL-TIME SYNC API ====================
 const adminHeaders = () => ({
   'X-Admin-Key': storedAdminKey,

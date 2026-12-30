@@ -1437,7 +1437,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 objectFit: 'contain',
                 backgroundColor: '#050508',
                 filter: activeCssFilter,
-                transform: `${cameraFacing === 'user' ? 'scaleX(-1) ' : ''}scale(${zoomLevel})`,
+                transform: `scale(${zoomLevel})`,
               }}
             />
           ) : Platform.OS !== 'web' ? (
@@ -1448,7 +1448,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 facing={cameraFacing === 'user' ? 'front' : 'back'}
                 mode={studioDuration === 'PHOTO' ? 'picture' : 'video'}
                 zoom={zoomLevel === 2 ? 0.35 : zoomLevel === 1.5 ? 0.18 : 0}
-                mirror={cameraFacing === 'user'}
+                mirror={false}
                 onCameraReady={() => {
                   setNativeCameraReady(true);
                   setCameraPreviewReady(true);

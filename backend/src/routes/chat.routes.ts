@@ -984,6 +984,36 @@ router.delete('/messages/:messageId', authenticateToken, async (req: Authenticat
   }
 });
 
+// Delete / hide a conversation for current user (removes empty conversation)
+router.delete('/conversations/:conversationId', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.userId!;
+    const { conversationId } = req.params;
+    const membership = await getMembership(conversationId, userId);
+    if (!membership) {
+      return res.status(404).json({ success: false, message: 'Conversation not found' });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.messageRequest.deleteMany({
+        where: {
+          conversationId,
+          OR: [{ senderId: userId }, { recipientId: userId }],
+        },
+      });
+      await tx.conversationMember.delete({ where: { id: membership.id } });
+      const remaining = await tx.conversationMember.count({ where: { conversationId } });
+      if (remaining === 0) {
+        await tx.conversation.delete({ where: { id: conversationId } });
+      }
+    });
+
+    return res.json({ success: true, message: 'Conversation deleted' });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to delete conversation' });
+  }
+});
+
 // ==================== 7. CONVERSATION DETAILS & PAGINATED MESSAGES ====================
 router.get('/:conversationId', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
