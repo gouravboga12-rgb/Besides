@@ -1516,9 +1516,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         : 'none';
     const cardHeight = containerHeight > 0 ? containerHeight : 660;
     const itemRepliesList = repliesByVideoId[item.id];
-    const hasMiniReplies = itemRepliesList
-      ? itemRepliesList.length > 0
-      : (item.commentCount ?? 0) > 0;
+    const miniRepliesCount = itemRepliesList ? itemRepliesList.length : (item.commentCount ?? 0);
+    const hasMiniReplies = miniRepliesCount > 0;
     const adaptiveFit = getAdaptiveVideoFit(item.id, containerWidth, cardHeight);
 
     return (
@@ -1848,7 +1847,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <View
             style={[
               styles.rightActionsColumn,
-              !hasMiniReplies && { bottom: 22 },
+              hasMiniReplies
+                ? { right: miniRepliesCount === 1 ? 51 : 46 }
+                : { bottom: 22, right: 14 },
               containerHeight < 620 && { gap: 8, bottom: hasMiniReplies ? 148 : 20 },
             ]}
           >
