@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import prisma from '../prisma';
-import { uploadFileToStorage } from './s3';
+import { uploadFileToStorage, deleteFromS3ByUrl } from './s3';
 
 const execFileAsync = promisify(execFile);
 
@@ -126,6 +126,11 @@ async function processNextJob() {
           ...(generatedThumbUrl ? { thumbnailUrl: generatedThumbUrl } : {}),
         },
       });
+    }
+
+    // Remove the raw pre-optimized source object so every video is only stored once in S3
+    if (job.sourceUrl && job.sourceUrl !== optimizedUrl) {
+      await deleteFromS3ByUrl(job.sourceUrl).catch(() => {});
     }
   } catch (err: any) {
     console.warn(`[videoOptimizer] skipped ${job.targetType} ${job.targetId}:`, err?.message || err);

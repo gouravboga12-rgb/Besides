@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, DeleteObjectsCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import fs from 'fs';
 import path from 'path';
@@ -273,6 +273,7 @@ const inferVideoExtension = (mimeType: string, fallbackExt: string): string => {
 
 /**
  * Generates a presigned PUT URL for direct client-to-S3 uploads.
+ * Intentionally omits CacheControl so browser CORS preflight only requires Content-Type.
  */
 export const createPresignedUploadUrl = async (
   folder: string,
@@ -300,6 +301,98 @@ export const createPresignedUploadUrl = async (
 };
 
 /**
+ * Initializes a direct-to-S3 Multipart Upload with immutable CloudFront Cache-Control headers.
+ */
+export const initMultipartUpload = async (
+  folder: 'videos' | 'thumbnails' | 'stories' = 'videos',
+  filename: string,
+  contentType: string
+): Promise<{ uploadId: string; key: string; publicUrl: string; signedContentType: string }> => {
+  if (!isS3Configured()) {
+    throw new Error('AWS S3 is not configured on the server');
+  }
+  const cleanContentType = (contentType || 'video/mp4').split(';')[0].trim().toLowerCase();
+  const ext = inferVideoExtension(cleanContentType, path.extname(filename || 'reel.mp4'));
+  const key = `${folder}/${uuidv4()}${ext}`;
+  const res = await getS3Client().send(
+    new CreateMultipartUploadCommand({
+      Bucket: getBucketName(),
+      Key: key,
+      ContentType: cleanContentType,
+      CacheControl: 'public, max-age=31536000, immutable',
+    })
+  );
+  if (!res.UploadId) {
+    throw new Error('S3 failed to initialize multipart upload');
+  }
+  return {
+    uploadId: res.UploadId,
+    key,
+    publicUrl: buildS3PublicUrl(key),
+    signedContentType: cleanContentType,
+  };
+};
+
+export const signMultipartPart = async (
+  key: string,
+  uploadId: string,
+  partNumber: number
+): Promise<string> => {
+  if (!isS3Configured()) {
+    throw new Error('AWS S3 is not configured on the server');
+  }
+  const command = new UploadPartCommand({
+    Bucket: getBucketName(),
+    Key: key,
+    UploadId: uploadId,
+    PartNumber: partNumber,
+  });
+  return getSignedUrl(getS3Client(), command, { expiresIn: 900 });
+};
+
+export const completeMultipartUpload = async (
+  key: string,
+  uploadId: string,
+  parts: Array<{ PartNumber: number; ETag: string }>
+): Promise<{ publicUrl: string; key: string }> => {
+  if (!isS3Configured()) {
+    throw new Error('AWS S3 is not configured on the server');
+  }
+  const sortedParts = [...parts]
+    .filter((p) => Number.isFinite(p.PartNumber) && p.PartNumber >= 1 && p.ETag)
+    .sort((a, b) => a.PartNumber - b.PartNumber)
+    .map((p) => ({
+      PartNumber: Number(p.PartNumber),
+      ETag: String(p.ETag).trim(),
+    }));
+  if (sortedParts.length === 0) {
+    throw new Error('At least one uploaded part is required to complete multipart upload');
+  }
+  await getS3Client().send(
+    new CompleteMultipartUploadCommand({
+      Bucket: getBucketName(),
+      Key: key,
+      UploadId: uploadId,
+      MultipartUpload: { Parts: sortedParts },
+    })
+  );
+  return { publicUrl: buildS3PublicUrl(key), key };
+};
+
+export const abortMultipartUpload = async (key: string, uploadId: string): Promise<void> => {
+  if (!isS3Configured() || !key || !uploadId) return;
+  await getS3Client()
+    .send(
+      new AbortMultipartUploadCommand({
+        Bucket: getBucketName(),
+        Key: key,
+        UploadId: uploadId,
+      })
+    )
+    .catch(() => {});
+};
+
+/**
  * Generates a short-lived pre-signed GET URL for private chat media objects.
  */
 export const createPresignedDownloadUrl = async (
@@ -321,15 +414,67 @@ export const createPresignedDownloadUrl = async (
   return getSignedUrl(getS3Client(), command, { expiresIn: expiresInSeconds });
 };
 
-export const deleteFromS3ByUrl = async (url: string): Promise<void> => {
-  if (!isS3Configured() || !url) return;
-  const bucket = getBucketName();
-  const key = extractS3KeyFromUrl(url);
-  if (!key) return;
+export const deleteFromS3ByKey = async (key: string): Promise<void> => {
+  if (!isS3Configured() || !key || key.startsWith('local/')) return;
+  const cleanKey = key.replace(/^\/+/, '');
+  if (!cleanKey) return;
   await getS3Client().send(
     new DeleteObjectCommand({
-      Bucket: bucket,
-      Key: key,
+      Bucket: getBucketName(),
+      Key: cleanKey,
     })
   );
+};
+
+export const deleteFromS3ByUrl = async (url: string): Promise<void> => {
+  if (!isS3Configured() || !url) return;
+  const key = extractS3KeyFromUrl(url);
+  if (!key) return;
+  await deleteFromS3ByKey(key);
+};
+
+/**
+ * Deletes many S3 objects given a mix of public/CDN URLs or raw S3 object keys.
+ * Safely deduplicates and ignores external URLs, empty values, and `local/` paths.
+ */
+export const deleteManyFromS3 = async (
+  urlsOrKeys: Array<string | null | undefined>
+): Promise<number> => {
+  if (!isS3Configured() || !Array.isArray(urlsOrKeys) || urlsOrKeys.length === 0) return 0;
+  const keySet = new Set<string>();
+  for (const item of urlsOrKeys) {
+    if (!item || typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || trimmed.startsWith('local/')) continue;
+    if (/^https?:\/\//i.test(trimmed)) {
+      const extracted = extractS3KeyFromUrl(trimmed);
+      if (extracted) keySet.add(extracted);
+    } else if (!trimmed.includes('://')) {
+      keySet.add(trimmed.replace(/^\/+/, ''));
+    }
+  }
+  const keys = Array.from(keySet).filter(Boolean);
+  if (keys.length === 0) return 0;
+
+  let deletedCount = 0;
+  const client = getS3Client();
+  const bucket = getBucketName();
+  for (let i = 0; i < keys.length; i += 1000) {
+    const batch = keys.slice(i, i + 1000);
+    try {
+      await client.send(
+        new DeleteObjectsCommand({
+          Bucket: bucket,
+          Delete: {
+            Objects: batch.map((Key) => ({ Key })),
+            Quiet: true,
+          },
+        })
+      );
+      deletedCount += batch.length;
+    } catch (err: any) {
+      console.error('[s3] deleteManyFromS3 batch error:', err?.message || err);
+    }
+  }
+  return deletedCount;
 };

@@ -5,6 +5,7 @@ import { upload } from '../utils/upload';
 import {
   createPresignedDownloadUrl,
   createPresignedUploadUrl,
+  deleteManyFromS3,
   isS3Configured,
   uploadFileToStorage,
   uploadPrivateChatFileToS3,
@@ -971,6 +972,9 @@ router.delete('/messages/:messageId', authenticateToken, async (req: Authenticat
       data: { deletedAt: new Date(), text: null, mediaUrl: null, s3Key: null },
       include: MESSAGE_INCLUDE,
     });
+    if (msg.s3Key || msg.mediaUrl) {
+      deleteManyFromS3([msg.s3Key, msg.mediaUrl]).catch(() => {});
+    }
     const dto = await formatMessageDto(updated, userId);
     req.app.locals.io?.to(msg.conversationId).emit('message:delete', {
       id: msg.id,
@@ -994,6 +998,7 @@ router.delete('/conversations/:conversationId', authenticateToken, async (req: A
       return res.status(404).json({ success: false, message: 'Conversation not found' });
     }
 
+    let s3RefsToDelete: Array<string | null> = [];
     await prisma.$transaction(async (tx) => {
       await tx.messageRequest.deleteMany({
         where: {
@@ -1004,9 +1009,20 @@ router.delete('/conversations/:conversationId', authenticateToken, async (req: A
       await tx.conversationMember.delete({ where: { id: membership.id } });
       const remaining = await tx.conversationMember.count({ where: { conversationId } });
       if (remaining === 0) {
+        const mediaMsgs = await tx.message.findMany({
+          where: {
+            conversationId,
+            OR: [{ s3Key: { not: null } }, { mediaUrl: { not: null } }],
+          },
+          select: { s3Key: true, mediaUrl: true },
+        });
+        s3RefsToDelete = mediaMsgs.flatMap((m) => [m.s3Key, m.mediaUrl]);
         await tx.conversation.delete({ where: { id: conversationId } });
       }
     });
+    if (s3RefsToDelete.length > 0) {
+      deleteManyFromS3(s3RefsToDelete).catch(() => {});
+    }
 
     return res.json({ success: true, message: 'Conversation deleted' });
   } catch {

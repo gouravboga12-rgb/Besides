@@ -219,6 +219,126 @@ export const presignReelUpload = async (
   return res.data;
 };
 
+/**
+ * Direct-to-S3 parallel multipart upload for Web Blobs/Files > 5 MB.
+ * Slices into 5 MB parts, batch-signs part URLs in one request, uploads 3 chunks concurrently
+ * with per-chunk retries and aggregated byte progress, then completes (or aborts on failure).
+ */
+export const uploadBlobMultipartToS3 = async (
+  blob: Blob | File,
+  contentType: string,
+  onProgress?: (fraction: number) => void,
+  folder: 'videos' | 'thumbnails' | 'stories' = 'videos'
+): Promise<{ ok: boolean; publicUrl: string; key: string }> => {
+  const PART_SIZE = 5 * 1024 * 1024; // 5 MB (S3 minimum non-final part size)
+  const CONCURRENCY = 3;
+  const totalSize = blob.size;
+  const numParts = Math.max(1, Math.ceil(totalSize / PART_SIZE));
+
+  const initRes = await api.post('/videos/multipart/init', {
+    folder,
+    contentType,
+    filename: `reel_${Date.now()}.mp4`,
+  });
+  const { uploadId, key, publicUrl } = initRes.data || {};
+  if (!uploadId || !key || !publicUrl) {
+    throw new Error('Failed to initialize multipart S3 upload');
+  }
+
+  try {
+    const partNumbers = Array.from({ length: numParts }, (_, idx) => idx + 1);
+    const signRes = await api.post('/videos/multipart/sign-parts', {
+      key,
+      uploadId,
+      partNumbers,
+    });
+    const urls: Record<string, string> = signRes.data?.urls || {};
+
+    const loadedByPart = new Array<number>(numParts).fill(0);
+    const reportTotal = () => {
+      if (!onProgress || totalSize <= 0) return;
+      const sum = loadedByPart.reduce((acc, n) => acc + n, 0);
+      onProgress(Math.min(1, Math.max(0, sum / totalSize)));
+    };
+
+    const uploadPartWithRetry = async (partNumber: number): Promise<{ PartNumber: number; ETag: string }> => {
+      const partUrl = urls[String(partNumber)];
+      if (!partUrl) throw new Error(`Missing presigned URL for part ${partNumber}`);
+      const start = (partNumber - 1) * PART_SIZE;
+      const end = Math.min(totalSize, start + PART_SIZE);
+      const chunk = blob.slice(start, end);
+
+      let lastErr: any = null;
+      for (let attempt = 0; attempt <= 2; attempt++) {
+        try {
+          const etag = await new Promise<string>((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('PUT', partUrl, true);
+            xhr.timeout = 120000;
+            if (xhr.upload) {
+              xhr.upload.onprogress = (ev) => {
+                if (ev.lengthComputable) {
+                  loadedByPart[partNumber - 1] = ev.loaded;
+                  reportTotal();
+                }
+              };
+            }
+            xhr.onload = () => {
+              if (xhr.status >= 200 && xhr.status < 300) {
+                const rawEtag = xhr.getResponseHeader('ETag') || xhr.getResponseHeader('etag');
+                if (!rawEtag) {
+                  reject(new Error('Missing ETag header in S3 multipart response'));
+                  return;
+                }
+                loadedByPart[partNumber - 1] = chunk.size;
+                reportTotal();
+                resolve(rawEtag);
+              } else {
+                reject(new Error(`S3 part ${partNumber} failed (HTTP ${xhr.status})`));
+              }
+            };
+            xhr.onerror = () => reject(new Error(`Network error uploading part ${partNumber}`));
+            xhr.ontimeout = () => reject(new Error(`Timeout uploading part ${partNumber}`));
+            xhr.send(chunk);
+          });
+          return { PartNumber: partNumber, ETag: etag };
+        } catch (err: any) {
+          lastErr = err;
+          loadedByPart[partNumber - 1] = 0;
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+          }
+        }
+      }
+      throw lastErr || new Error(`Failed to upload part ${partNumber}`);
+    };
+
+    const results: Array<{ PartNumber: number; ETag: string }> = [];
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(CONCURRENCY, numParts) }, async () => {
+      while (cursor < partNumbers.length) {
+        const pn = partNumbers[cursor++];
+        const uploaded = await uploadPartWithRetry(pn);
+        results.push(uploaded);
+      }
+    });
+    await Promise.all(workers);
+
+    const completeRes = await api.post('/videos/multipart/complete', {
+      key,
+      uploadId,
+      parts: results,
+    });
+    if (!completeRes.data?.success) {
+      throw new Error(completeRes.data?.message || 'Failed to complete multipart upload');
+    }
+    return { ok: true, publicUrl: completeRes.data.publicUrl || publicUrl, key };
+  } catch (err) {
+    await api.post('/videos/multipart/abort', { key, uploadId }).catch(() => {});
+    throw err;
+  }
+};
+
 export const publishReel = async (payload: Record<string, any>) => {
   const res = await api.post('/videos/publish', payload, { timeout: 120000 });
   return res.data;

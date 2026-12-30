@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   View,
   Text,
   StyleSheet,
@@ -68,9 +69,42 @@ import * as ImagePicker from 'expo-image-picker';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
+// Module-level singleton controller so no Profile voice bio / TTS can leak across navigation or fast switches
+let activeProfileVoiceSeq = 0;
+let activeNativeProfileSound: Audio.Sound | null = null;
+let activeWebProfileAudio: any = null;
+
+export const stopAllProfileVoiceAudio = async () => {
+  activeProfileVoiceSeq += 1;
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {}
+  }
+  const webAudio = activeWebProfileAudio;
+  activeWebProfileAudio = null;
+  if (webAudio) {
+    try {
+      webAudio.pause?.();
+      webAudio.src = '';
+    } catch {}
+  }
+  const nativeSound = activeNativeProfileSound;
+  activeNativeProfileSound = null;
+  if (nativeSound) {
+    try {
+      await nativeSound.stopAsync();
+    } catch {}
+    try {
+      await nativeSound.unloadAsync();
+    } catch {}
+  }
+};
+
 interface ProfileScreenProps {
   userId?: string;
   refreshKey?: number;
+  isVisible?: boolean;
   onOpenSettings: () => void;
   onOpenNotifications?: () => void;
   hasUnreadNotif?: boolean;
@@ -111,6 +145,7 @@ const resolveProfileData = (targetId: string, authUser: any) => {
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   userId,
   refreshKey = 0,
+  isVisible = true,
   onOpenSettings,
   onOpenNotifications,
   hasUnreadNotif = false,
@@ -503,18 +538,37 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const bioPreviewSoundRef = useRef<Audio.Sound | null>(null);
   const bioPreviewWebAudioRef = useRef<any>(null);
 
+  const isMountedRef = useRef(true);
+  const isVisibleRef = useRef(isVisible);
+
+  useEffect(() => {
+    isVisibleRef.current = isVisible;
+    if (!isVisible) {
+      void stopAllProfileVoiceAudio();
+      setIsPlayingVoice(false);
+    }
+  }, [isVisible]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') {
+        void stopAllProfileVoiceAudio();
+        if (isMountedRef.current) setIsPlayingVoice(false);
+      }
+    });
+    return () => {
+      isMountedRef.current = false;
+      sub.remove();
+      void stopAllProfileVoiceAudio();
+    };
+  }, []);
+
   const stopNativeVoiceSound = async () => {
-    try {
-      if (nativeVoiceSoundRef.current) {
-        await nativeVoiceSoundRef.current.stopAsync().catch(() => {});
-        await nativeVoiceSoundRef.current.unloadAsync().catch(() => {});
-        nativeVoiceSoundRef.current = null;
-      }
-      if (webVoiceAudioRef.current) {
-        webVoiceAudioRef.current.pause?.();
-        webVoiceAudioRef.current = null;
-      }
-    } catch {}
+    await stopAllProfileVoiceAudio();
+    if (isMountedRef.current) {
+      setIsPlayingVoice(false);
+    }
   };
 
   const stopBioPreview = async () => {
@@ -705,47 +759,85 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   // Play REAL recorded Voice Bio when present, otherwise fallback to generated greeting TTS
   const playVoiceBioAudio = (audioUrl: string) => {
+    if (!isVisibleRef.current || !isMountedRef.current) return;
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      try {
-        void stopNativeVoiceSound();
-        const audio = new (window as any).Audio(audioUrl);
-        webVoiceAudioRef.current = audio;
-        setIsPlayingVoice(true);
-        audio.onended = () => setIsPlayingVoice(false);
-        audio.onerror = () => setIsPlayingVoice(false);
-        void audio.play().catch(() => setIsPlayingVoice(false));
-      } catch {
-        setIsPlayingVoice(false);
-      }
+      void (async () => {
+        try {
+          await stopAllProfileVoiceAudio();
+          const seq = activeProfileVoiceSeq;
+          if (!isVisibleRef.current || !isMountedRef.current) return;
+          const audio = new (window as any).Audio(audioUrl);
+          activeWebProfileAudio = audio;
+          webVoiceAudioRef.current = audio;
+          setIsPlayingVoice(true);
+          audio.onended = () => {
+            if (seq === activeProfileVoiceSeq && isMountedRef.current) {
+              setIsPlayingVoice(false);
+            }
+          };
+          audio.onerror = () => {
+            if (seq === activeProfileVoiceSeq && isMountedRef.current) {
+              setIsPlayingVoice(false);
+            }
+          };
+          if (seq !== activeProfileVoiceSeq || !isVisibleRef.current || !isMountedRef.current) {
+            audio.pause?.();
+            audio.src = '';
+            return;
+          }
+          await audio.play().catch(() => {
+            if (seq === activeProfileVoiceSeq && isMountedRef.current) {
+              setIsPlayingVoice(false);
+            }
+          });
+        } catch {
+          if (isMountedRef.current) setIsPlayingVoice(false);
+        }
+      })();
       return;
     }
     void (async () => {
       try {
-        await stopNativeVoiceSound();
+        await stopAllProfileVoiceAudio();
+        const seq = activeProfileVoiceSeq;
+        if (!isVisibleRef.current || !isMountedRef.current) return;
         await Audio.setAudioModeAsync({
           allowsRecordingIOS: false,
           playsInSilentModeIOS: true,
           staysActiveInBackground: false,
         }).catch(() => {});
+        if (seq !== activeProfileVoiceSeq || !isVisibleRef.current || !isMountedRef.current) return;
         setIsPlayingVoice(true);
         const { sound } = await Audio.Sound.createAsync(
           { uri: audioUrl },
-          { shouldPlay: true },
+          { shouldPlay: false },
           (status: any) => {
-            if (status?.isLoaded && status.didJustFinish) {
+            if (status?.isLoaded && status.didJustFinish && seq === activeProfileVoiceSeq && isMountedRef.current) {
               setIsPlayingVoice(false);
             }
           }
         );
+        if (seq !== activeProfileVoiceSeq || !isVisibleRef.current || !isMountedRef.current) {
+          await sound.stopAsync().catch(() => {});
+          await sound.unloadAsync().catch(() => {});
+          return;
+        }
+        activeNativeProfileSound = sound;
         nativeVoiceSoundRef.current = sound;
+        await sound.playAsync().catch(() => {
+          if (seq === activeProfileVoiceSeq && isMountedRef.current) {
+            setIsPlayingVoice(false);
+          }
+        });
       } catch {
-        setIsPlayingVoice(false);
+        if (isMountedRef.current) setIsPlayingVoice(false);
       }
     })();
   };
 
   // Speak greeting using Web Speech API on Web and expo-av TTS audio stream on Android/iOS
   const speakGreeting = (name: string) => {
+    if (!isVisibleRef.current || !isMountedRef.current) return;
     if (profileData?.voiceBio?.audioUrl) {
       playVoiceBioAudio(profileData.voiceBio.audioUrl);
       return;
@@ -757,37 +849,66 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       : `Hi, this is ${cleanName}.`;
 
     if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(greetingText);
-      utterance.rate = 0.95;
-      utterance.pitch = 1.0;
-      utterance.lang = 'en-US';
-      utterance.onstart = () => setIsPlayingVoice(true);
-      utterance.onend = () => setIsPlayingVoice(false);
-      utterance.onerror = () => setIsPlayingVoice(false);
-      window.speechSynthesis.speak(utterance);
+      void (async () => {
+        await stopAllProfileVoiceAudio();
+        const seq = activeProfileVoiceSeq;
+        if (!isVisibleRef.current || !isMountedRef.current) return;
+        const utterance = new SpeechSynthesisUtterance(greetingText);
+        utterance.rate = 0.95;
+        utterance.pitch = 1.0;
+        utterance.lang = 'en-US';
+        utterance.onstart = () => {
+          if (seq === activeProfileVoiceSeq && isMountedRef.current && isVisibleRef.current) {
+            setIsPlayingVoice(true);
+          } else {
+            try { window.speechSynthesis.cancel(); } catch {}
+          }
+        };
+        utterance.onend = () => {
+          if (seq === activeProfileVoiceSeq && isMountedRef.current) setIsPlayingVoice(false);
+        };
+        utterance.onerror = () => {
+          if (seq === activeProfileVoiceSeq && isMountedRef.current) setIsPlayingVoice(false);
+        };
+        if (seq !== activeProfileVoiceSeq || !isVisibleRef.current || !isMountedRef.current) return;
+        window.speechSynthesis.speak(utterance);
+      })();
     } else {
       void (async () => {
         try {
-          await stopNativeVoiceSound();
+          await stopAllProfileVoiceAudio();
+          const seq = activeProfileVoiceSeq;
+          if (!isVisibleRef.current || !isMountedRef.current) return;
           await Audio.setAudioModeAsync({
             playsInSilentModeIOS: true,
             staysActiveInBackground: false,
           }).catch(() => {});
+          if (seq !== activeProfileVoiceSeq || !isVisibleRef.current || !isMountedRef.current) return;
           setIsPlayingVoice(true);
           const ttsUrl = `${API_BASE_URL}/users/tts?text=${encodeURIComponent(greetingText)}`;
           const { sound } = await Audio.Sound.createAsync(
             { uri: ttsUrl },
-            { shouldPlay: true },
+            { shouldPlay: false },
             (status: any) => {
-              if (status?.isLoaded && status.didJustFinish) {
+              if (status?.isLoaded && status.didJustFinish && seq === activeProfileVoiceSeq && isMountedRef.current) {
                 setIsPlayingVoice(false);
               }
             }
           );
+          if (seq !== activeProfileVoiceSeq || !isVisibleRef.current || !isMountedRef.current) {
+            await sound.stopAsync().catch(() => {});
+            await sound.unloadAsync().catch(() => {});
+            return;
+          }
+          activeNativeProfileSound = sound;
           nativeVoiceSoundRef.current = sound;
+          await sound.playAsync().catch(() => {
+            if (seq === activeProfileVoiceSeq && isMountedRef.current) {
+              setIsPlayingVoice(false);
+            }
+          });
         } catch {
-          setIsPlayingVoice(false);
+          if (isMountedRef.current) setIsPlayingVoice(false);
         }
       })();
     }
@@ -796,31 +917,33 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   // Toggle Voice Bio audio preview
   const togglePlayVoiceBio = () => {
     if (isPlayingVoice) {
-      if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      void stopNativeVoiceSound();
+      void stopAllProfileVoiceAudio();
       setIsPlayingVoice(false);
     } else {
       speakGreeting(profileData.fullName || profileData.username);
     }
   };
 
-  // Automatically speak greeting when profile is opened
+  // Automatically speak greeting only when this profile is actively visible; stop immediately on leave
   useEffect(() => {
+    if (!isVisible) {
+      void stopAllProfileVoiceAudio();
+      setIsPlayingVoice(false);
+      return;
+    }
+
+    void stopAllProfileVoiceAudio();
     const timer = setTimeout(() => {
-      speakGreeting(profileData.fullName || profileData.username);
+      if (isVisibleRef.current && isMountedRef.current) {
+        speakGreeting(profileData.fullName || profileData.username);
+      }
     }, 450);
 
     return () => {
       clearTimeout(timer);
-      if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      } else {
-        void stopNativeVoiceSound();
-      }
+      void stopAllProfileVoiceAudio();
     };
-  }, [profileData.fullName, profileData.username]);
+  }, [isVisible, userId, profileData.id, profileData.fullName, profileData.username, profileData.voiceBio?.audioUrl]);
 
   // Edit Profile Modal
   const [showEditModal, setShowEditModal] = useState(false);
@@ -987,7 +1110,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               styles.backButton,
               !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
             ]}
-            onPress={onBack}
+            onPress={() => {
+              void stopAllProfileVoiceAudio();
+              setIsPlayingVoice(false);
+              onBack?.();
+            }}
             activeOpacity={0.8}
           >
             <ChevronLeft size={20} color={colors.text} />
@@ -1008,7 +1135,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 { position: 'relative' },
                 !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
               ]}
-              onPress={onOpenNotifications}
+              onPress={() => {
+                void stopAllProfileVoiceAudio();
+                setIsPlayingVoice(false);
+                onOpenNotifications?.();
+              }}
               activeOpacity={0.8}
             >
               <Bell size={18} color={colors.text} strokeWidth={2.2} />
@@ -1035,7 +1166,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               styles.settingsButton,
               !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
             ]}
-            onPress={onOpenSettings}
+            onPress={() => {
+              void stopAllProfileVoiceAudio();
+              setIsPlayingVoice(false);
+              onOpenSettings();
+            }}
             activeOpacity={0.8}
           >
             <Settings size={18} color={colors.text} strokeWidth={2.2} />
@@ -1175,6 +1310,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {!isOtherUser && (
                 <TouchableOpacity
                   onPress={() => {
+                    void stopAllProfileVoiceAudio();
+                    setIsPlayingVoice(false);
                     setVoiceBioError('');
                     setRecordedBioUri(null);
                     setRecordedBioBlob(null);
@@ -1323,7 +1460,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   styles.shareProfileButton,
                   !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
                 ]}
-                onPress={() => onMessageUser?.(profileData.id || userId || profileData.username)}
+                onPress={() => {
+                  void stopAllProfileVoiceAudio();
+                  setIsPlayingVoice(false);
+                  onMessageUser?.(profileData.id || userId || profileData.username);
+                }}
                 activeOpacity={0.85}
               >
                 <MessageCircle
@@ -1579,7 +1720,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <TouchableOpacity
                   key={item.id || idx}
                   style={styles.gridCard}
-                  onPress={() => onSelectVideo && onSelectVideo(item)}
+                  onPress={() => {
+                    void stopAllProfileVoiceAudio();
+                    setIsPlayingVoice(false);
+                    onSelectVideo && onSelectVideo(item);
+                  }}
                   activeOpacity={0.8}
                 >
                   {item.thumbnailUrl ? (
@@ -1664,14 +1809,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   <TouchableOpacity
                     key={item.id || idx}
                     style={styles.replyCommentCard}
-                    onPress={() =>
+                    onPress={() => {
+                      void stopAllProfileVoiceAudio();
+                      setIsPlayingVoice(false);
                       onSelectVideo &&
-                      onSelectVideo({
-                        ...item,
-                        id: item.videoId || item.id,
-                        replyId: item.id,
-                      })
-                    }
+                        onSelectVideo({
+                          ...item,
+                          id: item.videoId || item.id,
+                          replyId: item.id,
+                        });
+                    }}
                     activeOpacity={0.85}
                   >
                     {Platform.OS === 'web' && item.videoUrl ? (
@@ -1807,7 +1954,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <TouchableOpacity
                   key={item.id || idx}
                   style={styles.gridCard}
-                  onPress={() => onSelectVideo && onSelectVideo(item)}
+                  onPress={() => {
+                    void stopAllProfileVoiceAudio();
+                    setIsPlayingVoice(false);
+                    onSelectVideo && onSelectVideo(item);
+                  }}
                   activeOpacity={0.8}
                 >
                   {item.thumbnailUrl ? (
@@ -2064,8 +2215,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         isSelf={!isOtherUser}
         initialTab={followModalTab || 'followers'}
         onClose={() => setFollowModalTab(null)}
-        onOpenProfile={onOpenProfile}
-        onMessageUser={onMessageUser}
+        onOpenProfile={(target) => {
+          void stopAllProfileVoiceAudio();
+          setIsPlayingVoice(false);
+          onOpenProfile?.(target);
+        }}
+        onMessageUser={(target) => {
+          void stopAllProfileVoiceAudio();
+          setIsPlayingVoice(false);
+          onMessageUser?.(target);
+        }}
         onCountsChanged={() => {
           void fetchProfileMeta();
         }}

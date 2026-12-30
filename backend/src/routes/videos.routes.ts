@@ -6,7 +6,16 @@ import {
   optionalAuthenticateToken,
 } from '../middleware/auth';
 import { upload } from '../utils/upload';
-import { uploadFileToStorage, createPresignedUploadUrl, deleteFromS3ByUrl } from '../utils/s3';
+import {
+  uploadFileToStorage,
+  createPresignedUploadUrl,
+  deleteFromS3ByUrl,
+  deleteManyFromS3,
+  initMultipartUpload,
+  signMultipartPart,
+  completeMultipartUpload,
+  abortMultipartUpload,
+} from '../utils/s3';
 import { getBatchRelationshipMap, getBlockedUserIds } from '../services/follow.service';
 import { getCachedAppConfig } from '../services/configCache';
 import { mixVideoWithMusic } from '../utils/mediaMixer';
@@ -297,6 +306,65 @@ router.post('/presign', authenticateToken, async (req: AuthenticatedRequest, res
   }
 });
 
+// Direct-to-S3 Parallel Multipart Upload endpoints (faster uploads over 4G/5G/high-RTT links)
+router.post('/multipart/init', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { folder = 'videos', contentType = 'video/mp4', filename = `reel_${Date.now()}.mp4` } = req.body || {};
+    const safeFolder: 'videos' | 'thumbnails' | 'stories' =
+      folder === 'thumbnails' || folder === 'stories' ? folder : 'videos';
+    const data = await initMultipartUpload(safeFolder, String(filename), String(contentType));
+    return res.json({ success: true, ...data });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error?.message || 'Failed to initialize multipart upload' });
+  }
+});
+
+router.post('/multipart/sign-parts', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { key, uploadId, partNumbers } = req.body || {};
+    if (!key || !uploadId || !Array.isArray(partNumbers) || partNumbers.length === 0) {
+      return res.status(400).json({ success: false, message: 'key, uploadId, and partNumbers are required' });
+    }
+    const cleanNums = Array.from(
+      new Set(partNumbers.map((n: any) => Number(n)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 10000))
+    ).slice(0, 100);
+    const urls: Record<string, string> = {};
+    await Promise.all(
+      cleanNums.map(async (partNumber) => {
+        urls[String(partNumber)] = await signMultipartPart(String(key), String(uploadId), partNumber);
+      })
+    );
+    return res.json({ success: true, urls });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error?.message || 'Failed to sign upload parts' });
+  }
+});
+
+router.post('/multipart/complete', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { key, uploadId, parts } = req.body || {};
+    if (!key || !uploadId || !Array.isArray(parts) || parts.length === 0) {
+      return res.status(400).json({ success: false, message: 'key, uploadId, and parts are required' });
+    }
+    const completed = await completeMultipartUpload(String(key), String(uploadId), parts);
+    return res.json({ success: true, ...completed });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error?.message || 'Failed to complete multipart upload' });
+  }
+});
+
+router.post('/multipart/abort', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { key, uploadId } = req.body || {};
+    if (key && uploadId) {
+      await abortMultipartUpload(String(key), String(uploadId));
+    }
+    return res.json({ success: true });
+  } catch {
+    return res.json({ success: true });
+  }
+});
+
 // Publish or save draft Reel metadata after S3 upload
 router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -338,6 +406,7 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
       taggedUserIds = [],
       hashtags: rawHashtags = [],
       status = 'published',
+      alreadyCompressed = false,
     } = req.body || {};
 
     if (!videoUrl) {
@@ -385,7 +454,11 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
 
     const isImageMedia = String(mediaType) === 'image';
     const hasFilter = Boolean(filterId && String(filterId) !== 'normal') || Boolean(beautyEnabled);
-    const needsMix = !isImageMedia;
+    const hasAudioMix = Boolean(resolvedMusicStreamUrl && Number(musicVolume ?? 80) > 0);
+    const hasTrim = Number(trimStart || 0) > 0 || (Number(trimEnd || 0) > 0 && Number(duration || 0) > 0 && Number(trimEnd) < Number(duration) - 0.5);
+    const hasVolChange = originalVolume !== undefined && Number(originalVolume) < 100;
+    const isClientCompressed = alreadyCompressed === true || alreadyCompressed === 'true';
+    const needsMix = !isImageMedia && (!isClientCompressed || hasFilter || hasAudioMix || hasTrim || hasVolChange);
 
     const captionStr = String(caption || '').trim();
     const extractedFromCaption = (captionStr.match(/#([a-zA-Z0-9_]+)/g) || []).map((t) =>
@@ -515,7 +588,7 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
           })
           .catch((e) => console.error('Background mix update failed:', e));
       });
-    } else if (video.mediaType === 'video') {
+    } else if (video.mediaType === 'video' && (!isClientCompressed || !video.thumbnailUrl)) {
       setImmediate(() => {
         enqueueVideoOptimization({
           targetType: 'video',
@@ -814,9 +887,19 @@ router.delete('/:id', authenticateToken, async (req: AuthenticatedRequest, res: 
       return res.status(403).json({ success: false, message: 'You are not authorized to delete this video' });
     }
 
+    const childReplies = await prisma.videoReply.findMany({
+      where: { comment: { videoId: id } },
+      select: { videoUrl: true, thumbnailUrl: true },
+    });
+
     await prisma.video.delete({ where: { id } });
-    if (video.videoUrl) deleteFromS3ByUrl(video.videoUrl).catch(() => { });
-    if (video.thumbnailUrl) deleteFromS3ByUrl(video.thumbnailUrl).catch(() => { });
+    deleteManyFromS3([
+      video.videoUrl,
+      video.thumbnailUrl,
+      video.originalS3Key,
+      video.thumbnailS3Key,
+      ...childReplies.flatMap((r) => [r.videoUrl, r.thumbnailUrl]),
+    ]).catch(() => {});
     return res.json({ success: true, message: 'Video deleted successfully' });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: 'Internal server error' });
@@ -1224,14 +1307,18 @@ router.post(
         return { comment, videoReply, commentCount: updatedVideo.commentCount };
       });
 
-      setImmediate(() => {
-        enqueueVideoOptimization({
-          targetType: 'reply',
-          targetId: created.videoReply.id,
-          sourceUrl: videoUrl,
-          needsThumbnail: !thumbnailUrl,
+      const isReplyCompressed =
+        req.body?.alreadyCompressed === true || req.body?.alreadyCompressed === 'true';
+      if (!isReplyCompressed || !thumbnailUrl) {
+        setImmediate(() => {
+          enqueueVideoOptimization({
+            targetType: 'reply',
+            targetId: created.videoReply.id,
+            sourceUrl: videoUrl,
+            needsThumbnail: !thumbnailUrl,
+          });
         });
-      });
+      }
 
       req.app.locals.io?.emit('video_reply:new', {
         videoId,
@@ -1377,6 +1464,8 @@ router.delete(
         await tx.video.update({ where: { id: videoId }, data: { commentCount: nextCount } });
         return { commentCount: nextCount };
       });
+
+      deleteManyFromS3([reply.videoUrl, reply.thumbnailUrl]).catch(() => {});
 
       req.app.locals.io?.emit('video_reply:deleted', {
         videoId,

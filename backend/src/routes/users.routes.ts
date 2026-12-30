@@ -6,7 +6,7 @@ import {
   optionalAuthenticateToken,
 } from '../middleware/auth';
 import { upload } from '../utils/upload';
-import { uploadFileToStorage } from '../utils/s3';
+import { uploadFileToStorage, deleteFromS3ByUrl } from '../utils/s3';
 import { normalizeUsername, validateUsername } from '../utils/username';
 import { generateTokens } from './auth.routes';
 import {
@@ -163,7 +163,12 @@ router.put(
       const { fullName, bio, themePreference, username, accountType, location } = req.body;
       let avatarUrl = req.body.avatarUrl;
 
+      let previousAvatarUrl: string | null = null;
       if (req.file) {
+        const currentProfile = await prisma.userProfile
+          .findUnique({ where: { userId }, select: { avatarUrl: true } })
+          .catch(() => null);
+        previousAvatarUrl = currentProfile?.avatarUrl || null;
         avatarUrl = await uploadFileToStorage(req.file, 'avatars');
       }
 
@@ -211,6 +216,10 @@ router.put(
           themePreference: themePreference || 'dark',
         },
       });
+
+      if (previousAvatarUrl && avatarUrl && previousAvatarUrl !== avatarUrl) {
+        deleteFromS3ByUrl(previousAvatarUrl).catch(() => {});
+      }
 
       if (location && typeof location === 'object') {
         const lat = Number(location.latitude);
@@ -331,6 +340,9 @@ router.post(
         return res.status(400).json({ success: false, message: 'Audio file or audio URL is required' });
       }
 
+      const existingVoiceBio = await prisma.voiceBio
+        .findUnique({ where: { userId }, select: { audioUrl: true } })
+        .catch(() => null);
       const voiceBio = await prisma.voiceBio.upsert({
         where: { userId },
         update: {
@@ -346,6 +358,10 @@ router.post(
         },
       });
 
+      if (existingVoiceBio?.audioUrl && existingVoiceBio.audioUrl !== audioUrl) {
+        deleteFromS3ByUrl(existingVoiceBio.audioUrl).catch(() => {});
+      }
+
       return res.json({
         success: true,
         message: 'Voice Bio saved successfully',
@@ -359,7 +375,13 @@ router.post(
 
 router.delete('/voice-bio', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const existing = await prisma.voiceBio
+      .findUnique({ where: { userId: req.userId! }, select: { audioUrl: true } })
+      .catch(() => null);
     await prisma.voiceBio.deleteMany({ where: { userId: req.userId! } });
+    if (existing?.audioUrl) {
+      deleteFromS3ByUrl(existing.audioUrl).catch(() => {});
+    }
     return res.json({ success: true, message: 'Voice Bio deleted' });
   } catch {
     return res.status(500).json({ success: false, message: 'Internal server error' });

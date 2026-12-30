@@ -692,8 +692,10 @@ const MainNavigator: React.FC = () => {
     return (
       <MobileFrame>
         <ProfileScreen
+          key={selectedProfileId}
           userId={selectedProfileId}
           refreshKey={profileRefreshKey}
+          isVisible={currentScreen === 'view_profile' && Boolean(selectedProfileId)}
           onBack={() => {
             goBack(false);
           }}
@@ -877,6 +879,7 @@ const MainNavigator: React.FC = () => {
               <ProfileScreen
                 userId={user?.id}
                 refreshKey={profileRefreshKey}
+                isVisible={currentScreen === 'main' && activeTab === 'me'}
                 hasUnreadNotif={hasUnreadNotif}
                 onOpenNotifications={() => {
                   setHasUnreadNotif(false);

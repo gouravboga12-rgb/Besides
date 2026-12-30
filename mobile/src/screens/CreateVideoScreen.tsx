@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Image,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -12,7 +14,7 @@ import {
   View,
 } from 'react-native';
 import { Audio, Video as VideoPlayer, ResizeMode } from 'expo-av';
-import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
+import { Camera as ExpoCamera, CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system';
@@ -44,8 +46,8 @@ import {
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import api, { API_BASE_URL, ensureMusicTrack, fetchChallenges, fetchMusicTracks, getAuthToken, presignReelUpload, publishReel, resolveMusicStreamUrl, uploadToPresignedUrlWithRetry } from '../services/api';
-import { compressVideoForUpload } from '../utils/videoCompression';
+import api, { API_BASE_URL, ensureMusicTrack, fetchChallenges, fetchMusicTracks, getAuthToken, presignReelUpload, publishReel, resolveMusicStreamUrl, uploadBlobMultipartToS3, uploadToPresignedUrlWithRetry } from '../services/api';
+import { compressVideoFileForUpload, compressWebVideoForUpload } from '../utils/videoCompression';
 import { LocationAutocompleteField, SelectedLocationValue } from '../components/LocationAutocompleteField';
 import { MusicPickerModal, MusicTrackItem } from '../components/MusicPickerModal';
 import { GradientPlayIcon } from '../components/GradientPlayIcon';
@@ -204,6 +206,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [micPermission, requestMicPermission] = useMicrophonePermissions();
   const [nativeCameraReady, setNativeCameraReady] = useState(false);
+  const [webCameraDenied, setWebCameraDenied] = useState(false);
   const timerRef = useRef<any>(null);
   const secondsRef = useRef(0);
   const lastCameraTapRef = useRef(0);
@@ -327,6 +330,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         } catch {}
         stopPreviewStream();
         previewStreamRef.current = stream;
+        setWebCameraDenied(false);
         setCameraPreviewReady(true);
         setTimeout(() => {
           if (liveVideoRef.current) {
@@ -336,13 +340,89 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         }, 50);
       })
       .catch(() => {
-        if (!cancelled) setCameraPreviewReady(false);
+        if (!cancelled) {
+          setCameraPreviewReady(false);
+          setWebCameraDenied(true);
+        }
       });
     return () => {
       cancelled = true;
       stopPreviewStream();
     };
   }, [videoUri, isRecording, cameraFacing]);
+
+  // Re-sync native camera permission state silently when returning from phone Settings
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && !videoUri && !cameraPermission?.granted) {
+        void ExpoCamera.getCameraPermissionsAsync()
+          .then((status) => {
+            if (status.granted) {
+              void requestCameraPermission();
+              setCameraError(null);
+            }
+          })
+          .catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [videoUri, cameraPermission?.granted, requestCameraPermission]);
+
+  const handleEnableCamera = async () => {
+    setCameraError(null);
+    if (Platform.OS === 'web') {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        setCameraError('Camera is unavailable in this browser. Use Upload Video instead.');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: cameraFacing, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        stopPreviewStream();
+        previewStreamRef.current = stream;
+        setWebCameraDenied(false);
+        setCameraPreviewReady(true);
+        setTimeout(() => {
+          if (liveVideoRef.current) {
+            liveVideoRef.current.srcObject = stream;
+            liveVideoRef.current.play?.().catch(() => {});
+          }
+        }, 50);
+      } catch {
+        setWebCameraDenied(true);
+        setCameraError('Camera permission is blocked in your browser. Click the lock/camera icon in the address bar and allow Camera access.');
+      }
+      return;
+    }
+
+    try {
+      if (cameraPermission && !cameraPermission.granted && !cameraPermission.canAskAgain) {
+        await Linking.openSettings();
+        return;
+      }
+      const camRes = await requestCameraPermission();
+      if (!camRes.granted) {
+        if (!camRes.canAskAgain) {
+          await Linking.openSettings();
+        } else {
+          setCameraError('Camera permission is required to record a Reel.');
+        }
+        return;
+      }
+      if (micPermission && !micPermission.granted) {
+        if (!micPermission.canAskAgain) {
+          await Linking.openSettings();
+        } else {
+          await requestMicPermission();
+        }
+      }
+    } catch (err: any) {
+      setCameraError(err?.message || 'Unable to request camera permission.');
+    }
+  };
 
   useEffect(() => {
     if (Platform.OS === 'web' || videoUri || studioDuration === 'TEXT') return;
@@ -843,39 +923,84 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
 
       let blobToUpload: Blob | File | null = null;
       let contentType = capturedMediaType === 'image' ? 'image/jpeg' : 'video/mp4';
+      let alreadyCompressed = false;
+      let compressedNativeUri: string | null = null;
 
       if (!isExternalUrl) {
         let nativeUploadTarget = Platform.OS !== 'web' && !videoFile && videoUri ? videoUri : null;
         if (nativeUploadTarget && capturedMediaType === 'video') {
           setUploadProgress(15);
-          nativeUploadTarget = await compressVideoForUpload(nativeUploadTarget, (frac) =>
+          const compNative = await compressVideoFileForUpload(nativeUploadTarget, (frac) =>
             setUploadProgress(15 + Math.round(frac * 22))
           );
+          nativeUploadTarget = compNative.uri;
+          compressedNativeUri = compNative.uri;
+          alreadyCompressed = compNative.compressed;
           setUploadProgress(38);
         }
         if (!nativeUploadTarget) {
-          blobToUpload = videoFile || (await (await fetch(videoUri)).blob());
-        }
-        const rawContentType = blobToUpload?.type || (capturedMediaType === 'image' ? 'image/jpeg' : 'video/mp4');
-        contentType = rawContentType.split(';')[0].trim().toLowerCase() || (capturedMediaType === 'image' ? 'image/jpeg' : 'video/mp4');
-
-        // 1. Try direct S3 pre-signed PUT upload first (FileSystem binary stream on native, XHR on web)
-        try {
-          const presign = await presignReelUpload(contentType, 'image/jpeg');
-          if (presign?.video?.uploadUrl && presign?.video?.publicUrl) {
-            setUploadProgress(40);
-            const putContentType = presign.video.signedContentType || contentType;
-            const putVid = await uploadToPresignedUrlWithRetry(
-              presign.video.uploadUrl,
-              nativeUploadTarget || (blobToUpload as Blob | File),
-              putContentType,
-              (fraction) => setUploadProgress(40 + Math.round(fraction * 34))
+          const rawBlob = videoFile || (await (await fetch(videoUri)).blob());
+          if (Platform.OS === 'web' && capturedMediaType === 'video' && rawBlob.size > 2 * 1024 * 1024) {
+            setUploadProgress(15);
+            const compWeb = await compressWebVideoForUpload(rawBlob, (frac) =>
+              setUploadProgress(15 + Math.round(frac * 22))
             );
-            if (putVid.ok) {
-              finalVideoUrl = presign.video.publicUrl;
-              originalS3Key = presign.video.key;
-            } else {
-              s3UploadError = `S3 video upload failed (HTTP ${putVid.status})`;
+            blobToUpload = compWeb.blob;
+            alreadyCompressed = compWeb.compressed;
+            contentType = compWeb.contentType;
+            setUploadProgress(38);
+          } else {
+            blobToUpload = rawBlob;
+            const rawContentType = blobToUpload?.type || (capturedMediaType === 'image' ? 'image/jpeg' : 'video/mp4');
+            contentType = rawContentType.split(';')[0].trim().toLowerCase() || (capturedMediaType === 'image' ? 'image/jpeg' : 'video/mp4');
+          }
+        } else {
+          contentType = capturedMediaType === 'image' ? 'image/jpeg' : 'video/mp4';
+        }
+
+        // 1a. On Web for files > 5 MB, try parallel S3 Multipart Upload (3 concurrent 5 MB chunks)
+        if (
+          Platform.OS === 'web' &&
+          capturedMediaType === 'video' &&
+          blobToUpload &&
+          blobToUpload.size > 5 * 1024 * 1024
+        ) {
+          try {
+            setUploadProgress(40);
+            const multi = await uploadBlobMultipartToS3(
+              blobToUpload,
+              contentType,
+              (fraction) => setUploadProgress(40 + Math.round(fraction * 34)),
+              'videos'
+            );
+            if (multi.ok && multi.publicUrl) {
+              finalVideoUrl = multi.publicUrl;
+              originalS3Key = multi.key;
+            }
+          } catch (e: any) {
+            s3UploadError = e?.message || 'Multipart S3 upload error';
+          }
+        }
+
+        // 1b. Direct S3 pre-signed PUT upload (native binary stream, or web <= 5 MB / multipart fallback)
+        if (!finalVideoUrl || (thumbBlob && !finalThumbUrl)) {
+          try {
+            const presign = await presignReelUpload(contentType, 'image/jpeg');
+            if (!finalVideoUrl && presign?.video?.uploadUrl && presign?.video?.publicUrl) {
+              setUploadProgress(40);
+              const putContentType = presign.video.signedContentType || contentType;
+              const putVid = await uploadToPresignedUrlWithRetry(
+                presign.video.uploadUrl,
+                nativeUploadTarget || (blobToUpload as Blob | File),
+                putContentType,
+                (fraction) => setUploadProgress(40 + Math.round(fraction * 34))
+              );
+              if (putVid.ok) {
+                finalVideoUrl = presign.video.publicUrl;
+                originalS3Key = presign.video.key;
+              } else {
+                s3UploadError = `S3 video upload failed (HTTP ${putVid.status})`;
+              }
             }
             if (thumbBlob && presign?.thumbnail?.uploadUrl && presign?.thumbnail?.publicUrl) {
               const putThumb = await uploadToPresignedUrlWithRetry(
@@ -890,9 +1015,9 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 thumbnailS3Key = presign.thumbnail.key;
               }
             }
+          } catch (e: any) {
+            s3UploadError = e?.message || 'Direct S3 upload error';
           }
-        } catch (e: any) {
-          s3UploadError = e?.message || 'Direct S3 upload error';
         }
       }
 
@@ -914,7 +1039,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 ? 'mov'
                 : 'mp4';
         if (Platform.OS !== 'web' && !blobToUpload) {
-          let fallbackUri = videoUri;
+          let fallbackUri = compressedNativeUri || videoUri;
           let tempFallbackUri: string | null = null;
           try {
             if (fallbackUri.startsWith('content://') && FileSystem.cacheDirectory) {
@@ -1109,6 +1234,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         taggedUserIds: taggedUsers.map((u) => u.id),
         hashtags: customHashtags,
         status: asDraft ? 'draft' : 'published',
+        alreadyCompressed,
       });
 
       setUploadProgress(100);
@@ -1470,15 +1596,34 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
                 </Text>
                 <TouchableOpacity
                   onPress={() => {
-                    void requestCameraPermission();
-                    void requestMicPermission();
+                    void handleEnableCamera();
                   }}
                   style={{ backgroundColor: '#FE2C55', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 999 }}
                 >
-                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>Enable Camera</Text>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>
+                    {cameraPermission && !cameraPermission.canAskAgain ? 'Open Camera Settings' : 'Enable Camera'}
+                  </Text>
                 </TouchableOpacity>
               </LinearGradient>
             )
+          ) : webCameraDenied && !cameraPreviewReady && !isRecording ? (
+            <LinearGradient
+              colors={['#1E1B3A', '#110D24', '#080612']}
+              style={[StyleSheet.absoluteFillObject, { justifyContent: 'center', alignItems: 'center', padding: 24, zIndex: 25 }]}
+            >
+              <Camera size={40} color="rgba(255,255,255,0.75)" style={{ marginBottom: 12 }} />
+              <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700', textAlign: 'center', marginBottom: 12 }}>
+                Camera access is needed to record live video
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  void handleEnableCamera();
+                }}
+                style={{ backgroundColor: '#FE2C55', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 999 }}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>Enable Camera</Text>
+              </TouchableOpacity>
+            </LinearGradient>
           ) : (
             <LinearGradient
               colors={['#1E1B3A', '#110D24', '#080612']}
@@ -1486,8 +1631,8 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             />
           )}
 
-          {/* Double-tap anywhere on camera stage to flip front/back camera */}
-          {studioDuration !== 'TEXT' && (
+          {/* Double-tap anywhere on camera stage to flip front/back camera (only when camera is granted/active so it never blocks Enable Camera) */}
+          {studioDuration !== 'TEXT' && (Platform.OS === 'web' ? cameraPreviewReady : Boolean(cameraPermission?.granted)) && (
             <TouchableOpacity
               activeOpacity={1}
               onPress={handleStageTap}

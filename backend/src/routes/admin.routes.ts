@@ -4,7 +4,7 @@ import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import prisma from '../prisma';
 import { upload } from '../utils/upload';
-import { uploadFileToStorage, createPresignedUploadUrl, deleteFromS3ByUrl } from '../utils/s3';
+import { uploadFileToStorage, createPresignedUploadUrl, deleteFromS3ByUrl, deleteManyFromS3 } from '../utils/s3';
 import { sendExpoPushToTokens, sendExpoPushToUsers } from '../utils/push';
 import jwt from 'jsonwebtoken';
 import {
@@ -881,11 +881,18 @@ router.delete('/videos/:id', requireAdmin, async (req: Request, res: Response) =
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Video not found' });
     }
+    const childReplies = await prisma.videoReply.findMany({
+      where: { comment: { videoId: id } },
+      select: { videoUrl: true, thumbnailUrl: true },
+    });
     await prisma.video.delete({ where: { id } });
-    await deleteFromS3ByUrl(existing.videoUrl).catch(() => {});
-    if (existing.thumbnailUrl) {
-      await deleteFromS3ByUrl(existing.thumbnailUrl).catch(() => {});
-    }
+    await deleteManyFromS3([
+      existing.videoUrl,
+      existing.thumbnailUrl,
+      existing.originalS3Key,
+      existing.thumbnailS3Key,
+      ...childReplies.flatMap((r) => [r.videoUrl, r.thumbnailUrl]),
+    ]).catch(() => {});
     emitSync(req, 'video', 'deleted', id);
     return res.json({ success: true, message: 'Video deleted' });
   } catch (error: any) {
@@ -1469,7 +1476,7 @@ router.delete('/replies/:id', requireAdmin, async (req: Request, res: Response) 
       });
     });
 
-    await deleteFromS3ByUrl(reply.videoUrl).catch(() => {});
+    await deleteManyFromS3([reply.videoUrl, reply.thumbnailUrl]).catch(() => {});
     await logAdminAction(req, 'VIDEO_REPLY_DELETED', 'VideoReply', id, `videoId=${reply.comment.videoId}`);
     emitSync(req, 'video', 'updated', reply.comment.videoId);
     return res.json({ success: true });
@@ -1481,7 +1488,10 @@ router.delete('/replies/:id', requireAdmin, async (req: Request, res: Response) 
 router.delete('/comments/:id', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const comment = await prisma.comment.findUnique({ where: { id } });
+    const comment = await prisma.comment.findUnique({
+      where: { id },
+      include: { videoReplies: { select: { videoUrl: true, thumbnailUrl: true } } },
+    });
     if (!comment) return res.status(404).json({ success: false, message: 'Comment not found' });
 
     await prisma.$transaction(async (tx) => {
@@ -1491,6 +1501,12 @@ router.delete('/comments/:id', requireAdmin, async (req: Request, res: Response)
         data: { commentCount: { decrement: 1 } },
       });
     });
+
+    if (comment.videoReplies?.length) {
+      await deleteManyFromS3(
+        comment.videoReplies.flatMap((r) => [r.videoUrl, r.thumbnailUrl])
+      ).catch(() => {});
+    }
 
     await logAdminAction(req, 'COMMENT_DELETED', 'Comment', id, `videoId=${comment.videoId}`);
     return res.json({ success: true });
@@ -2016,6 +2032,9 @@ router.delete('/chat-messages/:messageId', requireAdmin, async (req: Request, re
       where: { id: messageId },
       data: { deletedAt: new Date(), text: null, mediaUrl: null, s3Key: null },
     });
+    if (msg.s3Key || msg.mediaUrl) {
+      deleteManyFromS3([msg.s3Key, msg.mediaUrl]).catch(() => {});
+    }
     req.app.locals.io?.to(msg.conversationId).emit('message:delete', {
       id: msg.id,
       conversationId: msg.conversationId,

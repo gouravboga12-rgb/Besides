@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../prisma';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
 import { upload } from '../utils/upload';
-import { uploadFileToStorage } from '../utils/s3';
+import { uploadFileToStorage, deleteFromS3ByUrl } from '../utils/s3';
 
 const router = Router();
 
@@ -122,6 +122,9 @@ router.delete('/:id', authenticateToken, async (req: AuthenticatedRequest, res: 
     }
 
     await prisma.story.delete({ where: { id } });
+    if (story.mediaUrl) {
+      deleteFromS3ByUrl(story.mediaUrl).catch(() => {});
+    }
     req.app.locals.io?.emit('admin:content_updated', { type: 'story', action: 'deleted', id });
 
     return res.json({ success: true, message: 'Story deleted' });

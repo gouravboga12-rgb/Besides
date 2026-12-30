@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  AppState,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -11,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { Video as VideoPlayer, ResizeMode } from 'expo-av';
-import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
+import { Camera as ExpoCamera, CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -32,8 +34,8 @@ import {
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { postVideoReply, presignReelUpload, uploadToPresignedUrlWithRetry } from '../services/api';
-import { compressVideoForUpload } from '../utils/videoCompression';
+import { postVideoReply, presignReelUpload, uploadBlobMultipartToS3, uploadToPresignedUrlWithRetry } from '../services/api';
+import { compressVideoFileForUpload, compressWebVideoForUpload } from '../utils/videoCompression';
 import { UploadProgressButton } from '../components/UploadProgressButton';
 import { MobileModal } from '../components/MobileModal';
 
@@ -142,6 +144,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [micPermission, requestMicPermission] = useMicrophonePermissions();
   const [nativeCameraReady, setNativeCameraReady] = useState(false);
+  const [webCameraDenied, setWebCameraDenied] = useState(false);
   const lastTapRef = useRef(0);
   const REPLY_FILTERS = ['transparent', 'rgba(245,158,11,0.14)', 'rgba(56,189,248,0.14)', 'rgba(224,40,125,0.12)'];
 
@@ -176,6 +179,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         } catch {}
         stopReplyPreview();
         replyPreviewStreamRef.current = stream;
+        setWebCameraDenied(false);
         setReplyPreviewReady(true);
         setTimeout(() => {
           if (liveVideoRef.current) {
@@ -185,13 +189,89 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         }, 50);
       })
       .catch(() => {
-        if (!cancelled) setReplyPreviewReady(false);
+        if (!cancelled) {
+          setReplyPreviewReady(false);
+          setWebCameraDenied(true);
+        }
       });
     return () => {
       cancelled = true;
       stopReplyPreview();
     };
   }, [visible, hasRecordedMedia, isRecording, cameraFacing]);
+
+  // Re-sync native camera permission state silently when returning from phone Settings
+  useEffect(() => {
+    if (Platform.OS === 'web' || !visible) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && visible && !hasRecordedMedia && !cameraPermission?.granted) {
+        void ExpoCamera.getCameraPermissionsAsync()
+          .then((status) => {
+            if (status.granted) {
+              void requestCameraPermission();
+              setErrorMessage('');
+            }
+          })
+          .catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [visible, hasRecordedMedia, cameraPermission?.granted, requestCameraPermission]);
+
+  const handleEnableCamera = async () => {
+    setErrorMessage('');
+    if (Platform.OS === 'web') {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        setErrorMessage('Camera is unavailable in this browser. Use Upload instead.');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: cameraFacing },
+          audio: false,
+        });
+        stopReplyPreview();
+        replyPreviewStreamRef.current = stream;
+        setWebCameraDenied(false);
+        setReplyPreviewReady(true);
+        setTimeout(() => {
+          if (liveVideoRef.current) {
+            liveVideoRef.current.srcObject = stream;
+            liveVideoRef.current.play?.().catch(() => {});
+          }
+        }, 50);
+      } catch {
+        setWebCameraDenied(true);
+        setErrorMessage('Camera permission is blocked in your browser. Click the lock/camera icon in the address bar and allow Camera access.');
+      }
+      return;
+    }
+
+    try {
+      if (cameraPermission && !cameraPermission.granted && !cameraPermission.canAskAgain) {
+        await Linking.openSettings();
+        return;
+      }
+      const camRes = await requestCameraPermission();
+      if (!camRes.granted) {
+        if (!camRes.canAskAgain) {
+          await Linking.openSettings();
+        } else {
+          setErrorMessage('Camera permission is required to record a video reply.');
+        }
+        return;
+      }
+      if (micPermission && !micPermission.granted) {
+        if (!micPermission.canAskAgain) {
+          await Linking.openSettings();
+        } else {
+          await requestMicPermission();
+        }
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to request camera permission.');
+    }
+  };
 
   useEffect(() => {
     if (Platform.OS === 'web' || !visible || hasRecordedMedia) return;
@@ -577,26 +657,60 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
     try {
       const safeDuration = Math.max(1, Math.min(60, videoDurationSec || 5));
       const safeCaption = caption.trim() || 'Video Reply';
-      const uploadSourceUri =
-        Platform.OS !== 'web' && recordedVideoUri
-          ? await compressVideoForUpload(recordedVideoUri, (frac) =>
-              setReplyUploadProgress(5 + Math.round(frac * 28))
-            )
-          : recordedVideoUri;
+      let uploadSourceUri = recordedVideoUri;
+      let alreadyCompressed = false;
+      if (Platform.OS !== 'web' && recordedVideoUri) {
+        const compNative = await compressVideoFileForUpload(recordedVideoUri, (frac) =>
+          setReplyUploadProgress(5 + Math.round(frac * 28))
+        );
+        uploadSourceUri = compNative.uri;
+        alreadyCompressed = compNative.compressed;
+      }
       setReplyUploadProgress(35);
 
       let res: any = null;
       let uploadedViaPresign = false;
 
-      // Fast direct-to-S3 presigned upload (bypasses proxy size limits & speeds up 60s uploads)
+      // Fast direct-to-S3 upload (parallel multipart on Web > 5 MB, presigned PUT otherwise)
       try {
         const nativeReplyUri = Platform.OS !== 'web' ? uploadSourceUri : null;
-        const videoBlob = nativeReplyUri
-          ? null
-          : Platform.OS === 'web' && selectedVideoFile
-            ? selectedVideoFile
-            : await (await fetch(uploadSourceUri)).blob();
-        const mime = videoBlob?.type || (Platform.OS === 'web' ? 'video/webm' : 'video/mp4');
+        let videoBlob: Blob | File | null = null;
+        let mime = 'video/mp4';
+        if (!nativeReplyUri) {
+          const rawBlob =
+            Platform.OS === 'web' && selectedVideoFile
+              ? selectedVideoFile
+              : await (await fetch(uploadSourceUri)).blob();
+          if (Platform.OS === 'web' && rawBlob.size > 2 * 1024 * 1024) {
+            setReplyUploadProgress(10);
+            const compWeb = await compressWebVideoForUpload(rawBlob, (frac) =>
+              setReplyUploadProgress(10 + Math.round(frac * 25))
+            );
+            videoBlob = compWeb.blob;
+            alreadyCompressed = compWeb.compressed;
+            mime = compWeb.contentType;
+          } else {
+            videoBlob = rawBlob;
+            mime = videoBlob.type || (Platform.OS === 'web' ? 'video/webm' : 'video/mp4');
+          }
+        }
+
+        let vidPublicUrlFinal: string | null = null;
+        if (Platform.OS === 'web' && videoBlob && videoBlob.size > 5 * 1024 * 1024) {
+          try {
+            setReplyUploadProgress(40);
+            const multi = await uploadBlobMultipartToS3(
+              videoBlob,
+              mime,
+              (fraction) => setReplyUploadProgress(40 + Math.round(fraction * 50)),
+              'videos'
+            );
+            if (multi.ok && multi.publicUrl) {
+              vidPublicUrlFinal = multi.publicUrl;
+            }
+          } catch {}
+        }
+
         const presign = await presignReelUpload(mime, 'image/jpeg');
 
         const vidUploadUrl = presign?.video?.uploadUrl || presign?.videoUploadUrl;
@@ -605,7 +719,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         const thumbUploadUrl = presign?.thumbnail?.uploadUrl || presign?.thumbnailUploadUrl;
         const thumbPublicUrl = presign?.thumbnail?.publicUrl || presign?.thumbnailPublicUrl;
 
-        if (vidUploadUrl && vidPublicUrl) {
+        if (!vidPublicUrlFinal && vidUploadUrl && vidPublicUrl) {
           setReplyUploadProgress(40);
           const putVideo = await uploadToPresignedUrlWithRetry(
             vidUploadUrl,
@@ -614,28 +728,33 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
             (fraction) => setReplyUploadProgress(40 + Math.round(fraction * 50))
           );
           if (putVideo.ok) {
-            let uploadedThumbUrl: string | null = null;
-            const thumbBlob = selectedThumbBlob || latestThumbRef.current;
-            if (thumbBlob && thumbUploadUrl && thumbPublicUrl) {
-              const putThumb = await uploadToPresignedUrlWithRetry(
-                thumbUploadUrl,
-                thumbBlob,
-                presign?.thumbnail?.signedContentType || 'image/jpeg',
-                undefined,
-                1
-              ).catch(() => ({ ok: false, status: 0 }));
-              if (putThumb.ok) {
-                uploadedThumbUrl = thumbPublicUrl;
-              }
-            }
-            res = await postVideoReply(video.id, {
-              videoUrl: vidPublicUrl,
-              thumbnailUrl: uploadedThumbUrl,
-              caption: safeCaption,
-              duration: safeDuration,
-            });
-            uploadedViaPresign = true;
+            vidPublicUrlFinal = vidPublicUrl;
           }
+        }
+
+        if (vidPublicUrlFinal) {
+          let uploadedThumbUrl: string | null = null;
+          const thumbBlob = selectedThumbBlob || latestThumbRef.current;
+          if (thumbBlob && thumbUploadUrl && thumbPublicUrl) {
+            const putThumb = await uploadToPresignedUrlWithRetry(
+              thumbUploadUrl,
+              thumbBlob,
+              presign?.thumbnail?.signedContentType || 'image/jpeg',
+              undefined,
+              1
+            ).catch(() => ({ ok: false, status: 0 }));
+            if (putThumb.ok) {
+              uploadedThumbUrl = thumbPublicUrl;
+            }
+          }
+          res = await postVideoReply(video.id, {
+            videoUrl: vidPublicUrlFinal,
+            thumbnailUrl: uploadedThumbUrl,
+            caption: safeCaption,
+            duration: safeDuration,
+            alreadyCompressed,
+          });
+          uploadedViaPresign = true;
         }
       } catch {
         // Fall back to multipart FormData upload below
@@ -655,7 +774,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
           }
         } else {
           formData.append('video', {
-            uri: recordedVideoUri,
+            uri: uploadSourceUri,
             name: `reply_${Date.now()}.mp4`,
             type: 'video/mp4',
           } as any);
@@ -663,6 +782,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
 
         formData.append('caption', safeCaption);
         formData.append('duration', String(safeDuration));
+        if (alreadyCompressed) formData.append('alreadyCompressed', 'true');
         res = await postVideoReply(video.id, formData);
       }
       if (res?.success && res?.reply) {
@@ -768,15 +888,34 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
                 </Text>
                 <TouchableOpacity
                   onPress={() => {
-                    void requestCameraPermission();
-                    void requestMicPermission();
+                    void handleEnableCamera();
                   }}
                   style={{ backgroundColor: '#FE2C55', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 999 }}
                 >
-                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>Enable Camera</Text>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>
+                    {cameraPermission && !cameraPermission.canAskAgain ? 'Open Camera Settings' : 'Enable Camera'}
+                  </Text>
                 </TouchableOpacity>
               </LinearGradient>
             )
+          ) : webCameraDenied && !replyPreviewReady && !isRecording ? (
+            <LinearGradient
+              colors={['#1E1B3A', '#110D24', '#080612']}
+              style={[StyleSheet.absoluteFillObject, { justifyContent: 'center', alignItems: 'center', padding: 24, zIndex: 25 }]}
+            >
+              <Camera size={40} color="rgba(255,255,255,0.75)" style={{ marginBottom: 12 }} />
+              <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700', textAlign: 'center', marginBottom: 12 }}>
+                Camera access is needed to record a video reply
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  void handleEnableCamera();
+                }}
+                style={{ backgroundColor: '#FE2C55', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 999 }}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>Enable Camera</Text>
+              </TouchableOpacity>
+            </LinearGradient>
           ) : (
             <LinearGradient
               colors={['#1E1B3A', '#110D24', '#080612']}
@@ -784,21 +923,23 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
             />
           )}
 
-          {/* Double-tap anywhere on camera stage to flip front/back camera */}
-          <TouchableOpacity
-            activeOpacity={1}
-            onPress={() => {
-              if (Platform.OS !== 'web' && isRecording) return;
-              const now = Date.now();
-              if (now - lastTapRef.current < 320) {
-                lastTapRef.current = 0;
-                setCameraFacing((prev) => (prev === 'user' ? 'environment' : 'user'));
-              } else {
-                lastTapRef.current = now;
-              }
-            }}
-            style={StyleSheet.absoluteFillObject}
-          />
+          {/* Double-tap anywhere on camera stage to flip front/back camera (only when camera is granted/active) */}
+          {(Platform.OS === 'web' ? replyPreviewReady : Boolean(cameraPermission?.granted)) && (
+            <TouchableOpacity
+              activeOpacity={1}
+              onPress={() => {
+                if (Platform.OS !== 'web' && isRecording) return;
+                const now = Date.now();
+                if (now - lastTapRef.current < 320) {
+                  lastTapRef.current = 0;
+                  setCameraFacing((prev) => (prev === 'user' ? 'environment' : 'user'));
+                } else {
+                  lastTapRef.current = now;
+                }
+              }}
+              style={StyleSheet.absoluteFillObject}
+            />
+          )}
 
           {(REPLY_FILTERS[replyFilterIndex] !== 'transparent' || replyBeauty) && (
             <View
