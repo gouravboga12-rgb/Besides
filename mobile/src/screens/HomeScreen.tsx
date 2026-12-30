@@ -1826,44 +1826,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               containerHeight < 620 && { gap: 8, bottom: hasMiniReplies ? 148 : 20 },
             ]}
           >
-            {/* 0. Creator Profile Photo + (+) Follow Badge (TikTok style) */}
-            <View style={{ position: 'relative', alignItems: 'center', marginBottom: 4, overflow: 'visible' }}>
-              <TouchableOpacity
-                onPress={() => onOpenProfile && onOpenProfile(item.user.username)}
-                activeOpacity={0.85}
-              >
-                {item.user.avatarUrl ? (
-                  <Image
-                    source={{ uri: item.user.avatarUrl }}
-                    style={{
-                      width: 42,
-                      height: 42,
-                      borderRadius: 21,
-                      borderWidth: 1.5,
-                      borderColor: '#FFFFFF',
-                    }}
-                  />
-                ) : (
-                  <View
-                    style={{
-                      width: 42,
-                      height: 42,
-                      borderRadius: 21,
-                      borderWidth: 1.5,
-                      borderColor: '#FFFFFF',
-                      backgroundColor: '#5B21B6',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
-                      {(item.user.fullName || item.user.username || 'U').charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
-                )}
-              </TouchableOpacity>
-
-              {item.relationshipStatus !== 'SELF' && !item.isFollowing ? (
+            {/* 0. Quick Follow Avatar + (+) Badge (only shown when not following) */}
+            {item.relationshipStatus !== 'SELF' &&
+              !item.isFollowing &&
+              item.relationshipStatus !== 'FOLLOWING' &&
+              item.relationshipStatus !== 'MUTUAL' ? (
                 <TouchableOpacity
                   onPress={(e: any) => {
                     e?.stopPropagation?.();
@@ -1871,29 +1838,63 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   }}
                   activeOpacity={0.85}
                   hitSlop={{ top: 6, bottom: 8, left: 8, right: 8 }}
-                  style={{
-                    position: 'absolute',
-                    bottom: -7,
-                    left: 12,
-                    width: 18,
-                    height: 18,
-                    borderRadius: 9,
-                    backgroundColor: item.relationshipStatus === 'REQUESTED' ? '#F59E0B' : '#FF2E63',
-                    borderWidth: 1.5,
-                    borderColor: '#0E0A14',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    zIndex: 5,
-                  }}
+                  style={{ position: 'relative', alignItems: 'center', marginBottom: 6, overflow: 'visible' }}
                 >
-                  {item.relationshipStatus === 'REQUESTED' ? (
-                    <Check size={10} color="#FFFFFF" strokeWidth={3} />
+                  {item.user.avatarUrl ? (
+                    <Image
+                      source={{ uri: item.user.avatarUrl }}
+                      style={{
+                        width: 42,
+                        height: 42,
+                        borderRadius: 21,
+                        borderWidth: 1.5,
+                        borderColor: '#FFFFFF',
+                      }}
+                    />
                   ) : (
-                    <Plus size={11} color="#FFFFFF" strokeWidth={3} />
+                    <View
+                      style={{
+                        width: 42,
+                        height: 42,
+                        borderRadius: 21,
+                        borderWidth: 1.5,
+                        borderColor: '#FFFFFF',
+                        backgroundColor: '#5B21B6',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
+                        {(item.user.fullName || item.user.username || 'U').charAt(0).toUpperCase()}
+                      </Text>
+                    </View>
                   )}
+
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      bottom: -7,
+                      left: 12,
+                      width: 18,
+                      height: 18,
+                      borderRadius: 9,
+                      backgroundColor: item.relationshipStatus === 'REQUESTED' ? '#F59E0B' : '#FF2E63',
+                      borderWidth: 1.5,
+                      borderColor: '#0E0A14',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      zIndex: 5,
+                    }}
+                  >
+                    {item.relationshipStatus === 'REQUESTED' ? (
+                      <Check size={10} color="#FFFFFF" strokeWidth={3} />
+                    ) : (
+                      <Plus size={11} color="#FFFFFF" strokeWidth={3} />
+                    )}
+                  </View>
                 </TouchableOpacity>
               ) : null}
-            </View>
 
             {/* 1. Like Heart */}
             <TouchableOpacity
@@ -1986,6 +1987,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           ]}
         >
           <View style={styles.creatorRow}>
+              <TouchableOpacity
+                onPress={() => onOpenProfile && onOpenProfile(item.user.username)}
+                activeOpacity={0.8}
+              >
+                {item.user.avatarUrl ? (
+                  <Image source={{ uri: item.user.avatarUrl }} style={styles.creatorAvatar} />
+                ) : (
+                  <View style={[styles.creatorAvatar, { backgroundColor: '#5B21B6', alignItems: 'center', justifyContent: 'center' }]}>
+                    <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                      {(item.user.fullName || item.user.username || 'U').charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+
               <TouchableOpacity
                 onPress={() => onOpenProfile && onOpenProfile(item.user.username)}
                 activeOpacity={0.8}
@@ -4620,6 +4636,7 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
+    marginRight: 8,
   },
   creatorUsername: {
     color: '#FFFFFF',
