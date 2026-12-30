@@ -1,6 +1,7 @@
 import { Server } from 'socket.io';
 import prisma from '../prisma';
 import { normalizeUsername } from '../utils/username';
+import { sendExpoPushToUsers } from '../utils/push';
 
 export type RelationshipStatus =
   | 'SELF'
@@ -261,6 +262,11 @@ const emitDeduplicatedFollowNotification = async (
           },
         });
     io?.to(`user:${params.userId}`).emit('notification:new', notif);
+    void sendExpoPushToUsers([params.userId], {
+      title: params.title,
+      body: params.body,
+      data: { type: params.type, referenceId: params.referenceId },
+    });
   } catch (err) {
     console.warn('Follow notification error:', err);
   }

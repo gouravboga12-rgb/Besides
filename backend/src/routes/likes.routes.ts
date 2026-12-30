@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import prisma from '../prisma';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
+import { sendExpoPushToUsers } from '../utils/push';
 
 const router = Router();
 
@@ -40,16 +41,29 @@ router.post('/:videoId/toggle', authenticateToken, async (req: AuthenticatedRequ
     });
 
     if (isLiked && updatedVideo.userId !== userId) {
-      await prisma.notification.create({
+      const actor = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { username: true },
+      }).catch(() => null);
+      const body = actor?.username ? `@${actor.username} liked your post` : 'Someone liked your post';
+      const notif = await prisma.notification.create({
         data: {
           userId: updatedVideo.userId,
           actorId: userId,
           type: 'like',
           title: 'New Like',
-          body: 'liked your post',
+          body,
           referenceId: videoId,
         },
-      }).catch(() => {});
+      }).catch(() => null);
+      if (notif) {
+        req.app.locals.io?.to(`user:${updatedVideo.userId}`)?.emit('notification:new', notif);
+      }
+      void sendExpoPushToUsers([updatedVideo.userId], {
+        title: 'New Like',
+        body,
+        data: { type: 'like', videoId },
+      });
     }
 
     return res.json({

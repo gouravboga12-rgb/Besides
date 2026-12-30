@@ -11,6 +11,7 @@ import { getBatchRelationshipMap, getBlockedUserIds } from '../services/follow.s
 import { getCachedAppConfig } from '../services/configCache';
 import { mixVideoWithMusic } from '../utils/mediaMixer';
 import { enqueueVideoOptimization } from '../utils/videoOptimizer';
+import { sendExpoPushToUsers } from '../utils/push';
 import {
   getUserAffinityProfile,
   rankForYouFeed,
@@ -459,6 +460,11 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
             .catch(() => null);
           if (tagNotif) {
             req.app.locals.io?.to(`user:${tid}`).emit('notification:new', tagNotif);
+            void sendExpoPushToUsers([tid], {
+              title: 'Tagged in a Reel',
+              body: `@${video.user.username} tagged you in a Reel.`,
+              data: { type: 'tag', videoId: video.id },
+            });
           }
         }
       }
@@ -1157,7 +1163,10 @@ router.post(
       const caption = String(req.body?.caption || '').trim() || 'Video Reply';
       const duration = Math.max(1, Math.min(60.5, parseFloat(req.body?.duration || '5') || 5));
 
-      const targetVideo = await prisma.video.findUnique({ where: { id: videoId }, select: { id: true } });
+      const targetVideo = await prisma.video.findUnique({
+        where: { id: videoId },
+        select: { id: true, userId: true },
+      });
       if (!targetVideo) {
         return res.status(404).json({ success: false, message: 'Parent reel not found' });
       }
@@ -1229,6 +1238,30 @@ router.post(
         replyId: created.videoReply.id,
         userId,
       });
+
+      if (targetVideo.userId && targetVideo.userId !== userId) {
+        const replyBody = `@${created.videoReply.user.username} replied to your Reel.`;
+        const replyNotif = await prisma.notification
+          .create({
+            data: {
+              userId: targetVideo.userId,
+              actorId: userId,
+              type: 'video_reply',
+              title: 'New Video Reply',
+              body: replyBody,
+              referenceId: videoId,
+            },
+          })
+          .catch(() => null);
+        if (replyNotif) {
+          req.app.locals.io?.to(`user:${targetVideo.userId}`)?.emit('notification:new', replyNotif);
+        }
+        void sendExpoPushToUsers([targetVideo.userId], {
+          title: 'New Video Reply',
+          body: replyBody,
+          data: { type: 'video_reply', videoId },
+        });
+      }
 
       return res.status(201).json({
         success: true,

@@ -526,18 +526,30 @@ router.get('/me', authenticateToken, async (req: AuthenticatedRequest, res: Resp
 // ==================== 5. GOOGLE LOGIN VS. GOOGLE SIGN-UP ====================
 const verifyGoogleCredentials = async (idToken?: string, accessToken?: string) => {
   if (idToken) {
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    if (!clientId) {
+    const clientIds = (process.env.GOOGLE_CLIENT_ID || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (clientIds.length === 0) {
       throw new Error('GOOGLE_CLIENT_ID environment variable is not configured');
     }
-    const client = new OAuth2Client(clientId);
-    const ticket = await client.verifyIdToken({ idToken, audience: clientId });
-    const payload = ticket.getPayload();
-    return {
-      email: (payload?.email || '').toLowerCase(),
-      fullName: payload?.name || '',
-      avatarUrl: payload?.picture || '',
-    };
+    try {
+      const client = new OAuth2Client();
+      const ticket = await client.verifyIdToken({ idToken, audience: clientIds });
+      const payload = ticket.getPayload();
+      if (payload?.email) {
+        return {
+          email: payload.email.toLowerCase(),
+          fullName: payload.name || '',
+          avatarUrl: payload.picture || '',
+        };
+      }
+    } catch (err) {
+      if (!accessToken) {
+        throw err;
+      }
+      // Fall through to accessToken userinfo check if both tokens were sent
+    }
   }
 
   if (accessToken) {

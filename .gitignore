@@ -38,3 +38,10 @@ yarn-debug.log*
 # OS files
 .DS_Store
 Thumbs.db
+
+# Firebase & Google Services secrets
+google-services.json
+**/google-services.json
+GoogleService-Info.plist
+**/GoogleService-Info.plist
+*firebase-adminsdk*.json

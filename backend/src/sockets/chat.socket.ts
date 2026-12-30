@@ -1,6 +1,7 @@
 import { Server, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import prisma from '../prisma';
+import { sendExpoPushToUsers } from '../utils/push';
 import {
   formatMessageDto,
   getMembership,
@@ -41,6 +42,11 @@ export const pushMessageNotification = async (io: Server, recipientId: string, m
     });
 
     io.to(`user:${recipientId}`).emit('notification:new', notification);
+    void sendExpoPushToUsers([recipientId], {
+      title: `New message from ${senderHandle}`,
+      body,
+      data: { type: 'message', conversationId: message.conversationId },
+    });
   } catch (err) {
     console.error('Push notification hook error:', err);
   }

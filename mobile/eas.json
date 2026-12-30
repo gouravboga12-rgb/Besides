@@ -14,7 +14,9 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://besides.co.in/api"
+        "EXPO_PUBLIC_API_URL": "https://besides.co.in/api",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "349264938582-gmq2nt6nj9mogd4utgrp790u1u7k811e.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "349264938582-k267aghsc3b3sn0s7juoe06j4s24490b.apps.googleusercontent.com"
       }
     },
     "production": {
@@ -23,7 +25,9 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://besides.co.in/api"
+        "EXPO_PUBLIC_API_URL": "https://besides.co.in/api",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "349264938582-gmq2nt6nj9mogd4utgrp790u1u7k811e.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "349264938582-k267aghsc3b3sn0s7juoe06j4s24490b.apps.googleusercontent.com"
       }
     }
   }

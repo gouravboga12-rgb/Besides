@@ -25,6 +25,10 @@ import { chatApi } from './src/services/chatApi';
 import api, { fetchAppConfig, fetchNotifications, getSyncSocket } from './src/services/api';
 import { reverseGeocodeCoords } from './src/utils/location';
 import { playInAppNotificationFeedback } from './src/utils/notificationSound';
+import {
+  registerForDevicePushNotifications,
+  subscribeToNotificationTap,
+} from './src/utils/pushNotifications';
 
 // Screens
 import { SplashScreen } from './src/screens/SplashScreen';
@@ -348,8 +352,17 @@ const MainNavigator: React.FC = () => {
   // Real-time Socket.IO notification toast with chime & vibration on Android APK, iOS & Web
   useEffect(() => {
     if (!user?.id) return;
+    void registerForDevicePushNotifications();
+    const unsubTap = subscribeToNotificationTap((data) => {
+      if (data?.type === 'message') {
+        navigateTo({ tab: 'chat', screen: 'main' });
+      } else {
+        setHasUnreadNotif(false);
+        navigateTo({ screen: 'notifications' });
+      }
+    });
     const sock = getSyncSocket();
-    if (!sock) return;
+    if (!sock) return () => { unsubTap(); };
     const joinUserRoom = () => {
       sock.emit('user_connected', user.id);
     };
@@ -367,6 +380,7 @@ const MainNavigator: React.FC = () => {
     sock.on('connect', joinUserRoom);
     sock.on('notification:new', handleNotif);
     return () => {
+      unsubTap();
       sock.off('connect', joinUserRoom);
       sock.off('notification:new', handleNotif);
       if (toastTimerRef.current) {

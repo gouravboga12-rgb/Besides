@@ -191,11 +191,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const completeGoogleFlow = async (
-    accessToken: string,
+    tokens: { accessToken?: string; idToken?: string },
     flow: 'login' | 'signup'
   ): Promise<AuthResult> => {
     try {
-      const res = await api.post('/auth/google', { accessToken, flow }, { timeout: 10000 });
+      const res = await api.post(
+        '/auth/google',
+        { accessToken: tokens.accessToken, idToken: tokens.idToken, flow },
+        { timeout: 10000 }
+      );
       const data = res.data;
 
       if (flow === 'signup' && data?.verified && data?.googleProfile) {
@@ -343,7 +347,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (accessToken) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
         setIsLoading(true);
-        completeGoogleFlow(accessToken, flow).finally(() => setIsLoading(false));
+        completeGoogleFlow({ accessToken }, flow).finally(() => setIsLoading(false));
       }
     }
   }, []);
@@ -465,6 +469,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (Platform.OS !== 'web') {
       setIsLoading(true);
       try {
+        // Primary path on standalone Android/iOS builds: Native 1-tap in-app Google account picker
+        let googleSigninMod: any = null;
+        try {
+          googleSigninMod = require('@react-native-google-signin/google-signin');
+        } catch {
+          googleSigninMod = null;
+        }
+
+        const GoogleSignin = googleSigninMod?.GoogleSignin;
+        const statusCodes = googleSigninMod?.statusCodes;
+        if (GoogleSignin?.configure && GoogleSignin?.signIn) {
+          const resolvedWebClientId =
+            webClientId ||
+            '349264938582-gmq2nt6nj9mogd4utgrp790u1u7k811e.apps.googleusercontent.com';
+          GoogleSignin.configure({
+            webClientId: resolvedWebClientId,
+            offlineAccess: false,
+          });
+          await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+          await GoogleSignin.signOut().catch(() => {});
+          const signInResult = await GoogleSignin.signIn();
+          if (signInResult?.type === 'cancelled') {
+            return { success: false, message: 'Google sign-in was cancelled.' };
+          }
+          const idToken = signInResult?.data?.idToken || signInResult?.idToken;
+          let accessToken: string | undefined;
+          try {
+            const tok = await GoogleSignin.getTokens();
+            accessToken = tok?.accessToken;
+          } catch {}
+          if (idToken || accessToken) {
+            return await completeGoogleFlow({ idToken, accessToken }, flow);
+          }
+          return { success: false, message: 'Could not retrieve Google credentials.' };
+        }
+
+        // Fallback only when native module is unavailable (e.g. Expo Go)
         const redirectUri = AuthSession.makeRedirectUri({ scheme: 'besides' });
         const discovery = {
           authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -480,10 +521,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
         const result = await request.promptAsync(discovery);
         if (result.type === 'success' && result.params?.access_token) {
-          return await completeGoogleFlow(result.params.access_token, flow);
+          return await completeGoogleFlow({ accessToken: result.params.access_token }, flow);
         }
         return { success: false, message: 'Google sign-in was cancelled.' };
       } catch (err: any) {
+        if (
+          err?.code === 'SIGN_IN_CANCELLED' ||
+          err?.code === '-5' ||
+          String(err?.message || '').toLowerCase().includes('cancel')
+        ) {
+          return { success: false, message: 'Google sign-in was cancelled.' };
+        }
         return {
           success: false,
           message: err?.message || 'Google sign-in failed on device.',
@@ -540,7 +588,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           tokenClient.requestAccessToken({ prompt: 'select_account' });
         });
 
-        const result = await completeGoogleFlow(accessToken, flow);
+        const result = await completeGoogleFlow({ accessToken }, flow);
         setIsLoading(false);
         return result;
       }

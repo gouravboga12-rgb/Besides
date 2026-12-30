@@ -5,6 +5,7 @@ import PDFDocument from 'pdfkit';
 import prisma from '../prisma';
 import { upload } from '../utils/upload';
 import { uploadFileToStorage, createPresignedUploadUrl, deleteFromS3ByUrl } from '../utils/s3';
+import { sendExpoPushToTokens } from '../utils/push';
 import jwt from 'jsonwebtoken';
 import {
   getCachedAppConfig,
@@ -2441,31 +2442,16 @@ router.post('/notifications', requireAdmin, async (req: Request, res: Response) 
         }
       }
 
-      // Best-effort Expo Push API delivery with default device notification sound
+      // Best-effort Expo Push API delivery with default device notification sound & Android channel
       const pushTokens = targets
         .map((t) => t.expoPushToken)
         .filter((tok): tok is string => Boolean(tok && tok.startsWith('ExponentPushToken')));
       if (pushTokens.length > 0) {
-        const chunks: string[][] = [];
-        for (let i = 0; i < pushTokens.length; i += 90) {
-          chunks.push(pushTokens.slice(i, i + 90));
-        }
-        for (const chunk of chunks) {
-          void fetch('https://exp.host/--/api/v2/push/send', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify(
-              chunk.map((to) => ({
-                to,
-                sound: 'default',
-                title: String(title).trim(),
-                body: String(message).trim(),
-                priority: 'high',
-                data: { type: dbType },
-              }))
-            ),
-          }).catch(() => {});
-        }
+        void sendExpoPushToTokens(pushTokens, {
+          title: String(title).trim(),
+          body: String(message).trim(),
+          data: { type: dbType },
+        });
       }
     }
 
