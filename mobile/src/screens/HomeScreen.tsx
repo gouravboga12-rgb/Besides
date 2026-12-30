@@ -1393,6 +1393,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   };
 
+  const followingInFlightRef = useRef<Set<string>>(new Set());
+
   const toggleFollow = async (index: number) => {
     const cur = videos[index];
     const targetKey = cur?.user?.id || cur?.user?.username;
@@ -1403,12 +1405,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       return;
     }
 
+    if (followingInFlightRef.current.has(targetKey)) return;
+    followingInFlightRef.current.add(targetKey);
+
     const isSameCreator = (v: any) =>
       (cur.user?.id && v.user?.id === cur.user.id) ||
       (cur.user?.username && v.user?.username === cur.user.username);
 
     const st = cur.relationshipStatus || (cur.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING');
     const handle = cur.user?.username ? `@${cur.user.username}` : 'creator';
+    const prevSnapshot = {
+      isFollowing: Boolean(cur.isFollowing),
+      relationshipStatus: cur.relationshipStatus,
+      requestId: cur.requestId || null,
+    };
+    let didOptimisticFollow = false;
     try {
       if (st === 'FOLLOWING' || st === 'MUTUAL') {
         const r = await unfollowUser(targetKey);
@@ -1433,6 +1444,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onFollowChanged?.();
         showToastNotice(`Cancelled request to ${handle}`);
       } else {
+        didOptimisticFollow = true;
+        setVideos((prev) =>
+          prev.map((v) =>
+            isSameCreator(v)
+              ? { ...v, isFollowing: true, relationshipStatus: 'FOLLOWING', requestId: null }
+              : v
+          )
+        );
         const r = await followUser(targetKey);
         const nextStatus = r.relationshipStatus || (r.isFollowing ? 'FOLLOWING' : 'REQUESTED');
         setVideos((prev) =>
@@ -1456,7 +1475,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         );
       }
     } catch (err: any) {
+      if (didOptimisticFollow) {
+        setVideos((prev) =>
+          prev.map((v) => (isSameCreator(v) ? { ...v, ...prevSnapshot } : v))
+        );
+      }
       showToastNotice(err?.response?.data?.message || 'Sign in to follow creators', true);
+    } finally {
+      followingInFlightRef.current.delete(targetKey);
     }
   };
 
@@ -1826,76 +1852,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               containerHeight < 620 && { gap: 8, bottom: hasMiniReplies ? 148 : 20 },
             ]}
           >
-            {/* 0. Quick Follow Avatar + (+) Badge (only shown when not following) */}
-            {item.relationshipStatus !== 'SELF' &&
-              !item.isFollowing &&
-              item.relationshipStatus !== 'FOLLOWING' &&
-              item.relationshipStatus !== 'MUTUAL' ? (
-                <TouchableOpacity
-                  onPress={(e: any) => {
-                    e?.stopPropagation?.();
-                    toggleFollow(index);
-                  }}
-                  activeOpacity={0.85}
-                  hitSlop={{ top: 6, bottom: 8, left: 8, right: 8 }}
-                  style={{ position: 'relative', alignItems: 'center', marginBottom: 6, overflow: 'visible' }}
-                >
-                  {item.user.avatarUrl ? (
-                    <Image
-                      source={{ uri: item.user.avatarUrl }}
-                      style={{
-                        width: 42,
-                        height: 42,
-                        borderRadius: 21,
-                        borderWidth: 1.5,
-                        borderColor: '#FFFFFF',
-                      }}
-                    />
-                  ) : (
-                    <View
-                      style={{
-                        width: 42,
-                        height: 42,
-                        borderRadius: 21,
-                        borderWidth: 1.5,
-                        borderColor: '#FFFFFF',
-                        backgroundColor: '#5B21B6',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
-                        {(item.user.fullName || item.user.username || 'U').charAt(0).toUpperCase()}
-                      </Text>
-                    </View>
-                  )}
-
-                  <View
-                    pointerEvents="none"
-                    style={{
-                      position: 'absolute',
-                      bottom: -7,
-                      left: 12,
-                      width: 18,
-                      height: 18,
-                      borderRadius: 9,
-                      backgroundColor: item.relationshipStatus === 'REQUESTED' ? '#F59E0B' : '#FF2E63',
-                      borderWidth: 1.5,
-                      borderColor: '#0E0A14',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      zIndex: 5,
-                    }}
-                  >
-                    {item.relationshipStatus === 'REQUESTED' ? (
-                      <Check size={10} color="#FFFFFF" strokeWidth={3} />
-                    ) : (
-                      <Plus size={11} color="#FFFFFF" strokeWidth={3} />
-                    )}
-                  </View>
-                </TouchableOpacity>
-              ) : null}
-
             {/* 1. Like Heart */}
             <TouchableOpacity
               style={styles.actionItem}
@@ -1987,20 +1943,59 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           ]}
         >
           <View style={styles.creatorRow}>
-              <TouchableOpacity
-                onPress={() => onOpenProfile && onOpenProfile(item.user.username)}
-                activeOpacity={0.8}
-              >
-                {item.user.avatarUrl ? (
-                  <Image source={{ uri: item.user.avatarUrl }} style={styles.creatorAvatar} />
-                ) : (
-                  <View style={[styles.creatorAvatar, { backgroundColor: '#5B21B6', alignItems: 'center', justifyContent: 'center' }]}>
-                    <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
-                      {(item.user.fullName || item.user.username || 'U').charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
-                )}
-              </TouchableOpacity>
+              <View style={{ position: 'relative', marginRight: 10, overflow: 'visible' }}>
+                <TouchableOpacity
+                  onPress={() => onOpenProfile && onOpenProfile(item.user.username)}
+                  activeOpacity={0.8}
+                >
+                  {item.user.avatarUrl ? (
+                    <Image source={{ uri: item.user.avatarUrl }} style={styles.creatorAvatar} />
+                  ) : (
+                    <View style={[styles.creatorAvatar, { backgroundColor: '#5B21B6', alignItems: 'center', justifyContent: 'center' }]}>
+                      <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                        {(item.user.fullName || item.user.username || 'U').charAt(0).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+
+                {/* Sibling (+) Follow badge on top edge (never nested inside avatar button) */}
+                {item.relationshipStatus !== 'SELF' &&
+                  item.user?.id !== authUser?.id &&
+                  !item.isFollowing &&
+                  item.relationshipStatus !== 'FOLLOWING' &&
+                  item.relationshipStatus !== 'MUTUAL' ? (
+                    <TouchableOpacity
+                      onPress={(e: any) => {
+                        e?.stopPropagation?.();
+                        toggleFollow(index);
+                      }}
+                      activeOpacity={0.85}
+                      hitSlop={{ top: 10, bottom: 8, left: 10, right: 10 }}
+                      style={{
+                        position: 'absolute',
+                        top: -7,
+                        left: 9,
+                        width: 20,
+                        height: 20,
+                        borderRadius: 10,
+                        backgroundColor: item.relationshipStatus === 'REQUESTED' ? '#F59E0B' : '#FF2E63',
+                        borderWidth: 1.5,
+                        borderColor: '#0E0A14',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        zIndex: 20,
+                        elevation: 10,
+                      }}
+                    >
+                      {item.relationshipStatus === 'REQUESTED' ? (
+                        <Check size={10} color="#FFFFFF" strokeWidth={3} />
+                      ) : (
+                        <Plus size={12} color="#FFFFFF" strokeWidth={3} />
+                      )}
+                    </TouchableOpacity>
+                  ) : null}
+              </View>
 
               <TouchableOpacity
                 onPress={() => onOpenProfile && onOpenProfile(item.user.username)}
@@ -2008,25 +2003,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               >
                 <Text style={styles.creatorUsername}>{item.user.username}</Text>
               </TouchableOpacity>
-
-              {/* Subtle Views Count near Profile Details */}
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3.5 }}>
-                <Eye size={12.5} color="rgba(255, 255, 255, 0.85)" strokeWidth={2} />
-                <Text
-                  style={{
-                    color: 'rgba(255, 255, 255, 0.88)',
-                    fontSize: 11,
-                    fontWeight: '600',
-                    textShadowColor: 'rgba(0, 0, 0, 0.75)',
-                    textShadowOffset: { width: 0, height: 1 },
-                    textShadowRadius: 3,
-                  }}
-                >
-                  {(item.viewCount ?? 0) > 999
-                    ? `${((item.viewCount ?? 0) / 1000).toFixed(1)}K`
-                    : item.viewCount ?? 0}
-                </Text>
-              </View>
             </View>
 
             <TouchableOpacity
@@ -2065,7 +2041,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               )}
             </TouchableOpacity>
 
-            {/* Music Row */}
+            {/* Music + Inline Views Row (Original Audio • khann • 👁 1) */}
             <View style={styles.musicRow}>
               <TouchableOpacity
                 activeOpacity={0.75}
@@ -2087,15 +2063,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     isOriginal: !m?.id,
                   });
                 }}
-                style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 8 }}
+                style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}
               >
-                <Music size={12} color="#FFFFFF" style={{ marginRight: 6 }} />
-                <Text style={styles.musicText} numberOfLines={1}>
+                <Music size={12} color="#FFFFFF" style={{ marginRight: 5, flexShrink: 0 }} />
+                <Text style={[styles.musicText, { flexShrink: 1 }]} numberOfLines={1}>
                   {item.music?.title
                     ? `${item.music.title}${item.music?.artist ? ` • ${item.music.artist}` : ''}`
-                    : `Original Audio • @${item.user?.username || 'besides'}`}
+                    : `Original Audio • ${item.user?.username || 'besides'}`}
                 </Text>
               </TouchableOpacity>
+              <View
+                pointerEvents="none"
+                style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 5, gap: 3, flexShrink: 0 }}
+              >
+                <Text style={{ color: 'rgba(255, 255, 255, 0.72)', fontSize: 11, fontWeight: '700' }}>•</Text>
+                <Eye size={12} color="rgba(255, 255, 255, 0.85)" strokeWidth={2} />
+                <Text
+                  style={{
+                    color: 'rgba(255, 255, 255, 0.9)',
+                    fontSize: 11.5,
+                    fontWeight: '600',
+                    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+                    textShadowOffset: { width: 0, height: 1 },
+                    textShadowRadius: 3,
+                  }}
+                >
+                  {(item.viewCount ?? 0) > 999
+                    ? `${((item.viewCount ?? 0) / 1000).toFixed(1)}K`
+                    : item.viewCount ?? 0}
+                </Text>
+              </View>
             </View>
           </View>
 
@@ -4636,7 +4633,6 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
-    marginRight: 8,
   },
   creatorUsername: {
     color: '#FFFFFF',
