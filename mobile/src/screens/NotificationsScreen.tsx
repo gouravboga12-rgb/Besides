@@ -60,9 +60,17 @@ const SwipeableNotificationRow: React.FC<{
 }> = ({ onDelete, children }) => {
   const translateX = useRef(new Animated.Value(0)).current;
   const currentOffset = useRef(0);
+  const [isSwipeOpen, setIsSwipeOpen] = useState(false);
+
+  const deleteBgOpacity = translateX.interpolate({
+    inputRange: [-36, -6, 0],
+    outputRange: [1, 0, 0],
+    extrapolate: 'clamp',
+  });
 
   const resetRow = () => {
     currentOffset.current = 0;
+    setIsSwipeOpen(false);
     Animated.spring(translateX, {
       toValue: 0,
       useNativeDriver: true,
@@ -71,6 +79,7 @@ const SwipeableNotificationRow: React.FC<{
   };
 
   const triggerDelete = () => {
+    setIsSwipeOpen(false);
     Animated.timing(translateX, {
       toValue: -360,
       duration: 180,
@@ -92,6 +101,7 @@ const SwipeableNotificationRow: React.FC<{
           triggerDelete();
         } else if (finalX < -35) {
           currentOffset.current = -84;
+          setIsSwipeOpen(true);
           Animated.spring(translateX, {
             toValue: -84,
             useNativeDriver: true,
@@ -109,7 +119,8 @@ const SwipeableNotificationRow: React.FC<{
 
   return (
     <View style={{ marginBottom: 8, borderRadius: 16, overflow: 'hidden', position: 'relative' }}>
-      <View
+      <Animated.View
+        pointerEvents={isSwipeOpen ? 'auto' : 'none'}
         style={{
           position: 'absolute',
           top: 0,
@@ -119,6 +130,7 @@ const SwipeableNotificationRow: React.FC<{
           backgroundColor: '#EF4444',
           alignItems: 'center',
           justifyContent: 'center',
+          opacity: deleteBgOpacity,
         }}
       >
         <TouchableOpacity
@@ -129,7 +141,7 @@ const SwipeableNotificationRow: React.FC<{
           <Trash2 size={17} color="#FFFFFF" />
           <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '800' }}>Delete</Text>
         </TouchableOpacity>
-      </View>
+      </Animated.View>
       <Animated.View style={{ transform: [{ translateX }] }} {...panResponder.panHandlers}>
         {children}
       </Animated.View>

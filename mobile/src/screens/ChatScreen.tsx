@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Animated,
-  PanResponder,
   Platform,
   View,
   Text,
@@ -51,72 +49,6 @@ const formatRelativeTime = (iso?: string) => {
   const diffHr = Math.floor(diffMin / 60);
   if (diffHr < 24) return `${diffHr}h`;
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
-};
-
-const SwipeableChatRow: React.FC<{
-  onDeleteRequest: () => void;
-  children: React.ReactNode;
-}> = ({ onDeleteRequest, children }) => {
-  const translateX = useRef(new Animated.Value(0)).current;
-  const offset = useRef(0);
-
-  const reset = () => {
-    offset.current = 0;
-    Animated.spring(translateX, { toValue: 0, useNativeDriver: true, bounciness: 5 }).start();
-  };
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_evt, gesture) =>
-        Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
-      onPanResponderMove: (_evt, gesture) => {
-        const next = Math.min(0, Math.max(-100, offset.current + gesture.dx));
-        translateX.setValue(next);
-      },
-      onPanResponderRelease: (_evt, gesture) => {
-        const finalX = Math.min(0, Math.max(-100, offset.current + gesture.dx));
-        if (finalX < -42) {
-          offset.current = -84;
-          Animated.spring(translateX, { toValue: -84, useNativeDriver: true, bounciness: 4 }).start();
-        } else {
-          reset();
-        }
-      },
-      onPanResponderTerminate: reset,
-    })
-  ).current;
-
-  return (
-    <View style={{ position: 'relative', overflow: 'hidden' }}>
-      <View
-        style={{
-          position: 'absolute',
-          top: 0,
-          bottom: 0,
-          right: 0,
-          width: 86,
-          backgroundColor: '#EF4444',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <TouchableOpacity
-          onPress={() => {
-            reset();
-            onDeleteRequest();
-          }}
-          style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', gap: 2 }}
-          activeOpacity={0.8}
-        >
-          <Trash2 size={17} color="#FFFFFF" />
-          <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '800' }}>Delete</Text>
-        </TouchableOpacity>
-      </View>
-      <Animated.View style={{ transform: [{ translateX }] }} {...panResponder.panHandlers}>
-        {children}
-      </Animated.View>
-    </View>
-  );
 };
 
 export const ChatScreen: React.FC<ChatScreenProps> = ({
@@ -523,11 +455,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               const timeStr = formatRelativeTime(item.lastMessage?.createdAt || item.lastMessageAt);
 
               return (
-                <SwipeableChatRow
-                  key={item.id}
-                  onDeleteRequest={() => setDeleteTargetConv(item)}
-                >
                 <TouchableOpacity
+                  key={item.id}
                   style={[
                     styles.chatRow,
                     {
@@ -537,6 +466,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                   ]}
                   onPress={() => onOpenConversation(item)}
                   onLongPress={() => setDeleteTargetConv(item)}
+                  delayLongPress={350}
                   activeOpacity={0.75}
                 >
                   <View style={styles.avatarWrap}>
@@ -620,7 +550,6 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                     </View>
                   </View>
                 </TouchableOpacity>
-                </SwipeableChatRow>
               );
             })}
           </View>

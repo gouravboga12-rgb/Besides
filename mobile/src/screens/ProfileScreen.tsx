@@ -18,6 +18,7 @@ import {
 import { MobileModal } from '../components/MobileModal';
 import {
   Settings,
+  Bell,
   Camera,
   Volume2,
   VolumeX,
@@ -71,6 +72,8 @@ interface ProfileScreenProps {
   userId?: string;
   refreshKey?: number;
   onOpenSettings: () => void;
+  onOpenNotifications?: () => void;
+  hasUnreadNotif?: boolean;
   onBack?: () => void;
   onSelectVideo?: (video: any) => void;
   onNavigateCreate?: () => void;
@@ -109,6 +112,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   userId,
   refreshKey = 0,
   onOpenSettings,
+  onOpenNotifications,
+  hasUnreadNotif = false,
   onBack,
   onSelectVideo,
   onNavigateCreate,
@@ -995,16 +1000,47 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </Text>
         </View>
 
-        <TouchableOpacity
-          style={[
-            styles.settingsButton,
-            !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
-          ]}
-          onPress={onOpenSettings}
-          activeOpacity={0.8}
-        >
-          <Settings size={18} color={colors.text} strokeWidth={2.2} />
-        </TouchableOpacity>
+        <View style={styles.headerRightActions}>
+          {!isOtherUser && onOpenNotifications ? (
+            <TouchableOpacity
+              style={[
+                styles.settingsButton,
+                { position: 'relative' },
+                !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+              ]}
+              onPress={onOpenNotifications}
+              activeOpacity={0.8}
+            >
+              <Bell size={18} color={colors.text} strokeWidth={2.2} />
+              {hasUnreadNotif && (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: 6,
+                    right: 7,
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: '#EF4444',
+                    borderWidth: 1.5,
+                    borderColor: isDark ? '#0E0A14' : '#FFFFFF',
+                  }}
+                />
+              )}
+            </TouchableOpacity>
+          ) : null}
+
+          <TouchableOpacity
+            style={[
+              styles.settingsButton,
+              !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+            ]}
+            onPress={onOpenSettings}
+            activeOpacity={0.8}
+          >
+            <Settings size={18} color={colors.text} strokeWidth={2.2} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       {isOtherUser && loadingProfile ? (
@@ -2240,10 +2276,16 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.2,
   },
-  settingsButton: {
+  headerRightActions: {
     position: 'absolute',
     right: 16,
     top: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    zIndex: 10,
+  },
+  settingsButton: {
     width: 36,
     height: 36,
     borderRadius: 18,

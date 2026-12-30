@@ -95,6 +95,7 @@ const MainNavigator: React.FC = () => {
   });
   const [updateRequired, setUpdateRequired] = useState<string | null>(null);
   const [inAppToast, setInAppToast] = useState<{ title: string; body: string } | null>(null);
+  const [hasUnreadNotif, setHasUnreadNotif] = useState(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeTab, setActiveTab] = useState<TabName>('home');
   const [selectedConversation, setSelectedConversation] = useState<any | null>(null);
@@ -205,6 +206,7 @@ const MainNavigator: React.FC = () => {
     };
     const handleNotif = (payload: any) => {
       if (!payload?.title) return;
+      setHasUnreadNotif(true);
       showNotificationBanner(
         String(payload.title),
         String(payload.body || ''),
@@ -237,7 +239,9 @@ const MainNavigator: React.FC = () => {
       checking = true;
       try {
         const list = await fetchNotifications();
-        if (!isMounted || !Array.isArray(list) || list.length === 0) return;
+        if (!isMounted || !Array.isArray(list)) return;
+        setHasUnreadNotif(list.some((n: any) => !n.isRead));
+        if (list.length === 0) return;
         const lastMs = await getLastAlertedNotifMs(userId);
         const unseen = list.filter(
           (n: any) =>
@@ -537,7 +541,14 @@ const MainNavigator: React.FC = () => {
         <View style={styles.appContainer}>
           <View style={styles.contentArea}>
             <NotificationsScreen
-              onBack={() => setCurrentScreen('main')}
+              onBack={() => {
+                setCurrentScreen('main');
+                fetchNotifications()
+                  .then((list) => {
+                    setHasUnreadNotif(Array.isArray(list) && list.some((n: any) => !n.isRead));
+                  })
+                  .catch(() => {});
+              }}
               onOpenProfile={(id) => {
                 setSelectedProfileId(id);
                 setCurrentScreen('view_profile');
@@ -698,6 +709,11 @@ const MainNavigator: React.FC = () => {
               <ProfileScreen
                 userId={user?.id}
                 refreshKey={profileRefreshKey}
+                hasUnreadNotif={hasUnreadNotif}
+                onOpenNotifications={() => {
+                  setHasUnreadNotif(false);
+                  setCurrentScreen('notifications');
+                }}
                 onOpenSettings={() => setCurrentScreen('settings')}
                 onMessageUser={handleOpenDirectChat}
                 onOpenProfile={(id) => {

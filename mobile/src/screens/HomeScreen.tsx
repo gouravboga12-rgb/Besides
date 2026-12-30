@@ -32,8 +32,8 @@ import {
   VolumeX,
   Music,
   Check,
+  Plus,
   Search,
-  Bell,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
@@ -176,8 +176,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [videos, setVideos] = useState<any[]>([]);
   const [loadingFeed, setLoadingFeed] = useState<boolean>(true);
   const [refreshingFeed, setRefreshingFeed] = useState<boolean>(false);
-  const [hasUnreadNotif, setHasUnreadNotif] = useState<boolean>(false);
-  const [hasNewFeedBanner, setHasNewFeedBanner] = useState<boolean>(false);
 
   const mapLiveVideos = (live: any[]) =>
     live
@@ -355,24 +353,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
     if (isVisible) {
       void syncHomeFeed();
-      if (authToken) {
-        api
-          .get('/notifications')
-          .then((res) => {
-            const list = res.data?.notifications;
-            setHasUnreadNotif(Boolean(Array.isArray(list) && list.some((n: any) => !n.isRead)));
-          })
-          .catch(() => {});
-      }
     }
-    const onNewNotif = () => {
-      setHasUnreadNotif(true);
-    };
     const onFeedNew = (payload: any) => {
       if (payload?.userId && payload.userId === authUser?.id) {
         void syncHomeFeed();
-      } else {
-        setHasNewFeedBanner(true);
       }
     };
     const onShareUpdated = (payload: any) => {
@@ -388,7 +372,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       socket.on('follow:new', syncHomeFeed);
       socket.on('follow:removed', syncHomeFeed);
       socket.on('follow_request:accepted', syncHomeFeed);
-      socket.on('notification:new', onNewNotif);
       socket.on('feed:new', onFeedNew);
       socket.on('video:share_updated', onShareUpdated);
     } catch {}
@@ -403,7 +386,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         socket.off('follow:new', syncHomeFeed);
         socket.off('follow:removed', syncHomeFeed);
         socket.off('follow_request:accepted', syncHomeFeed);
-        socket.off('notification:new', onNewNotif);
         socket.off('feed:new', onFeedNew);
         socket.off('video:share_updated', onShareUpdated);
       }
@@ -1701,68 +1683,67 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </View>
             ) : null}
 
-            {/* Center Pink-Purple-Blue Gradient Play Icon when paused */}
-            {isFocused && isPaused && !isFastForward ? (
-              <View style={styles.centerPlayPauseOverlay} pointerEvents="none">
-                <GradientPlayIcon size={76} />
-              </View>
-            ) : null}
           </TouchableOpacity>
         )}
 
-        {/* Top-Left Views Count (subtle, borderless to blend with icons) */}
-        {!isDeckMode && (
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: 68,
-              left: 16,
-              zIndex: 25,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 4,
-            }}
-          >
-            <Eye size={13} color="rgba(255, 255, 255, 0.88)" strokeWidth={2} />
-            <Text
-              style={{
-                color: 'rgba(255, 255, 255, 0.9)',
-                fontSize: 10.5,
-                fontWeight: '600',
-                textShadowColor: 'rgba(0, 0, 0, 0.65)',
-                textShadowOffset: { width: 0, height: 1 },
-                textShadowRadius: 3,
-              }}
+        {/* Sibling Paused Controls: Mute/Unmute above centered smaller Play icon */}
+        {!isDeckMode && isFocused && isPaused && !isFastForward ? (
+          <View style={styles.centerPlayPauseOverlay} pointerEvents="box-none">
+            <View
+              pointerEvents="box-none"
+              style={{ position: 'relative', alignItems: 'center', justifyContent: 'center' }}
             >
-              {(item.viewCount ?? 0) > 999
-                ? `${((item.viewCount ?? 0) / 1000).toFixed(1)}K`
-                : item.viewCount ?? 0}
-            </Text>
-          </View>
-        )}
+              <TouchableOpacity
+                onPress={(e: any) => {
+                  e?.stopPropagation?.();
+                  toggleGlobalMute();
+                }}
+                activeOpacity={0.8}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={{
+                  position: 'absolute',
+                  bottom: 68,
+                  width: 38,
+                  height: 38,
+                  borderRadius: 19,
+                  backgroundColor: 'rgba(15, 11, 26, 0.56)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(255, 255, 255, 0.2)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  shadowColor: '#000000',
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.45,
+                  shadowRadius: 6,
+                  elevation: 6,
+                }}
+              >
+                {isMuted ? (
+                  <VolumeX size={18} color="#FFFFFF" strokeWidth={2.1} />
+                ) : (
+                  <Volume2 size={18} color="#FFFFFF" strokeWidth={2.1} />
+                )}
+              </TouchableOpacity>
 
-        {/* Floating Mute Button (Hidden in deck mode so background is clean) */}
-        {!isDeckMode && (
-          <TouchableOpacity
-            style={styles.muteButton}
-            onPress={toggleGlobalMute}
-            activeOpacity={0.8}
-          >
-            {isMuted ? (
-              <VolumeX size={20} color="#FFFFFF" strokeWidth={2.1} />
-            ) : (
-              <Volume2 size={20} color="#FFFFFF" strokeWidth={2.1} />
-            )}
-          </TouchableOpacity>
-        )}
+              <TouchableOpacity
+                onPress={(e: any) => {
+                  e?.stopPropagation?.();
+                  togglePlayPause();
+                }}
+                activeOpacity={0.85}
+              >
+                <GradientPlayIcon size={54} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
 
         {/* Right Side: Action Column (Elevated above Video Replies card when present, lower when absent) */}
         {!isDeckMode && (
           <View
             style={[
               styles.rightActionsColumn,
-              !hasMiniReplies && { bottom: 58 },
+              !hasMiniReplies && { bottom: 22 },
               containerHeight < 620 && { gap: 8, bottom: hasMiniReplies ? 182 : 50 },
             ]}
           >
@@ -1857,20 +1838,54 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           ]}
         >
           <View style={styles.creatorRow}>
-              <TouchableOpacity
-                onPress={() => onOpenProfile && onOpenProfile(item.user.username)}
-                activeOpacity={0.8}
-              >
-                {item.user.avatarUrl ? (
-                  <Image source={{ uri: item.user.avatarUrl }} style={styles.creatorAvatar} />
-                ) : (
-                  <View style={[styles.creatorAvatar, { backgroundColor: '#5B21B6', alignItems: 'center', justifyContent: 'center' }]}>
-                    <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
-                      {(item.user.fullName || item.user.username || 'U').charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
-                )}
-              </TouchableOpacity>
+              <View style={{ position: 'relative', marginRight: 8, overflow: 'visible' }}>
+                <TouchableOpacity
+                  onPress={() => onOpenProfile && onOpenProfile(item.user.username)}
+                  activeOpacity={0.8}
+                >
+                  {item.user.avatarUrl ? (
+                    <Image source={{ uri: item.user.avatarUrl }} style={styles.creatorAvatar} />
+                  ) : (
+                    <View style={[styles.creatorAvatar, { backgroundColor: '#5B21B6', alignItems: 'center', justifyContent: 'center' }]}>
+                      <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                        {(item.user.fullName || item.user.username || 'U').charAt(0).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+
+                {/* Top-edge (+) Follow badge on avatar (hidden once following or on own reel) */}
+                {item.relationshipStatus !== 'SELF' && !item.isFollowing ? (
+                  <TouchableOpacity
+                    onPress={(e: any) => {
+                      e?.stopPropagation?.();
+                      toggleFollow(index);
+                    }}
+                    activeOpacity={0.85}
+                    hitSlop={{ top: 8, bottom: 6, left: 8, right: 8 }}
+                    style={{
+                      position: 'absolute',
+                      top: -7,
+                      left: 10,
+                      width: 18,
+                      height: 18,
+                      borderRadius: 9,
+                      backgroundColor: item.relationshipStatus === 'REQUESTED' ? '#F59E0B' : '#FF2E63',
+                      borderWidth: 1.5,
+                      borderColor: '#0E0A14',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      zIndex: 5,
+                    }}
+                  >
+                    {item.relationshipStatus === 'REQUESTED' ? (
+                      <Check size={10} color="#FFFFFF" strokeWidth={3} />
+                    ) : (
+                      <Plus size={11} color="#FFFFFF" strokeWidth={3} />
+                    )}
+                  </TouchableOpacity>
+                ) : null}
+              </View>
 
               <TouchableOpacity
                 onPress={() => onOpenProfile && onOpenProfile(item.user.username)}
@@ -1879,46 +1894,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <Text style={styles.creatorUsername}>{item.user.username}</Text>
               </TouchableOpacity>
 
-              {/* Follow Button (Follow / Following / Requested / Follow Back) */}
-              {item.relationshipStatus === 'SELF' ? null : (
-                <TouchableOpacity
-                  onPress={() => toggleFollow(index)}
-                  activeOpacity={0.85}
-                  style={[
-                    { borderRadius: 999, overflow: 'hidden' },
-                    item.isFollowing && { borderWidth: 1, borderColor: '#10B981' },
-                    item.relationshipStatus === 'REQUESTED' && { borderWidth: 1, borderColor: '#F59E0B' },
-                  ]}
+              {/* Subtle Views Count near Profile Details */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3.5 }}>
+                <Eye size={12.5} color="rgba(255, 255, 255, 0.85)" strokeWidth={2} />
+                <Text
+                  style={{
+                    color: 'rgba(255, 255, 255, 0.88)',
+                    fontSize: 11,
+                    fontWeight: '600',
+                    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+                    textShadowOffset: { width: 0, height: 1 },
+                    textShadowRadius: 3,
+                  }}
                 >
-                  <LinearGradient
-                    colors={
-                      item.isFollowing
-                        ? ['rgba(16, 185, 129, 0.28)', 'rgba(5, 150, 105, 0.22)']
-                        : item.relationshipStatus === 'REQUESTED'
-                        ? ['rgba(245, 158, 11, 0.28)', 'rgba(217, 119, 6, 0.2)']
-                        : [colors.gradientStart, colors.gradientEnd]
-                    }
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={styles.followButtonGradient}
-                  >
-                    {item.isFollowing ? (
-                      <View style={styles.followingRow}>
-                        <Check size={11} color="#34D399" strokeWidth={3} style={{ marginRight: 3 }} />
-                        <Text style={[styles.followButtonText, { color: '#D1FAE5' }]}>Following</Text>
-                      </View>
-                    ) : (
-                      <Text style={styles.followButtonText}>
-                        {item.relationshipStatus === 'REQUESTED'
-                          ? 'Requested'
-                          : item.relationshipStatus === 'FOLLOWED_BY'
-                          ? 'Follow Back'
-                          : 'Follow'}
-                      </Text>
-                    )}
-                  </LinearGradient>
-                </TouchableOpacity>
-              )}
+                  {(item.viewCount ?? 0) > 999
+                    ? `${((item.viewCount ?? 0) / 1000).toFixed(1)}K`
+                    : item.viewCount ?? 0}
+                </Text>
+              </View>
             </View>
 
             <TouchableOpacity
@@ -2761,7 +2754,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {/* Center Play Indicator on Active Card when paused */}
           {isActive && isDeckPaused && (
             <View style={styles.centerPlayPauseOverlay} pointerEvents="none">
-              <GradientPlayIcon size={64} />
+              <GradientPlayIcon size={50} />
             </View>
           )}
 
@@ -3117,7 +3110,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* Right: Search & Bell Buttons */}
+          {/* Right: Search Button */}
           <View style={styles.rightTopButtons}>
             <TouchableOpacity
               style={styles.topCircleIconBtn}
@@ -3126,64 +3119,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             >
               <Search size={21} color="#FFFFFF" strokeWidth={2.1} />
             </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.topCircleIconBtn, { position: 'relative' }]}
-              onPress={() => {
-                setHasUnreadNotif(false);
-                (onOpenNotifications || onOpenChat)();
-              }}
-              activeOpacity={0.8}
-            >
-              <Bell size={21} color="#FFFFFF" strokeWidth={2.1} />
-              {hasUnreadNotif && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: 6,
-                    right: 7,
-                    width: 8,
-                    height: 8,
-                    borderRadius: 4,
-                    backgroundColor: '#EF4444',
-                    borderWidth: 1.5,
-                    borderColor: '#0E0A14',
-                  }}
-                />
-              )}
-            </TouchableOpacity>
           </View>
         </View>
-
-      {/* Live New Reels Available Pill (real-time Socket.IO feed:new) */}
-      {hasNewFeedBanner && (
-        <TouchableOpacity
-          activeOpacity={0.88}
-          onPress={() => {
-            setHasNewFeedBanner(false);
-            void handleRefreshFeed();
-          }}
-          style={{
-            position: 'absolute',
-            top: 64,
-            alignSelf: 'center',
-            zIndex: 145,
-            backgroundColor: 'rgba(224, 40, 125, 0.92)',
-            paddingHorizontal: 16,
-            paddingVertical: 8,
-            borderRadius: 20,
-            borderWidth: 1,
-            borderColor: 'rgba(255, 255, 255, 0.25)',
-            shadowColor: '#000',
-            shadowOpacity: 0.4,
-            shadowRadius: 8,
-          }}
-        >
-          <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>
-            ↑ New Reels available • Tap to refresh
-          </Text>
-        </TouchableOpacity>
-      )}
 
       {/* Floating Besides-Themed Glass Feedback Toast */}
       {followToast && (
@@ -4247,25 +4184,11 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
 
-  // MUTE BUTTON
-  muteButton: {
-    position: 'absolute',
-    top: Platform.OS === 'ios' ? 98 : 66,
-    right: 14,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'transparent',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 90,
-  },
-
-  // RIGHT ACTIONS COLUMN (Shifted upward cleanly above bottom-right Video Replies card)
+  // RIGHT ACTIONS COLUMN (Shifted cleanly above bottom-right Video Replies card)
   rightActionsColumn: {
     position: 'absolute',
     right: 14,
-    bottom: 192,
+    bottom: 150,
     alignItems: 'center',
     zIndex: 20,
     gap: 12,
@@ -4598,7 +4521,6 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
-    marginRight: 8,
   },
   creatorUsername: {
     color: '#FFFFFF',
@@ -4608,20 +4530,6 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0, 0, 0, 0.8)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
-  },
-  followButtonGradient: {
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 14,
-  },
-  followButtonText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  followingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
   },
   captionText: {
     color: '#FFFFFF',
@@ -4825,7 +4733,7 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 15,
+    zIndex: 30,
   },
   centerPlayPauseCircle: {
     width: 46,
