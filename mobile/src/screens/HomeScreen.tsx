@@ -1710,28 +1710,31 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </TouchableOpacity>
         )}
 
-        {/* Top-Left Views Count Frosted Glass Pill */}
+        {/* Top-Left Views Count (subtle, borderless to blend with icons) */}
         {!isDeckMode && (
           <View
             pointerEvents="none"
             style={{
               position: 'absolute',
-              top: 64,
+              top: 68,
               left: 16,
               zIndex: 25,
               flexDirection: 'row',
               alignItems: 'center',
-              gap: 5,
-              backgroundColor: 'rgba(15, 11, 26, 0.62)',
-              borderWidth: 1,
-              borderColor: 'rgba(255, 255, 255, 0.14)',
-              borderRadius: 16,
-              paddingHorizontal: 10,
-              paddingVertical: 5,
+              gap: 4,
             }}
           >
-            <Eye size={13} color="#FFFFFF" />
-            <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+            <Eye size={13} color="rgba(255, 255, 255, 0.88)" strokeWidth={2} />
+            <Text
+              style={{
+                color: 'rgba(255, 255, 255, 0.9)',
+                fontSize: 10.5,
+                fontWeight: '600',
+                textShadowColor: 'rgba(0, 0, 0, 0.65)',
+                textShadowOffset: { width: 0, height: 1 },
+                textShadowRadius: 3,
+              }}
+            >
               {(item.viewCount ?? 0) > 999
                 ? `${((item.viewCount ?? 0) / 1000).toFixed(1)}K`
                 : item.viewCount ?? 0}
