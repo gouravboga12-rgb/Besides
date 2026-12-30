@@ -11,6 +11,7 @@ import { AdminApp } from './src/admin/AdminApp';
 import { chatApi } from './src/services/chatApi';
 import api, { fetchAppConfig, getSyncSocket } from './src/services/api';
 import { reverseGeocodeCoords } from './src/utils/location';
+import { playInAppNotificationFeedback } from './src/utils/notificationSound';
 
 // Screens
 import { SplashScreen } from './src/screens/SplashScreen';
@@ -64,6 +65,7 @@ const MainNavigator: React.FC = () => {
   });
   const [updateRequired, setUpdateRequired] = useState<string | null>(null);
   const [inAppToast, setInAppToast] = useState<{ title: string; body: string } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeTab, setActiveTab] = useState<TabName>('home');
   const [selectedConversation, setSelectedConversation] = useState<any | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
@@ -154,39 +156,33 @@ const MainNavigator: React.FC = () => {
     } catch {}
   }, []);
 
-  // Real-time Socket.IO notification toast with gentle chime on Web
+  // Real-time Socket.IO notification toast with chime & vibration on Android APK, iOS & Web
   useEffect(() => {
     if (!user?.id) return;
     const sock = getSyncSocket();
     if (!sock) return;
+    const joinUserRoom = () => {
+      sock.emit('user_connected', user.id);
+    };
     const handleNotif = (payload: any) => {
       if (!payload?.title) return;
       setInAppToast({ title: String(payload.title), body: String(payload.body || '') });
-      if (Platform.OS === 'web' && typeof window !== 'undefined' && payload.playSound !== false) {
-        try {
-          const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
-          if (AudioCtx) {
-            const ctx = new AudioCtx();
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(660, ctx.currentTime);
-            osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
-            gain.gain.setValueAtTime(0.08, ctx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start();
-            osc.stop(ctx.currentTime + 0.32);
-          }
-        } catch {}
+      if (payload.playSound !== false) {
+        void playInAppNotificationFeedback();
       }
-      setTimeout(() => setInAppToast(null), 5000);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setInAppToast(null), 5000);
     };
-    sock.emit('user_connected', user.id);
+    joinUserRoom();
+    sock.on('connect', joinUserRoom);
     sock.on('notification:new', handleNotif);
     return () => {
+      sock.off('connect', joinUserRoom);
       sock.off('notification:new', handleNotif);
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
     };
   }, [user?.id]);
 
@@ -228,6 +224,7 @@ const MainNavigator: React.FC = () => {
     }
   }, [pendingGoogleProfile, user, currentScreen]);
 
+  const renderActiveScreen = () => {
   // 0. Maintenance Mode / Update Required Gate (never blocks /admin)
   if (maintenanceState.active) {
     return (
@@ -631,39 +628,50 @@ const MainNavigator: React.FC = () => {
           onClose={() => setShowLocationPicker(false)}
           onLocationSaved={() => setFollowRefreshKey((k) => k + 1)}
         />
-
-        {inAppToast && (
-          <TouchableOpacity
-            activeOpacity={0.9}
-            onPress={() => {
-              setInAppToast(null);
-              setCurrentScreen('notifications');
-            }}
-            style={{
-              position: 'absolute',
-              top: Platform.OS === 'ios' ? 54 : 18,
-              left: 14,
-              right: 14,
-              zIndex: 999,
-              backgroundColor: 'rgba(22, 13, 42, 0.96)',
-              borderWidth: 1,
-              borderColor: '#FF2E93',
-              borderRadius: 14,
-              padding: 12,
-            }}
-          >
-            <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
-              {inAppToast.title}
-            </Text>
-            {inAppToast.body ? (
-              <Text style={{ color: '#CBD5E1', fontSize: 12, marginTop: 2 }} numberOfLines={2}>
-                {inAppToast.body}
-              </Text>
-            ) : null}
-          </TouchableOpacity>
-        )}
       </View>
     </MobileFrame>
+  );
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      {renderActiveScreen()}
+      {inAppToast && (
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => {
+            if (toastTimerRef.current) {
+              clearTimeout(toastTimerRef.current);
+              toastTimerRef.current = null;
+            }
+            setInAppToast(null);
+            setCurrentScreen('notifications');
+          }}
+          style={{
+            position: 'absolute',
+            top: Platform.OS === 'ios' ? 54 : 18,
+            left: 14,
+            right: 14,
+            zIndex: 9999,
+            elevation: 20,
+            backgroundColor: 'rgba(22, 13, 42, 0.96)',
+            borderWidth: 1,
+            borderColor: '#FF2E93',
+            borderRadius: 14,
+            padding: 12,
+          }}
+        >
+          <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
+            {inAppToast.title}
+          </Text>
+          {inAppToast.body ? (
+            <Text style={{ color: '#CBD5E1', fontSize: 12, marginTop: 2 }} numberOfLines={2}>
+              {inAppToast.body}
+            </Text>
+          ) : null}
+        </TouchableOpacity>
+      )}
+    </View>
   );
 };
 
