@@ -25,6 +25,7 @@ model User {
   accountType     String           @default("public") // "public" | "private"
   followerCount   Int              @default(0)
   followingCount  Int              @default(0)
+  expoPushToken   String?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
@@ -459,14 +460,15 @@ model ChatMedia {
 }
 
 model MusicTrack {
-  id        String   @id @default(uuid())
-  title     String
-  artist    String
-  audioUrl  String
-  duration  Float
-  coverUrl  String?
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
+  id         String   @id @default(uuid())
+  title      String
+  artist     String
+  audioUrl   String
+  duration   Float
+  coverUrl   String?
+  isActive   Boolean  @default(true)
+  isFeatured Boolean  @default(false)
+  createdAt  DateTime @default(now())
 }
 
 model SearchHistory {
@@ -608,6 +610,7 @@ model MapsRadiusOption {
 model AlgorithmConfig {
   id                    String   @id @default(uuid())
   name                  String   @default("Production Ranking")
+  forYouEnabled         Boolean  @default(true)
   likeWeight            Float    @default(1.5)
   replyWeight           Float    @default(2.5)
   shareWeight           Float    @default(3.0)
@@ -676,15 +679,26 @@ model RecommendationModelRun {
 }
 
 model PlatformSetting {
-  id                   String   @id @default("default")
-  maintenanceMode      Boolean  @default(false)
-  maintenanceMessage   String   @default("Besides is undergoing scheduled maintenance. Please check back shortly.")
-  minAppVersionIos     String   @default("1.0.0")
-  minAppVersionAndroid String   @default("1.0.0")
-  maxVideoSizeMb       Int      @default(100)
-  maxVideoDurationSec  Int      @default(180)
-  maxReplyDurationSec  Int      @default(10)
-  updatedAt            DateTime @updatedAt
+  id                       String   @id @default("default")
+  maintenanceMode          Boolean  @default(false)
+  maintenanceMessage       String   @default("Besides is undergoing scheduled maintenance. Please check back shortly.")
+  minAppVersionIos         String   @default("1.0.0")
+  minAppVersionAndroid     String   @default("1.0.0")
+  maxVideoSizeMb           Int      @default(100)
+  maxVideoDurationSec      Int      @default(180)
+  maxReplyDurationSec      Int      @default(10)
+  allowNewSignups          Boolean  @default(true)
+  googleSignInEnabled      Boolean  @default(true)
+  requireEmailVerification Boolean  @default(false)
+  chatServiceEnabled       Boolean  @default(true)
+  chatMediaEnabled         Boolean  @default(true)
+  chatGroupsEnabled        Boolean  @default(true)
+  chatKeywordFilterEnabled Boolean  @default(true)
+  audiusEnabled            Boolean  @default(true)
+  communityGuidelines      String   @default("")
+  privacyPolicyContent     String   @default("")
+  termsOfServiceContent    String   @default("")
+  updatedAt                DateTime @updatedAt
 }
 
 model ModerationAction {

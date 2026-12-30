@@ -31,6 +31,7 @@ import {
   ExternalLink,
   MessageSquare,
   Hash,
+  FileText,
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { AdminAuthScreen } from './AdminAuthScreen';
@@ -74,6 +75,7 @@ import {
   AnalyticsView,
   WebsiteManagementView,
   AdminStaffView,
+  LegalPoliciesView,
   PlatformSettingsView,
 } from './AdminSystemViews';
 import {
@@ -91,12 +93,13 @@ const NAV_ITEMS: { id: AdminNavId; label: string; icon: React.ComponentType<any>
   { id: 'explore_tags', label: 'Explore & Hashtags', icon: Hash },
   { id: 'chat', label: 'Chat Management', icon: MessageCircle },
   { id: 'maps', label: 'Maps Management', icon: MapPin },
-  { id: 'music_filters', label: 'Music & Filters', icon: Music },
+  { id: 'music_filters', label: 'Music Library', icon: Music },
   { id: 'reports', label: 'Reports & Complaints', icon: Flag },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'website', label: 'Website Management', icon: Globe },
   { id: 'admin_staff', label: 'Admin & Staff', icon: ShieldCheck },
+  { id: 'legal_policies', label: 'Legal & Policies', icon: FileText },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
@@ -144,11 +147,18 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
       ]);
 
       if (Array.isArray(remoteVideos) && remoteVideos.length > 0) {
+        const formatDur = (sec?: number | null) => {
+          const s = Math.max(0, Math.round(Number(sec || 0)));
+          const mins = Math.floor(s / 60);
+          const rem = s % 60;
+          return `${mins}:${String(rem).padStart(2, '0')}`;
+        };
         const mappedVideos: AdminVideoRecord[] = remoteVideos.map((v: any) => ({
           id: v.id,
-          title: v.caption || 'Untitled',
+          title: (v.caption || v.title || '').trim(),
           creator: v.user?.fullName || 'Besides Creator',
           username: v.user?.username || 'besides',
+          videoUrl: v.videoUrl || undefined,
           thumbnailUrl:
             v.thumbnailUrl ||
             (v.mediaType === 'image' ? v.videoUrl : 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400'),
@@ -156,15 +166,19 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
           hashtags: Array.isArray(v.hashtags)
             ? v.hashtags.map((h: any) => `#${h.hashtag?.name || h}`)
             : [],
-          duration: v.duration ? `0:${Math.round(v.duration)}` : '0:15',
+          duration: v.duration ? formatDur(v.duration) : '0:15',
+          durationSec: v.duration ? Math.round(Number(v.duration)) : undefined,
           views: v.viewCount || 0,
           likes: v.likeCount || 0,
           comments: v.commentCount || 0,
-          replies: 0,
+          replies: v.replyCount ?? 0,
           shares: v.shareCount || 0,
-          completionRate: 85,
+          completionRate: 0,
+          isFeatured: Boolean(v.isFeatured),
           status: (v.status as AdminVideoRecord['status']) || 'published',
-          uploadedAt: v.createdAt ? new Date(v.createdAt).toLocaleDateString() : 'Just now',
+          uploadedAt: v.createdAt
+            ? new Date(v.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+            : 'Just now',
         }));
         setVideos(mappedVideos);
       }
@@ -471,6 +485,13 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
                 }
                 await syncFromBackend();
               }}
+              onToggleFeatured={async (id: string, isFeatured: boolean) => {
+                setVideos((prev) => prev.map((v) => (v.id === id ? { ...v, isFeatured } : v)));
+                addAudit(isFeatured ? 'Featured video on feed' : 'Unfeatured video', id);
+                try {
+                  await adminApi.updateVideo(id, { isFeatured });
+                } catch {}
+              }}
               onDeleteVideo={async (id: string) => {
                 setVideos((prev) => prev.filter((v) => v.id !== id));
                 addAudit('Deleted video from live app', id);
@@ -615,6 +636,8 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
               }
             />
           )}
+
+          {activeNav === 'legal_policies' && <LegalPoliciesView />}
 
           {activeNav === 'settings' && <PlatformSettingsView />}
         </ScrollView>

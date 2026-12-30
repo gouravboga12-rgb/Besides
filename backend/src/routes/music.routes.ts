@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { Readable } from 'stream';
 import prisma from '../prisma';
+import { getCachedAppConfig } from '../services/configCache';
 
 const router = Router();
 
@@ -82,27 +83,43 @@ router.get('/', async (req: Request, res: Response) => {
     const genre = String(req.query.genre || '').trim();
     const limit = Math.min(Math.max(parseInt(String(req.query.limit || '20'), 10) || 20, 1), 50);
 
-    // 1. Load active local Prisma tracks + disabled track IDs (so admin can block Audius or local tracks)
-    const [allLocalTracks, disabledRows] = await Promise.all([
-      prisma.musicTrack.findMany({ where: { isActive: true }, take: 50 }),
+    // 1. Load platform Audius toggle + active local/featured tracks + disabled track IDs
+    const [appCfg, allLocalTracks, disabledRows] = await Promise.all([
+      getCachedAppConfig(),
+      prisma.musicTrack.findMany({
+        where: { isActive: true },
+        orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+        take: 100,
+      }),
       prisma.musicTrack.findMany({ where: { isActive: false }, select: { id: true } }),
     ]);
+    const audiusEnabled = appCfg.platform.audiusEnabled !== false;
     const disabledIds = new Set(disabledRows.map((d) => d.id));
     const qLower = q.toLowerCase();
-    const localTracks = qLower
+    const matchingDbTracks = qLower
       ? allLocalTracks.filter(
           (t) =>
             t.title.toLowerCase().includes(qLower) ||
             t.artist.toLowerCase().includes(qLower)
         )
-      : allLocalTracks.slice(0, 25);
+      : allLocalTracks;
+    const featuredTracks = matchingDbTracks
+      .filter((t) => t.isFeatured)
+      .map((t) => ({
+        ...t,
+        audioUrl: t.audioUrl || `${getStreamBaseUrl(req)}/api/music/stream/${encodeURIComponent(t.id)}`,
+        source: t.id.startsWith('audius_') ? 'audius' : 'local',
+      }));
+    const localTracks = matchingDbTracks.filter((t) => !t.isFeatured).slice(0, 25);
 
-    // 2. Fetch Audius tracks (trending or search)
+    // 2. Fetch Audius tracks (trending or search) only when enabled in Admin Settings
     let audiusTracks: any[] = [];
     const cacheKey = `${q.toLowerCase()}|${genre.toLowerCase()}|${limit}`;
     const cached = trendingCache.get(cacheKey);
 
-    if (cached && cached.expiresAt > Date.now()) {
+    if (!audiusEnabled) {
+      audiusTracks = [];
+    } else if (cached && cached.expiresAt > Date.now()) {
       audiusTracks = cached.tracks;
     } else {
       try {
@@ -131,15 +148,18 @@ router.get('/', async (req: Request, res: Response) => {
       }
     }
 
-    // Merge without duplicates (prefer Audius fresh metadata, keep local custom tracks, exclude disabled)
-    const activeAudiusTracks = audiusTracks.filter((t) => !disabledIds.has(t.id));
-    const seenIds = new Set(activeAudiusTracks.map((t) => t.id));
+    // Merge without duplicates: Featured pinned tracks first -> Local custom -> Live Audius (excluding disabled)
+    const featuredIds = new Set(featuredTracks.map((t) => t.id));
+    const activeAudiusTracks = audiusTracks.filter(
+      (t) => !disabledIds.has(t.id) && !featuredIds.has(t.id)
+    );
+    const seenIds = new Set([...featuredIds, ...activeAudiusTracks.map((t) => t.id)]);
     const mergedLocal = localTracks
       .filter((t) => !seenIds.has(t.id) && !t.id.startsWith('audius_'))
       .map((t) => ({ ...t, source: 'local' }));
 
-    const tracks = [...mergedLocal, ...activeAudiusTracks];
-    return res.json({ success: true, tracks });
+    const tracks = [...featuredTracks, ...mergedLocal, ...activeAudiusTracks];
+    return res.json({ success: true, audiusEnabled, tracks });
   } catch (error) {
     console.error('Fetch music tracks error:', error);
     return res.status(500).json({ success: false, message: 'Failed to load music tracks' });

@@ -32,6 +32,7 @@ export const RepliesCommentsView: React.FC = () => {
   const [textComments, setTextComments] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [previewReply, setPreviewReply] = useState<any | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{ type: 'reply' | 'comment'; id: string; label: string } | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const loadData = async () => {
@@ -214,7 +215,10 @@ export const RepliesCommentsView: React.FC = () => {
                       </View>
                     </View>
                     <Text style={adminStyles.itemSub} numberOfLines={1}>
-                      On Reel: "{r.comment?.video?.caption || 'Untitled'}" (@{r.comment?.video?.user?.username || 'creator'})
+                      On @{r.comment?.video?.user?.username || 'creator'}'s Reel
+                      {r.comment?.video?.caption ? `: "${r.comment.video.caption}"` : ''}
+                      {r.createdAt ? ` • ${new Date(r.createdAt).toLocaleDateString()}` : ''}
+                      {r._count?.likes !== undefined ? ` • ${r._count.likes} likes` : ''}
                     </Text>
                   </View>
                 </View>
@@ -229,7 +233,7 @@ export const RepliesCommentsView: React.FC = () => {
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={[adminStyles.smallBtn, { borderColor: 'rgba(239,68,68,0.5)' }]}
-                    onPress={() => handleDeleteReply(r.id)}
+                    onPress={() => setConfirmDelete({ type: 'reply', id: r.id, label: `video reply by @${r.user?.username || 'user'}` })}
                   >
                     <Trash2 size={13} color="#F87171" />
                     <Text style={adminStyles.smallBtnText}>Delete</Text>
@@ -257,11 +261,15 @@ export const RepliesCommentsView: React.FC = () => {
                   <Text style={adminStyles.itemTitle}>@{c.user?.username || 'user'}</Text>
                 </View>
                 <Text style={{ color: '#E2E8F0', fontSize: 13, marginTop: 3 }}>{c.content}</Text>
-                <Text style={adminStyles.itemSub}>Reel: {c.video?.caption || c.videoId}</Text>
+                <Text style={adminStyles.itemSub}>
+                  {c.video?.caption ? `Reel: ${c.video.caption}` : 'Comment on Reel'}
+                  {c.createdAt ? ` • ${new Date(c.createdAt).toLocaleDateString()}` : ''}
+                  {c.likeCount !== undefined ? ` • ${c.likeCount} likes` : ''}
+                </Text>
               </View>
               <TouchableOpacity
                 style={[adminStyles.smallBtn, { borderColor: 'rgba(239,68,68,0.5)' }]}
-                onPress={() => handleDeleteComment(c.id)}
+                onPress={() => setConfirmDelete({ type: 'comment', id: c.id, label: `comment by @${c.user?.username || 'user'}` })}
               >
                 <Trash2 size={13} color="#F87171" />
                 <Text style={adminStyles.smallBtnText}>Delete</Text>
@@ -270,6 +278,34 @@ export const RepliesCommentsView: React.FC = () => {
           ))
         )}
       </View>
+
+      {confirmDelete && (
+        <View style={adminStyles.modalOverlay}>
+          <View style={[adminStyles.modalBox, { maxWidth: 400 }]}>
+            <Text style={adminStyles.panelTitle}>Confirm Deletion</Text>
+            <Text style={[adminStyles.itemSub, { marginTop: 8, marginBottom: 18 }]}>
+              Permanently delete this {confirmDelete.label}? This action cannot be undone.
+            </Text>
+            <View style={[adminStyles.actionRow, { justifyContent: 'flex-end' }]}>
+              <TouchableOpacity style={adminStyles.smallBtn} onPress={() => setConfirmDelete(null)}>
+                <Text style={adminStyles.smallBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[adminStyles.primarySmallBtn, { backgroundColor: darkPalette.danger }]}
+                onPress={async () => {
+                  const target = confirmDelete;
+                  setConfirmDelete(null);
+                  if (target.type === 'reply') await handleDeleteReply(target.id);
+                  else await handleDeleteComment(target.id);
+                }}
+              >
+                <Trash2 size={13} color="#FFFFFF" />
+                <Text style={adminStyles.smallBtnText}>Delete</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
 
       {previewReply && previewReply.videoUrl && (
         <View style={adminStyles.modalOverlay}>

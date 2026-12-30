@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Platform, Linking } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from './src/theme/ThemeContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
@@ -9,7 +9,7 @@ import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { LocationPickerModal } from './src/components/LocationPickerModal';
 import { AdminApp } from './src/admin/AdminApp';
 import { chatApi } from './src/services/chatApi';
-import api from './src/services/api';
+import api, { fetchAppConfig, getSyncSocket } from './src/services/api';
 import { reverseGeocodeCoords } from './src/utils/location';
 
 // Screens
@@ -44,10 +44,26 @@ type AppScreen =
   | 'notifications'
   | 'search';
 
+const isVersionOlder = (current: string, min: string) => {
+  const c = String(current || '1.0.0').split('.').map((n) => parseInt(n, 10) || 0);
+  const m = String(min || '1.0.0').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(c.length, m.length); i++) {
+    if ((c[i] || 0) < (m[i] || 0)) return true;
+    if ((c[i] || 0) > (m[i] || 0)) return false;
+  }
+  return false;
+};
+
 const MainNavigator: React.FC = () => {
-  const { user, logout, isGoogleSession, pendingGoogleProfile, updateUser } = useAuth();
+  const { user, logout, isGoogleSession, pendingGoogleProfile, updateUser, setSessionToken, refreshUser } = useAuth();
   // Starts on 'splash' screen so user sees the glowing Beside logo first like Instagram!
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('splash');
+  const [maintenanceState, setMaintenanceState] = useState<{ active: boolean; message: string }>({
+    active: false,
+    message: '',
+  });
+  const [updateRequired, setUpdateRequired] = useState<string | null>(null);
+  const [inAppToast, setInAppToast] = useState<{ title: string; body: string } | null>(null);
   const [activeTab, setActiveTab] = useState<TabName>('home');
   const [selectedConversation, setSelectedConversation] = useState<any | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
@@ -78,6 +94,96 @@ const MainNavigator: React.FC = () => {
   };
 
   const wasAuthenticatedRef = useRef(false);
+
+  // Live platform controls: maintenance mode & minimum native app version
+  useEffect(() => {
+    fetchAppConfig()
+      .then((cfg) => {
+        const p = cfg?.platform;
+        if (!p) return;
+        if (p.maintenanceMode) {
+          setMaintenanceState({
+            active: true,
+            message: p.maintenanceMessage || 'Besides is undergoing scheduled maintenance. Please check back shortly.',
+          });
+        }
+        if (Platform.OS === 'android' && p.minAppVersionAndroid && isVersionOlder('1.0.0', p.minAppVersionAndroid)) {
+          setUpdateRequired(p.minAppVersionAndroid);
+        } else if (Platform.OS === 'ios' && p.minAppVersionIos && isVersionOlder('1.0.0', p.minAppVersionIos)) {
+          setUpdateRequired(p.minAppVersionIos);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Web deep links: ?impersonateToken=<jwt> and /@<username> profile links
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const impToken = params.get('impersonateToken');
+      if (impToken) {
+        setSessionToken(impToken);
+        void refreshUser().catch(() => {});
+        params.delete('impersonateToken');
+        const nextUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
+        window.history.replaceState({}, '', nextUrl);
+        setCurrentScreen('main');
+        return;
+      }
+
+      const pathMatch = window.location.pathname.match(/^\/@([A-Za-z0-9._-]+)$/);
+      if (pathMatch && pathMatch[1]) {
+        const handle = pathMatch[1];
+        api
+          .get(`/users/profile/${encodeURIComponent(handle)}`)
+          .then((res) => {
+            const targetId = res.data?.user?.id || res.data?.profile?.id;
+            if (targetId) {
+              setSelectedProfileId(targetId);
+              setCurrentScreen('view_profile');
+            }
+          })
+          .catch(() => {});
+      }
+    } catch {}
+  }, []);
+
+  // Real-time Socket.IO notification toast with gentle chime on Web
+  useEffect(() => {
+    if (!user?.id) return;
+    const sock = getSyncSocket();
+    if (!sock) return;
+    const handleNotif = (payload: any) => {
+      if (!payload?.title) return;
+      setInAppToast({ title: String(payload.title), body: String(payload.body || '') });
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && payload.playSound !== false) {
+        try {
+          const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = new AudioCtx();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(660, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
+            gain.gain.setValueAtTime(0.08, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.32);
+          }
+        } catch {}
+      }
+      setTimeout(() => setInAppToast(null), 5000);
+    };
+    sock.emit('user_connected', user.id);
+    sock.on('notification:new', handleNotif);
+    return () => {
+      sock.off('notification:new', handleNotif);
+    };
+  }, [user?.id]);
 
   // If user is authenticated (including Google OAuth redirect), enter main feed automatically
   useEffect(() => {
@@ -115,6 +221,49 @@ const MainNavigator: React.FC = () => {
       setCurrentScreen('register');
     }
   }, [pendingGoogleProfile, user, currentScreen]);
+
+  // 0. Maintenance Mode / Update Required Gate (never blocks /admin)
+  if (maintenanceState.active) {
+    return (
+      <MobileFrame>
+        <View style={{ flex: 1, backgroundColor: '#0B0616', alignItems: 'center', justifyContent: 'center', padding: 28 }}>
+          <Text style={{ color: '#FF2E93', fontSize: 13, fontWeight: '800', letterSpacing: 1.5, marginBottom: 10 }}>
+            SCHEDULED MAINTENANCE
+          </Text>
+          <Text style={{ color: '#FFFFFF', fontSize: 22, fontWeight: '900', textAlign: 'center', marginBottom: 12 }}>
+            We'll be right back
+          </Text>
+          <Text style={{ color: '#94A3B8', fontSize: 14, lineHeight: 21, textAlign: 'center' }}>
+            {maintenanceState.message}
+          </Text>
+        </View>
+      </MobileFrame>
+    );
+  }
+
+  if (updateRequired) {
+    return (
+      <MobileFrame>
+        <View style={{ flex: 1, backgroundColor: '#0B0616', alignItems: 'center', justifyContent: 'center', padding: 28 }}>
+          <Text style={{ color: '#00F0FF', fontSize: 13, fontWeight: '800', letterSpacing: 1.5, marginBottom: 10 }}>
+            UPDATE REQUIRED
+          </Text>
+          <Text style={{ color: '#FFFFFF', fontSize: 22, fontWeight: '900', textAlign: 'center', marginBottom: 12 }}>
+            New version available
+          </Text>
+          <Text style={{ color: '#94A3B8', fontSize: 14, lineHeight: 21, textAlign: 'center', marginBottom: 20 }}>
+            Please update Besides to version {updateRequired} or newer to continue.
+          </Text>
+          <TouchableOpacity
+            onPress={() => Linking.openURL('https://besides.co.in')}
+            style={{ backgroundColor: '#FF2E93', paddingHorizontal: 22, paddingVertical: 12, borderRadius: 12 }}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>Get Latest Update</Text>
+          </TouchableOpacity>
+        </View>
+      </MobileFrame>
+    );
+  }
 
   // 1. Splash Screen (Initial Instagram-like entry)
   if (currentScreen === 'splash') {
@@ -476,6 +625,37 @@ const MainNavigator: React.FC = () => {
           onClose={() => setShowLocationPicker(false)}
           onLocationSaved={() => setFollowRefreshKey((k) => k + 1)}
         />
+
+        {inAppToast && (
+          <TouchableOpacity
+            activeOpacity={0.9}
+            onPress={() => {
+              setInAppToast(null);
+              setCurrentScreen('notifications');
+            }}
+            style={{
+              position: 'absolute',
+              top: Platform.OS === 'ios' ? 54 : 18,
+              left: 14,
+              right: 14,
+              zIndex: 999,
+              backgroundColor: 'rgba(22, 13, 42, 0.96)',
+              borderWidth: 1,
+              borderColor: '#FF2E93',
+              borderRadius: 14,
+              padding: 12,
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
+              {inAppToast.title}
+            </Text>
+            {inAppToast.body ? (
+              <Text style={{ color: '#CBD5E1', fontSize: 12, marginTop: 2 }} numberOfLines={2}>
+                {inAppToast.body}
+              </Text>
+            ) : null}
+          </TouchableOpacity>
+        )}
       </View>
     </MobileFrame>
   );

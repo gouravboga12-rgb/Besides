@@ -152,7 +152,7 @@ router.get('/feed', optionalAuthenticateToken, async (req: AuthenticatedRequest,
     const musicMap = new Map(musicRows.map((m) => [m.id, m]));
     const algo = appConfig.algorithm;
     const rankedRawVideos =
-      feedType === 'following' || !affinityProfile
+      feedType === 'following' || !affinityProfile || algo.forYouEnabled === false
         ? randomize && demoteVideoIds.size > 0
           ? [
               ...videos.filter((v) => !demoteVideoIds.has(v.id)),

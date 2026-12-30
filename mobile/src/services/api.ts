@@ -490,6 +490,22 @@ export const adminApi = {
     const res = await api.post(`/admin/users/${id}/revoke-sessions`, {}, { headers: adminHeaders() });
     return res.data;
   },
+  getUserActivity: async (id: string) => {
+    const res = await api.get(`/admin/users/${id}/activity`, { headers: adminHeaders(), params: { _t: Date.now() } });
+    return res.data;
+  },
+  impersonateUser: async (id: string) => {
+    const res = await api.post(`/admin/users/${id}/impersonate`, {}, { headers: adminHeaders() });
+    return res.data;
+  },
+  getAvatars: async (q = '') => {
+    const res = await api.get('/admin/avatars', { headers: adminHeaders(), params: { q, _t: Date.now() } });
+    return res.data?.avatars || [];
+  },
+  resetUserAvatar: async (userId: string) => {
+    const res = await api.post(`/admin/avatars/${userId}/reset`, {}, { headers: adminHeaders() });
+    return res.data;
+  },
   getMapsConfig: async () => {
     const res = await api.get('/admin/maps-config', { headers: adminHeaders(), params: { _t: Date.now() } });
     return res.data;
@@ -530,6 +546,10 @@ export const adminApi = {
   },
   updateAlgorithm: async (data: Record<string, any>) => {
     const res = await api.put('/admin/algorithm', data, { headers: adminHeaders() });
+    return res.data;
+  },
+  restoreAlgorithm: async (id: string) => {
+    const res = await api.post(`/admin/algorithm/restore/${id}`, {}, { headers: adminHeaders() });
     return res.data;
   },
   getSettings: async () => {
@@ -592,6 +612,22 @@ export const adminApi = {
     const res = await api.post(`/admin/chat-restrict/${userId}`, { hours }, { headers: adminHeaders() });
     return res.data;
   },
+  restrictUserChatByUsername: async (username: string, hours = 24, reason = '') => {
+    const res = await api.post(
+      '/admin/chat-restrict-by-username',
+      { username, hours, reason },
+      { headers: adminHeaders() }
+    );
+    return res.data;
+  },
+  unrestrictUserChat: async (userId: string) => {
+    const res = await api.post(`/admin/chat-unrestrict/${userId}`, {}, { headers: adminHeaders() });
+    return res.data;
+  },
+  deleteAdminChatMessage: async (messageId: string) => {
+    const res = await api.delete(`/admin/chat-messages/${messageId}`, { headers: adminHeaders() });
+    return res.data;
+  },
   getExploreHashtags: async () => {
     const res = await api.get('/admin/explore-hashtags', { headers: adminHeaders(), params: { _t: Date.now() } });
     return res.data;
@@ -604,29 +640,57 @@ export const adminApi = {
     const res = await api.delete(`/admin/banned-keywords/${id}`, { headers: adminHeaders() });
     return res.data;
   },
-  getAnalytics: async (range = '30d') => {
-    const res = await api.get('/admin/analytics', { headers: adminHeaders(), params: { range, _t: Date.now() } });
+  getAnalytics: async (range = '30d', from?: string, to?: string) => {
+    const res = await api.get('/admin/analytics', {
+      headers: adminHeaders(),
+      params: { range, ...(from ? { from } : {}), ...(to ? { to } : {}), _t: Date.now() },
+    });
     return res.data;
   },
-  downloadExport: async (type: 'users' | 'analytics', format: 'xlsx' | 'pdf') => {
+  downloadExport: async (
+    type: 'users' | 'analytics',
+    format: 'xlsx' | 'pdf',
+    range = 'all',
+    from?: string,
+    to?: string
+  ) => {
     const res = await api.get('/admin/export', {
       headers: adminHeaders(),
-      params: { type, format },
+      params: { type, format, range, ...(from ? { from } : {}), ...(to ? { to } : {}) },
       responseType: 'blob',
     });
     return res.data;
   },
-  getAdminNotifications: async () => {
-    const res = await api.get('/admin/notifications', { headers: adminHeaders(), params: { _t: Date.now() } });
-    return res.data?.campaigns || [];
+  getNotificationAudience: async (type = 'ALL', q = '') => {
+    const res = await api.get('/admin/notifications/audience', {
+      headers: adminHeaders(),
+      params: { type, q, _t: Date.now() },
+    });
+    return res.data?.users || [];
+  },
+  getAdminNotifications: async (range = 'all', from?: string, to?: string) => {
+    const res = await api.get('/admin/notifications', {
+      headers: adminHeaders(),
+      params: { range, ...(from ? { from } : {}), ...(to ? { to } : {}), _t: Date.now() },
+    });
+    return res.data;
   },
   sendAdminNotification: async (data: {
     title: string;
     message: string;
     audienceType: string;
     notificationType: string;
+    targetUserIds?: string[];
   }) => {
     const res = await api.post('/admin/notifications', data, { headers: adminHeaders() });
+    return res.data;
+  },
+  deleteAdminNotification: async (id: string) => {
+    const res = await api.delete(`/admin/notifications/${id}`, { headers: adminHeaders() });
+    return res.data;
+  },
+  clearAllAdminNotifications: async () => {
+    const res = await api.delete('/admin/notifications', { headers: adminHeaders() });
     return res.data;
   },
   getWebsiteCms: async () => {
@@ -646,12 +710,42 @@ export const adminApi = {
   },
   getAdminMusicTracks: async () => {
     const res = await api.get('/admin/music', { headers: adminHeaders(), params: { _t: Date.now() } });
-    return res.data?.tracks || [];
-  },
-  toggleAdminMusicTrack: async (id: string, isActive: boolean) => {
-    const res = await api.patch(`/admin/music/${id}`, { isActive }, { headers: adminHeaders() });
     return res.data;
   },
+  searchAdminAudius: async (q = '') => {
+    const res = await api.get('/admin/music/audius-search', {
+      headers: adminHeaders(),
+      params: { q, _t: Date.now() },
+    });
+    return res.data?.tracks || [];
+  },
+  audiusMusicAction: async (payload: {
+    id: string;
+    title: string;
+    artist: string;
+    duration?: number;
+    coverUrl?: string | null;
+    audioUrl?: string | null;
+    isActive?: boolean;
+    isFeatured?: boolean;
+  }) => {
+    const res = await api.post('/admin/music/audius-action', payload, { headers: adminHeaders() });
+    return res.data;
+  },
+  toggleAdminMusicTrack: async (id: string, data: boolean | { isActive?: boolean; isFeatured?: boolean }) => {
+    const body = typeof data === 'boolean' ? { isActive: data } : data;
+    const res = await api.patch(`/admin/music/${id}`, body, { headers: adminHeaders() });
+    return res.data;
+  },
+  deleteAdminMusicTrack: async (id: string) => {
+    const res = await api.delete(`/admin/music/${id}`, { headers: adminHeaders() });
+    return res.data;
+  },
+};
+
+export const registerPushToken = async (expoPushToken: string) => {
+  const res = await api.post('/notifications/register-token', { expoPushToken });
+  return res.data;
 };
 
 export const fetchAppConfig = async () => {

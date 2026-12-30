@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,7 @@ import { Eye, EyeOff, Lock, Mail } from 'lucide-react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { fetchAppConfig } from '../services/api';
 import { AccountChooserModal, AccountChoiceItem } from '../components/AccountChooserModal';
 
 interface LoginScreenProps {
@@ -40,6 +41,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [googleEnabled, setGoogleEnabled] = useState(true);
+  const [signupsAllowed, setSignupsAllowed] = useState(true);
+
+  useEffect(() => {
+    fetchAppConfig()
+      .then((cfg) => {
+        if (cfg?.platform) {
+          setGoogleEnabled(cfg.platform.googleSignInEnabled !== false);
+          setSignupsAllowed(cfg.platform.allowNewSignups !== false);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleLogin = async () => {
     setErrorMessage('');
@@ -170,54 +184,65 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </LinearGradient>
         </TouchableOpacity>
 
-        {/* Separator */}
-        <View style={styles.separatorRow}>
-          <View style={[styles.divider, { backgroundColor: colors.cardBorder }]} />
-          <Text style={[styles.separatorText, { color: colors.textMuted }]}>
-            or continue with
-          </Text>
-          <View style={[styles.divider, { backgroundColor: colors.cardBorder }]} />
-        </View>
+        {/* Separator & Google Sign-In (controlled by Admin Settings) */}
+        {googleEnabled && (
+          <>
+            <View style={styles.separatorRow}>
+              <View style={[styles.divider, { backgroundColor: colors.cardBorder }]} />
+              <Text style={[styles.separatorText, { color: colors.textMuted }]}>
+                or continue with
+              </Text>
+              <View style={[styles.divider, { backgroundColor: colors.cardBorder }]} />
+            </View>
 
-        {/* Continue with Google (Login flow) */}
-        <TouchableOpacity
-          style={[styles.googleSignInButton, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}
-          onPress={handleGoogleSignIn}
-          disabled={isLoading}
-          activeOpacity={0.8}
-        >
-          <Svg width={20} height={20} viewBox="0 0 24 24" style={{ marginRight: 10 }}>
-            <Path
-              fill="#4285F4"
-              d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.04h3.86c2.26-2.09 3.685-5.17 3.685-9.14z"
-            />
-            <Path
-              fill="#34A853"
-              d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3.04c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.26v3.13C3.26 21.36 7.36 24 12 24z"
-            />
-            <Path
-              fill="#FBBC05"
-              d="M5.27 14.25c-.25-.72-.38-1.49-.38-2.25s.13-1.53.38-2.25V6.62H1.26C.46 8.23 0 10.06 0 12s.46 3.77 1.26 5.38l4.01-3.13z"
-            />
-            <Path
-              fill="#EA4335"
-              d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.36 0 3.26 2.64 1.26 6.62l4.01 3.13c.95-2.85 3.6-4.96 6.73-4.96z"
-            />
-          </Svg>
-          <Text style={[styles.googleSignInText, { color: colors.text }]}>
-            Continue with Google
-          </Text>
-        </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.googleSignInButton, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}
+              onPress={handleGoogleSignIn}
+              disabled={isLoading}
+              activeOpacity={0.8}
+            >
+              <Svg width={20} height={20} viewBox="0 0 24 24" style={{ marginRight: 10 }}>
+                <Path
+                  fill="#4285F4"
+                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.04h3.86c2.26-2.09 3.685-5.17 3.685-9.14z"
+                />
+                <Path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3.04c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.26v3.13C3.26 21.36 7.36 24 12 24z"
+                />
+                <Path
+                  fill="#FBBC05"
+                  d="M5.27 14.25c-.25-.72-.38-1.49-.38-2.25s.13-1.53.38-2.25V6.62H1.26C.46 8.23 0 10.06 0 12s.46 3.77 1.26 5.38l4.01-3.13z"
+                />
+                <Path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.36 0 3.26 2.64 1.26 6.62l4.01 3.13c.95-2.85 3.6-4.96 6.73-4.96z"
+                />
+              </Svg>
+              <Text style={[styles.googleSignInText, { color: colors.text }]}>
+                Continue with Google
+              </Text>
+            </TouchableOpacity>
+          </>
+        )}
       </View>
 
       {/* Footer Navigation to Sign Up */}
       <View style={styles.footer}>
-        <Text style={[styles.footerText, { color: colors.textSecondary }]}>
-          Don't have an account?{' '}
-        </Text>
-        <TouchableOpacity onPress={onNavigateRegister}>
-          <Text style={[styles.signUpText, { color: colors.primary }]}>Sign Up</Text>
-        </TouchableOpacity>
+        {signupsAllowed ? (
+          <>
+            <Text style={[styles.footerText, { color: colors.textSecondary }]}>
+              Don't have an account?{' '}
+            </Text>
+            <TouchableOpacity onPress={onNavigateRegister}>
+              <Text style={[styles.signUpText, { color: colors.primary }]}>Sign Up</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <Text style={[styles.footerText, { color: colors.textMuted }]}>
+            New sign-ups are temporarily paused.
+          </Text>
+        )}
       </View>
 
       <AccountChooserModal

@@ -79,6 +79,83 @@ app.use(
 const uploadsPath = path.resolve(process.env.UPLOAD_DIR || './uploads');
 app.use('/uploads', express.static(uploadsPath));
 
+// Helper to safely escape HTML for public legal pages
+const escapeHtml = (input: string) =>
+  String(input || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const renderLegalPage = (title: string, content: string, updatedAt: string | null) => {
+  const safeTitle = escapeHtml(title);
+  const safeBody = escapeHtml(content).replace(/\n/g, '<br/>');
+  const updatedText = updatedAt
+    ? `Last updated: ${new Date(updatedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}`
+    : 'Published by Besides';
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${safeTitle} — Besides</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0B0616; color: #F1F5F9; line-height: 1.7; }
+    .wrap { max-width: 820px; margin: 0 auto; padding: 48px 24px 80px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; color: #FF2E93; font-weight: 800; font-size: 18px; letter-spacing: 0.5px; text-decoration: none; margin-bottom: 24px; }
+    .card { background: #160D2A; border: 1px solid #2D1F4D; border-radius: 18px; padding: 32px; }
+    h1 { margin: 0 0 8px; font-size: 28px; color: #FFFFFF; }
+    .meta { font-size: 13px; color: #94A3B8; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #2D1F4D; }
+    .content { font-size: 15px; color: #E2E8F0; white-space: pre-wrap; word-break: break-word; }
+    .footer { margin-top: 28px; font-size: 13px; color: #64748B; text-align: center; }
+    a { color: #00F0FF; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <a href="https://besides.co.in" class="brand">BESIDES</a>
+    <div class="card">
+      <h1>${safeTitle}</h1>
+      <div class="meta">${escapeHtml(updatedText)}</div>
+      <div class="content">${safeBody}</div>
+    </div>
+    <div class="footer">
+      <a href="/terms">Terms of Service</a> &nbsp;•&nbsp; <a href="/privacy">Privacy Policy</a> &nbsp;•&nbsp; <a href="https://besides.co.in">Back to Besides</a>
+    </div>
+  </div>
+</body>
+</html>`;
+};
+
+app.get('/terms', async (_req, res) => {
+  try {
+    const cfg = await getCachedAppConfig();
+    const content =
+      cfg.platform.termsOfServiceContent?.trim() ||
+      'Welcome to Besides. By using our mobile application or website (https://besides.co.in), you agree to follow our community guidelines, respect intellectual property, and refrain from posting harmful, abusive, or unlawful content.\n\nWe reserve the right to moderate content, restrict messaging, or suspend accounts that violate these terms. For support or enquiries, contact us through the Besides app.';
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(renderLegalPage('Terms of Service', content, cfg.platform.updatedAt));
+  } catch {
+    return res.status(500).send('Unable to load Terms of Service.');
+  }
+});
+
+app.get('/privacy', async (_req, res) => {
+  try {
+    const cfg = await getCachedAppConfig();
+    const content =
+      cfg.platform.privacyPolicyContent?.trim() ||
+      'Besides values your privacy. We collect only the information required to operate your account, deliver Reels, video replies, direct messages, and optional location-based discovery.\n\nPrivate messages and uploaded media are protected using encrypted transport and access controls. You may request account or data deletion at any time in your Settings screen inside the Besides app.';
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(renderLegalPage('Privacy Policy', content, cfg.platform.updatedAt));
+  } catch {
+    return res.status(500).send('Unable to load Privacy Policy.');
+  }
+});
+
 // Health check
 app.get('/api/health', (req, res) => {
   res.json({
@@ -97,6 +174,29 @@ app.get('/api/app/config', async (_req, res) => {
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });
   }
+});
+
+// Maintenance Mode middleware for user-facing /api/* routes (keeps admin, health, config open)
+app.use('/api', async (req, res, next) => {
+  try {
+    const p = req.path || '';
+    if (p.startsWith('/admin') || p === '/health' || p === '/app/config') {
+      return next();
+    }
+    const cfg = await getCachedAppConfig();
+    if (cfg.platform.maintenanceMode) {
+      return res.status(503).json({
+        success: false,
+        code: 'MAINTENANCE_MODE',
+        message:
+          cfg.platform.maintenanceMessage ||
+          'Besides is undergoing scheduled maintenance. Please check back shortly.',
+      });
+    }
+  } catch {
+    // Fail open if config lookup transiently fails
+  }
+  return next();
 });
 
 // Mount Routes

@@ -9,6 +9,7 @@ import {
   Switch,
   ScrollView,
   Image,
+  Linking,
 } from 'react-native';
 import { MobileModal } from '../components/MobileModal';
 import {
@@ -729,10 +730,32 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
             <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 10 }}>
               Share Moments, react with 60-second Video Replies, connect via real-time Chat, and discover creators nearby with privacy-first randomized locations.
             </Text>
-            <Text style={{ color: colors.textSecondary, fontSize: 12.5, lineHeight: 18 }}>
+            <Text style={{ color: colors.textSecondary, fontSize: 12.5, lineHeight: 18, marginBottom: 14 }}>
               • Privacy: Your exact GPS is only shown to you; others see a randomized nearby offset when Location Visibility is enabled.{'\n'}
               • Community Guidelines: Respect creators, zero harassment, spam, or harmful content.
             </Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  const url = 'https://besides.co.in/terms';
+                  if (typeof window !== 'undefined' && window.open) window.open(url, '_blank', 'noopener,noreferrer');
+                  else void Linking.openURL(url);
+                }}
+                style={{ flex: 1, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.cardBorder, alignItems: 'center' }}
+              >
+                <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '700' }}>Terms of Service</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  const url = 'https://besides.co.in/privacy';
+                  if (typeof window !== 'undefined' && window.open) window.open(url, '_blank', 'noopener,noreferrer');
+                  else void Linking.openURL(url);
+                }}
+                style={{ flex: 1, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.cardBorder, alignItems: 'center' }}
+              >
+                <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '700' }}>Privacy Policy</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </MobileModal>

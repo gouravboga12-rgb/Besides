@@ -44,6 +44,24 @@ router.post('/read-all', authenticateToken, async (req: AuthenticatedRequest, re
   }
 });
 
+// Register Expo push notification token for device alerts with default sound
+router.post('/register-token', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.userId!;
+    const rawToken = String(req.body?.expoPushToken || '').trim();
+    if (!rawToken) {
+      return res.status(400).json({ success: false, message: 'expoPushToken is required' });
+    }
+    await prisma.user.update({
+      where: { id: userId },
+      data: { expoPushToken: rawToken.slice(0, 255) },
+    });
+    return res.json({ success: true });
+  } catch {
+    return res.status(500).json({ success: false, message: 'Failed to register push token' });
+  }
+});
+
 // Clear all notifications
 router.delete('/', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {

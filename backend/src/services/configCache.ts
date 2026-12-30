@@ -31,10 +31,23 @@ export interface CachedAppConfig {
     maxVideoSizeMb: number;
     maxVideoDurationSec: number;
     maxReplyDurationSec: number;
+    allowNewSignups: boolean;
+    googleSignInEnabled: boolean;
+    requireEmailVerification: boolean;
+    chatServiceEnabled: boolean;
+    chatMediaEnabled: boolean;
+    chatGroupsEnabled: boolean;
+    chatKeywordFilterEnabled: boolean;
+    audiusEnabled: boolean;
+    communityGuidelines: string;
+    privacyPolicyContent: string;
+    termsOfServiceContent: string;
+    updatedAt: string | null;
   };
   algorithm: {
     id: string;
     name: string;
+    forYouEnabled: boolean;
     likeWeight: number;
     replyWeight: number;
     shareWeight: number;
@@ -43,6 +56,14 @@ export interface CachedAppConfig {
     locationBoostWeight: number;
     diversityPenalty: number;
     preventDuplicates: boolean;
+    explorationBoost: number;
+    replyLikeWeight: number;
+    replyFreshnessHours: number;
+    replyRelevanceWeight: number;
+    searchKeywordWeight: number;
+    searchExactMatchBoost: number;
+    searchFreshnessWeight: number;
+    modelVersion: string;
   };
   expiresAt: number;
 }
@@ -229,10 +250,23 @@ export async function getCachedAppConfig(): Promise<CachedAppConfig> {
       maxVideoSizeMb: platform?.maxVideoSizeMb ?? 100,
       maxVideoDurationSec: platform?.maxVideoDurationSec ?? 180,
       maxReplyDurationSec: platform?.maxReplyDurationSec ?? 10,
+      allowNewSignups: platform?.allowNewSignups ?? true,
+      googleSignInEnabled: platform?.googleSignInEnabled ?? true,
+      requireEmailVerification: platform?.requireEmailVerification ?? false,
+      chatServiceEnabled: platform?.chatServiceEnabled ?? true,
+      chatMediaEnabled: platform?.chatMediaEnabled ?? true,
+      chatGroupsEnabled: platform?.chatGroupsEnabled ?? true,
+      chatKeywordFilterEnabled: platform?.chatKeywordFilterEnabled ?? true,
+      audiusEnabled: platform?.audiusEnabled ?? true,
+      communityGuidelines: platform?.communityGuidelines ?? '',
+      privacyPolicyContent: platform?.privacyPolicyContent ?? '',
+      termsOfServiceContent: platform?.termsOfServiceContent ?? '',
+      updatedAt: platform?.updatedAt ? platform.updatedAt.toISOString() : null,
     },
     algorithm: {
       id: algorithm?.id ?? 'default',
       name: algorithm?.name ?? 'Default',
+      forYouEnabled: algorithm?.forYouEnabled ?? true,
       likeWeight: algorithm?.likeWeight ?? 1.5,
       replyWeight: algorithm?.replyWeight ?? 2.5,
       shareWeight: algorithm?.shareWeight ?? 3.0,
@@ -241,6 +275,14 @@ export async function getCachedAppConfig(): Promise<CachedAppConfig> {
       locationBoostWeight: algorithm?.locationBoostWeight ?? 1.2,
       diversityPenalty: algorithm?.diversityPenalty ?? 0.3,
       preventDuplicates: algorithm?.preventDuplicates ?? true,
+      explorationBoost: algorithm?.explorationBoost ?? 1.4,
+      replyLikeWeight: algorithm?.replyLikeWeight ?? 2.0,
+      replyFreshnessHours: algorithm?.replyFreshnessHours ?? 72,
+      replyRelevanceWeight: algorithm?.replyRelevanceWeight ?? 1.8,
+      searchKeywordWeight: algorithm?.searchKeywordWeight ?? 2.0,
+      searchExactMatchBoost: algorithm?.searchExactMatchBoost ?? 5.0,
+      searchFreshnessWeight: algorithm?.searchFreshnessWeight ?? 0.8,
+      modelVersion: algorithm?.modelVersion ?? 'rule-v2-pg',
     },
     expiresAt: now + APP_CONFIG_TTL_MS,
   };

@@ -12,6 +12,7 @@ import {
   validateUsername,
 } from '../utils/username';
 import { isSmtpConfigured, sendOtpEmail } from '../utils/mailer';
+import { getCachedAppConfig } from '../services/configCache';
 
 const router = Router();
 
@@ -210,6 +211,14 @@ router.get('/check-username', async (req: Request, res: Response) => {
 // ==================== 2. STANDARD SIGN-UP OTP & REGISTER ====================
 router.post('/send-signup-otp', async (req: Request, res: Response) => {
   try {
+    const cfg = await getCachedAppConfig();
+    if (!cfg.platform.allowNewSignups) {
+      return res.status(403).json({
+        success: false,
+        code: 'SIGNUPS_DISABLED',
+        message: 'New registrations are temporarily paused. Please check back later.',
+      });
+    }
     const { fullName, username, email, password } = req.body || {};
 
     if (!fullName || String(fullName).trim().length < 2) {
@@ -251,6 +260,14 @@ router.post('/send-signup-otp', async (req: Request, res: Response) => {
 
 router.post('/register', async (req: Request, res: Response) => {
   try {
+    const cfg = await getCachedAppConfig();
+    if (!cfg.platform.allowNewSignups) {
+      return res.status(403).json({
+        success: false,
+        code: 'SIGNUPS_DISABLED',
+        message: 'New registrations are temporarily paused. Please check back later.',
+      });
+    }
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       const flat = parsed.error.flatten().fieldErrors;
@@ -267,8 +284,8 @@ router.post('/register', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: usernameCheck.reason });
     }
 
-    // Verify OTP when provided or when strict OTP mode is enabled
-    if (otpCode !== undefined || process.env.REQUIRE_EMAIL_OTP === 'true') {
+    // Verify OTP when provided, when env flag is set, or when enabled in Admin Settings
+    if (otpCode !== undefined || process.env.REQUIRE_EMAIL_OTP === 'true' || cfg.platform.requireEmailVerification) {
       const validOtp = await verifyAndConsumeOtp(cleanEmail, 'signup', otpCode || '');
       if (!validOtp) {
         return res.status(400).json({
@@ -547,7 +564,22 @@ const verifyGoogleCredentials = async (idToken?: string, accessToken?: string) =
 
 router.post('/google', async (req: Request, res: Response) => {
   try {
+    const cfg = await getCachedAppConfig();
+    if (!cfg.platform.googleSignInEnabled) {
+      return res.status(403).json({
+        success: false,
+        code: 'GOOGLE_SIGNIN_DISABLED',
+        message: 'Google Sign-In is temporarily disabled by the administrator.',
+      });
+    }
     const { idToken, accessToken, flow = 'login' } = req.body || {};
+    if (flow === 'signup' && !cfg.platform.allowNewSignups) {
+      return res.status(403).json({
+        success: false,
+        code: 'SIGNUPS_DISABLED',
+        message: 'New registrations are temporarily paused. Please check back later.',
+      });
+    }
     if (!idToken && !accessToken) {
       return res.status(400).json({ success: false, message: 'Google idToken or accessToken is required' });
     }
@@ -634,6 +666,21 @@ router.post('/google', async (req: Request, res: Response) => {
 
 router.post('/google-signup-complete', async (req: Request, res: Response) => {
   try {
+    const cfg = await getCachedAppConfig();
+    if (!cfg.platform.googleSignInEnabled) {
+      return res.status(403).json({
+        success: false,
+        code: 'GOOGLE_SIGNIN_DISABLED',
+        message: 'Google Sign-In is temporarily disabled by the administrator.',
+      });
+    }
+    if (!cfg.platform.allowNewSignups) {
+      return res.status(403).json({
+        success: false,
+        code: 'SIGNUPS_DISABLED',
+        message: 'New registrations are temporarily paused. Please check back later.',
+      });
+    }
     const { verificationToken, username, fullName, password, location } = req.body || {};
     const parsedLocation = parseLocationInput(location);
     if (!verificationToken) {

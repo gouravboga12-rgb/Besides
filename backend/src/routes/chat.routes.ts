@@ -11,7 +11,7 @@ import {
   validateChatMedia,
 } from '../utils/s3';
 import { normalizeUsername } from '../utils/username';
-import { getCachedUserAuthState } from '../services/configCache';
+import { getCachedAppConfig, getCachedUserAuthState } from '../services/configCache';
 import {
   formatMessageDto,
   getMembership,
@@ -324,6 +324,21 @@ router.post(
   rateLimit(30, 60_000),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
+      const appCfg = await getCachedAppConfig();
+      if (!appCfg.platform.chatServiceEnabled) {
+        return res.status(503).json({
+          success: false,
+          code: 'CHAT_DISABLED',
+          message: 'Messaging is temporarily paused by the administrator.',
+        });
+      }
+      if (!appCfg.platform.chatMediaEnabled) {
+        return res.status(403).json({
+          success: false,
+          code: 'CHAT_MEDIA_DISABLED',
+          message: 'Media attachments in chat are temporarily disabled.',
+        });
+      }
       const userId = req.userId!;
       const { conversationId, filename, contentType, sizeBytes, mediaType } = req.body || {};
       if (!conversationId || !filename || !contentType) {
@@ -631,6 +646,21 @@ router.post('/direct/:target', authenticateToken, async (req: AuthenticatedReque
 // Create Group Chat
 router.post('/groups', authenticateToken, upload.single('avatar'), async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const appCfg = await getCachedAppConfig();
+    if (!appCfg.platform.chatServiceEnabled) {
+      return res.status(503).json({
+        success: false,
+        code: 'CHAT_DISABLED',
+        message: 'Messaging is temporarily paused by the administrator.',
+      });
+    }
+    if (!appCfg.platform.chatGroupsEnabled) {
+      return res.status(403).json({
+        success: false,
+        code: 'CHAT_GROUPS_DISABLED',
+        message: 'Creating new group chats is temporarily disabled by the administrator.',
+      });
+    }
     const userId = req.userId!;
     const { name, memberIds: rawMemberIds } = req.body;
 

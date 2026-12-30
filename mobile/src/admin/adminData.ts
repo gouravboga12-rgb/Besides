@@ -14,6 +14,7 @@ export type AdminNavId =
   | 'analytics'
   | 'website'
   | 'admin_staff'
+  | 'legal_policies'
   | 'settings';
 
 export type UserStatus = 'active' | 'suspended' | 'blocked';
@@ -45,15 +46,18 @@ export interface AdminVideoRecord {
   creator: string;
   username: string;
   thumbnailUrl: string;
+  videoUrl?: string;
   category: string;
   hashtags: string[];
   duration: string;
+  durationSec?: number;
   views: number;
   likes: number;
   comments: number;
   replies: number;
   shares: number;
   completionRate: number;
+  isFeatured?: boolean;
   status: 'published' | 'reported' | 'restricted' | 'removed';
   reportReason?: string;
   uploadedAt: string;

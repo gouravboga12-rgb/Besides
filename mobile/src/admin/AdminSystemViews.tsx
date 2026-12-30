@@ -26,92 +26,129 @@ import { adminApi } from '../services/api';
 import { AdminStaffMember, AdminAuditLog } from './adminData';
 
 // ============================================================================
-// 11. REPORTS & ANALYTICS (With Excel/CSV & PDF Export)
+// 11. REPORTS & ANALYTICS (Plain-English, Date-Wise Filters, Bar Chart & Exports)
 // ============================================================================
 export const AnalyticsView: React.FC = () => {
-  const [range, setRange] = useState<'today' | '7d' | '30d' | '90d'>('30d');
-  const [reportType, setReportType] = useState<'User Growth' | 'Video Engagement' | 'Recommendations' | 'Creator Performance' | 'Moderation'>('User Growth');
+  const [range, setRange] = useState<'today' | '7d' | '30d' | '90d' | 'all'>('30d');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [reportType, setReportType] = useState<'Overview' | 'Users' | 'Videos & Replies' | 'Top Creators' | 'Safety & Reports'>('Overview');
   const [metrics, setMetrics] = useState<any>(null);
+  const [dailySeries, setDailySeries] = useState<any[]>([]);
+  const [topReels, setTopReels] = useState<any[]>([]);
   const [topCreators, setTopCreators] = useState<any[]>([]);
-  const [modelRuns, setModelRuns] = useState<any[]>([]);
   const [exportNotice, setExportNotice] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const fetchAnalytics = async (
+    nextRange: 'today' | '7d' | '30d' | '90d' | 'all' = range,
+    nextFrom = fromDate,
+    nextTo = toDate
+  ) => {
+    setLoading(true);
+    try {
+      const res = await adminApi.getAnalytics(
+        nextRange,
+        nextFrom.trim() || undefined,
+        nextTo.trim() || undefined
+      );
+      if (res?.metrics) setMetrics(res.metrics);
+      if (Array.isArray(res?.dailySeries)) setDailySeries(res.dailySeries);
+      if (Array.isArray(res?.topReels)) setTopReels(res.topReels);
+      if (Array.isArray(res?.topCreators)) setTopCreators(res.topCreators);
+    } catch {
+      // Keep previous view
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    adminApi
-      .getAnalytics(range)
-      .then((res) => {
-        if (res?.metrics) setMetrics(res.metrics);
-        if (Array.isArray(res?.topCreators)) setTopCreators(res.topCreators);
-        if (Array.isArray(res?.modelRuns)) setModelRuns(res.modelRuns);
-      })
-      .catch(() => {});
+    fetchAnalytics(range, fromDate, toDate);
   }, [range]);
 
+  const activeRangeLabel =
+    fromDate || toDate
+      ? `${fromDate || 'Start'} → ${toDate || 'Today'}`
+      : { today: 'Today', '7d': 'Last 7 Days', '30d': 'Last 30 Days', '90d': 'Last 90 Days', all: 'All Time' }[range];
+
+  const maxBar = Math.max(
+    1,
+    ...dailySeries.map((d) => (d.users || 0) + (d.reels || 0) + (d.replies || 0))
+  );
+
   const rowsByType = {
-    'User Growth': [
-      { metric: 'Total Registered Users', value: String(metrics?.totalUsers ?? 0), change: 'All time' },
-      { metric: `New Registrations (${range})`, value: String(metrics?.newUsers ?? 0), change: range.toUpperCase() },
-      { metric: 'Daily Active Users (DAU)', value: String(metrics?.dau ?? 0), change: '24h active' },
-      { metric: 'Monthly Active Users (MAU)', value: String(metrics?.mau ?? 0), change: '30d active' },
+    Overview: [
+      { metric: 'Total Registered Users (All Time)', value: String(metrics?.totalUsers ?? 0), badge: 'All Users' },
+      { metric: `New Users Joined (${activeRangeLabel})`, value: String(metrics?.newUsers ?? 0), badge: 'Growth' },
+      { metric: `Videos Uploaded (${activeRangeLabel})`, value: String(metrics?.totalVideos ?? 0), badge: 'Reels' },
+      { metric: `Video Replies Posted (${activeRangeLabel})`, value: String(metrics?.totalReplies ?? 0), badge: 'Replies' },
+      { metric: `Messages Sent (${activeRangeLabel})`, value: String(metrics?.chatMessages ?? 0), badge: 'Chat' },
     ],
-    'Video Engagement': [
-      { metric: `Reels Uploaded (${range})`, value: String(metrics?.totalVideos ?? 0), change: 'Published' },
-      { metric: `Video Replies (${range})`, value: String(metrics?.totalReplies ?? 0), change: '60s replies' },
-      { metric: 'Total Views', value: String(metrics?.totalViews ?? 0), change: 'All Reels' },
-      { metric: 'Total Likes / Shares', value: `${metrics?.totalLikes ?? 0} / ${metrics?.totalShares ?? 0}`, change: 'Engagement' },
+    Users: [
+      { metric: 'Total Registered Users', value: String(metrics?.totalUsers ?? 0), badge: 'All time' },
+      { metric: `New Signups (${activeRangeLabel})`, value: String(metrics?.newUsers ?? 0), badge: activeRangeLabel },
+      { metric: 'Active Today (Last 24h)', value: String(metrics?.dau ?? 0), badge: 'Daily Active' },
+      { metric: 'Active This Week (Last 7d)', value: String(metrics?.wau ?? 0), badge: 'Weekly Active' },
+      { metric: 'Active This Month (Last 30d)', value: String(metrics?.mau ?? 0), badge: 'Monthly Active' },
     ],
-    Recommendations: [
-      { metric: `Feed Impressions (${range})`, value: String(metrics?.impressions ?? 0), change: 'Tracked' },
-      { metric: `Watch Completions (${range})`, value: `${metrics?.completions ?? 0} (${metrics?.completionRate ?? 0}%)`, change: 'Completion %' },
-      { metric: `Quick Skips <2.5s (${range})`, value: `${metrics?.skips ?? 0} (${metrics?.skipRate ?? 0}%)`, change: 'Skip %' },
-      ...modelRuns.map((mr) => ({
-        metric: `Model: ${mr.modelName}`,
-        value: mr.modelVersion,
-        change: String(mr.status || 'active').toUpperCase(),
-      })),
+    'Videos & Replies': [
+      { metric: `Videos Uploaded (${activeRangeLabel})`, value: String(metrics?.totalVideos ?? 0), badge: 'Published' },
+      { metric: `Video Replies Posted (${activeRangeLabel})`, value: String(metrics?.totalReplies ?? 0), badge: 'Replies' },
+      { metric: `Total Video Views (${activeRangeLabel})`, value: String(metrics?.totalViews ?? 0), badge: 'Views' },
+      { metric: `Total Likes (${activeRangeLabel})`, value: String(metrics?.totalLikes ?? 0), badge: 'Likes' },
+      { metric: `Total Shares (${activeRangeLabel})`, value: String(metrics?.totalShares ?? 0), badge: 'Shares' },
+      { metric: `Watched to End (${activeRangeLabel})`, value: `${metrics?.completionRate ?? 0}%`, badge: `${metrics?.completions ?? 0} finishes` },
     ],
-    'Creator Performance': topCreators.length > 0
-      ? topCreators.map((c) => ({
-          metric: `@${c.username} (${c.fullName})`,
-          value: `${c.followerCount} followers`,
-          change: `${c._count?.videos ?? 0} Reels`,
-        }))
-      : [{ metric: 'No creators yet', value: '0', change: '-' }],
-    Moderation: [
-      { metric: 'Open Reports Queue', value: String(metrics?.openReports ?? 0), change: 'Pending' },
-      { metric: 'Suspended Accounts', value: String(metrics?.suspendedUsers ?? 0), change: 'Temporary' },
-      { metric: 'Blocked Accounts', value: String(metrics?.blockedUsers ?? 0), change: 'Permanent' },
-      { metric: 'Chat Media Items', value: String(metrics?.chatMediaCount ?? 0), change: 'Stored' },
+    'Top Creators':
+      topCreators.length > 0
+        ? topCreators.map((c) => ({
+            metric: `@${c.username} (${c.fullName})`,
+            value: `${c.viewsInPeriod ?? 0} views`,
+            badge: `${c.reelsInPeriod ?? 0} Reels • ${c.followerCount ?? 0} followers`,
+          }))
+        : [{ metric: 'No creators found in this date range', value: '0', badge: '-' }],
+    'Safety & Reports': [
+      { metric: `Open Reports Waiting (${activeRangeLabel})`, value: String(metrics?.openReports ?? 0), badge: 'Needs Review' },
+      { metric: 'Currently Suspended Accounts', value: String(metrics?.suspendedUsers ?? 0), badge: 'Temporary' },
+      { metric: 'Currently Blocked Accounts', value: String(metrics?.blockedUsers ?? 0), badge: 'Permanent' },
+      { metric: `Media Shared in Chat (${activeRangeLabel})`, value: String(metrics?.chatMediaCount ?? 0), badge: 'Files' },
     ],
   }[reportType];
 
   const triggerDownload = async (type: 'users' | 'analytics', format: 'xlsx' | 'pdf') => {
     try {
-      const blob = await adminApi.downloadExport(type, format);
+      const blob = await adminApi.downloadExport(
+        type,
+        format,
+        range,
+        fromDate.trim() || undefined,
+        toDate.trim() || undefined
+      );
       if (Platform.OS === 'web' && typeof document !== 'undefined') {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `besides_${type}_report.${format}`;
+        a.download = `besides_${type}_${range}.` + format;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
       }
-      setExportNotice(`Downloaded ${type} ${format.toUpperCase()} report!`);
+      setExportNotice(`Downloaded ${type} ${format.toUpperCase()} for ${activeRangeLabel}.`);
     } catch {
-      setExportNotice('Export failed — check backend connection');
+      setExportNotice('Export failed — please check server connection.');
     }
-    setTimeout(() => setExportNotice(''), 2500);
+    setTimeout(() => setExportNotice(''), 3000);
   };
 
   return (
     <View>
       <View style={adminStyles.sectionHeader}>
         <View>
-          <Text style={adminStyles.sectionTitle}>Reports & Analytics</Text>
+          <Text style={adminStyles.sectionTitle}>Analytics & Reports</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Live SQL metrics, date-range filters & Excel / PDF exports
+            Understand how people are using Besides • Showing: {activeRangeLabel}
           </Text>
         </View>
         <View style={adminStyles.actionRow}>
@@ -130,16 +167,75 @@ export const AnalyticsView: React.FC = () => {
         </View>
       </View>
 
-      <View style={adminStyles.filterBar}>
-        {(['today', '7d', '30d', '90d'] as const).map((r) => (
+      {/* Date Range Presets + Custom From / To Picker */}
+      <View style={[adminStyles.panelCard, { paddingVertical: 14 }]}>
+        <View style={[adminStyles.filterBar, { marginBottom: 10 }]}>
+          {([
+            { id: 'today', label: 'Today' },
+            { id: '7d', label: 'Last 7 Days' },
+            { id: '30d', label: 'Last 30 Days' },
+            { id: '90d', label: 'Last 90 Days' },
+            { id: 'all', label: 'All Time' },
+          ] as const).map((r) => (
+            <TouchableOpacity
+              key={r.id}
+              onPress={() => {
+                setFromDate('');
+                setToDate('');
+                setRange(r.id);
+              }}
+              style={[
+                adminStyles.chipBtn,
+                range === r.id && !fromDate && !toDate && adminStyles.chipBtnActive,
+              ]}
+            >
+              <Text
+                style={[
+                  adminStyles.chipText,
+                  range === r.id && !fromDate && !toDate && adminStyles.chipTextActive,
+                ]}
+              >
+                {r.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+          <Text style={{ color: darkPalette.textSecondary, fontSize: 12, fontWeight: '700' }}>Custom dates:</Text>
+          <TextInput
+            style={[adminStyles.textInputBox, { width: 145, paddingVertical: 7 }]}
+            placeholder="From YYYY-MM-DD"
+            placeholderTextColor={darkPalette.textMuted}
+            value={fromDate}
+            onChangeText={setFromDate}
+          />
+          <TextInput
+            style={[adminStyles.textInputBox, { width: 145, paddingVertical: 7 }]}
+            placeholder="To YYYY-MM-DD"
+            placeholderTextColor={darkPalette.textMuted}
+            value={toDate}
+            onChangeText={setToDate}
+          />
           <TouchableOpacity
-            key={r}
-            onPress={() => setRange(r)}
-            style={[adminStyles.chipBtn, range === r && adminStyles.chipBtnActive]}
+            style={adminStyles.primarySmallBtn}
+            onPress={() => fetchAnalytics(range, fromDate, toDate)}
           >
-            <Text style={[adminStyles.chipText, range === r && adminStyles.chipTextActive]}>{r.toUpperCase()}</Text>
+            <Text style={adminStyles.smallBtnText}>{loading ? 'Loading...' : 'Apply Filter'}</Text>
           </TouchableOpacity>
-        ))}
+          {(fromDate || toDate) ? (
+            <TouchableOpacity
+              style={adminStyles.smallBtn}
+              onPress={() => {
+                setFromDate('');
+                setToDate('');
+                fetchAnalytics(range, '', '');
+              }}
+            >
+              <Text style={adminStyles.smallBtnText}>Clear</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
       </View>
 
       {exportNotice ? (
@@ -148,8 +244,96 @@ export const AnalyticsView: React.FC = () => {
         </View>
       ) : null}
 
+      {/* 4 Plain-English KPI Cards */}
+      <View style={adminStyles.statsGrid}>
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(0, 210, 255, 0.3)' }]}>
+          <Text style={adminStyles.statLabel}>New Signups</Text>
+          <Text style={adminStyles.statValue}>{(metrics?.newUsers ?? 0).toLocaleString()}</Text>
+          <Text style={adminStyles.statDelta}>Total users: {(metrics?.totalUsers ?? 0).toLocaleString()}</Text>
+        </View>
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(224, 40, 125, 0.3)' }]}>
+          <Text style={adminStyles.statLabel}>Videos Uploaded</Text>
+          <Text style={adminStyles.statValue}>{(metrics?.totalVideos ?? 0).toLocaleString()}</Text>
+          <Text style={adminStyles.statDelta}>{(metrics?.totalViews ?? 0).toLocaleString()} views in range</Text>
+        </View>
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(168, 85, 247, 0.3)' }]}>
+          <Text style={adminStyles.statLabel}>Video Replies</Text>
+          <Text style={adminStyles.statValue}>{(metrics?.totalReplies ?? 0).toLocaleString()}</Text>
+          <Text style={adminStyles.statDelta}>{(metrics?.totalLikes ?? 0).toLocaleString()} likes in range</Text>
+        </View>
+        <View style={[adminStyles.statCard, { borderColor: 'rgba(16, 185, 129, 0.3)' }]}>
+          <Text style={adminStyles.statLabel}>Chat Messages</Text>
+          <Text style={adminStyles.statValue}>{(metrics?.chatMessages ?? 0).toLocaleString()}</Text>
+          <Text style={adminStyles.statDelta}>{metrics?.openReports ?? 0} open reports</Text>
+        </View>
+      </View>
+
+      {/* Daily Activity Bar Chart + Most Watched Videos */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+        <View style={[adminStyles.panelCard, { flex: 1.4, minWidth: 260 }]}>
+          <Text style={adminStyles.panelTitle}>Daily Activity Chart</Text>
+          <Text style={adminStyles.panelSubtitle}>
+            Combined signups, Reels & video replies per day (real database counts)
+          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', height: 150, marginTop: 14, gap: 4 }}>
+            {dailySeries.length === 0 ? (
+              <Text style={adminStyles.itemSub}>No activity recorded for this range.</Text>
+            ) : (
+              dailySeries.map((d) => {
+                const total = (d.users || 0) + (d.reels || 0) + (d.replies || 0);
+                const h = total === 0 ? 4 : Math.max(12, Math.round((total / maxBar) * 110));
+                return (
+                  <View key={d.date} style={{ flex: 1, alignItems: 'center' }}>
+                    <Text style={{ color: darkPalette.textMuted, fontSize: 9.5, marginBottom: 4 }}>
+                      {total > 0 ? total : ''}
+                    </Text>
+                    <View
+                      style={{
+                        width: '72%',
+                        maxWidth: 22,
+                        height: h,
+                        borderRadius: 5,
+                        backgroundColor: total > 0 ? darkPalette.primary : 'rgba(255,255,255,0.08)',
+                      }}
+                    />
+                    <Text style={{ color: darkPalette.textMuted, fontSize: 9, marginTop: 5 }}>
+                      {d.date.slice(5)}
+                    </Text>
+                  </View>
+                );
+              })
+            )}
+          </View>
+        </View>
+
+        <View style={[adminStyles.panelCard, { flex: 1, minWidth: 240 }]}>
+          <Text style={adminStyles.panelTitle}>Most Watched Videos</Text>
+          <Text style={adminStyles.panelSubtitle}>Top Reels in {activeRangeLabel}</Text>
+          {topReels.length === 0 ? (
+            <Text style={adminStyles.itemSub}>No videos uploaded during this period.</Text>
+          ) : (
+            topReels.map((r, i) => (
+              <View key={r.id} style={adminStyles.rowItem}>
+                <View style={{ flex: 1, minWidth: 140 }}>
+                  <Text style={adminStyles.itemTitle} numberOfLines={1}>
+                    {i + 1}. {r.caption?.trim() || `@${r.user?.username || 'creator'}'s Reel`}
+                  </Text>
+                  <Text style={adminStyles.itemSub}>
+                    @{r.user?.username || 'creator'} • {r.likeCount ?? 0} likes • {r.commentCount ?? 0} comments
+                  </Text>
+                </View>
+                <Text style={{ color: darkPalette.accentCyan, fontWeight: '800', fontSize: 13 }}>
+                  {r.viewCount ?? 0} views
+                </Text>
+              </View>
+            ))
+          )}
+        </View>
+      </View>
+
+      {/* Detailed Tabs */}
       <View style={adminStyles.filterBar}>
-        {(['User Growth', 'Video Engagement', 'Recommendations', 'Creator Performance', 'Moderation'] as const).map((rt) => (
+        {(['Overview', 'Users', 'Videos & Replies', 'Top Creators', 'Safety & Reports'] as const).map((rt) => (
           <TouchableOpacity
             key={rt}
             onPress={() => setReportType(rt)}
@@ -161,16 +345,15 @@ export const AnalyticsView: React.FC = () => {
       </View>
 
       <View style={adminStyles.panelCard}>
-        <Text style={adminStyles.panelTitle}>{reportType} Report</Text>
-        <Text style={adminStyles.panelSubtitle}>Generated for Besides Platform • MVP v1</Text>
-
+        <Text style={adminStyles.panelTitle}>{reportType} Breakdown</Text>
+        <Text style={adminStyles.panelSubtitle}>Filtered by: {activeRangeLabel}</Text>
         {rowsByType.map((row) => (
           <View key={row.metric} style={adminStyles.rowItem}>
-            <Text style={adminStyles.itemTitle}>{row.metric}</Text>
+            <Text style={[adminStyles.itemTitle, { flex: 1 }]}>{row.metric}</Text>
             <View style={adminStyles.actionRow}>
               <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>{row.value}</Text>
               <View style={[adminStyles.badge, { backgroundColor: 'rgba(0, 242, 254, 0.14)' }]}>
-                <Text style={[adminStyles.badgeText, { color: darkPalette.accentCyan }]}>{row.change}</Text>
+                <Text style={[adminStyles.badgeText, { color: darkPalette.accentCyan }]}>{row.badge}</Text>
               </View>
             </View>
           </View>
@@ -438,20 +621,150 @@ export const AdminStaffView: React.FC<{
 };
 
 // ============================================================================
-// 14. PLATFORM SETTINGS & INFRASTRUCTURE MONITORING
+// 13B. LEGAL & POLICIES (Dedicated Terms, Privacy Policy & Community Guidelines)
+// ============================================================================
+export const LegalPoliciesView: React.FC = () => {
+  const [tab, setTab] = useState<'terms' | 'privacy' | 'guidelines'>('terms');
+  const [termsText, setTermsText] = useState('');
+  const [privacyText, setPrivacyText] = useState('');
+  const [guidelinesText, setGuidelinesText] = useState('');
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [savedMsg, setSavedMsg] = useState('');
+
+  useEffect(() => {
+    adminApi
+      .getSettings()
+      .then((res) => {
+        const s = res?.settings;
+        if (s) {
+          setTermsText(s.termsOfServiceContent || '');
+          setPrivacyText(s.privacyPolicyContent || '');
+          setGuidelinesText(s.communityGuidelines || '');
+          setUpdatedAt(s.updatedAt || null);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSave = async () => {
+    try {
+      await adminApi.updateSettings({
+        termsOfServiceContent: termsText,
+        privacyPolicyContent: privacyText,
+        communityGuidelines: guidelinesText,
+      });
+      setUpdatedAt(new Date().toISOString());
+      setSavedMsg('Saved! Public /terms & /privacy pages updated live.');
+    } catch {
+      setSavedMsg('Failed to save policies.');
+    }
+    setTimeout(() => setSavedMsg(''), 3000);
+  };
+
+  const openPublicPage = (path: string) => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.open(`https://besides.co.in${path}`, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  return (
+    <View>
+      <View style={adminStyles.sectionHeader}>
+        <View style={{ flex: 1, minWidth: 200 }}>
+          <Text style={adminStyles.sectionTitle}>Legal & Policies</Text>
+          <Text style={adminStyles.sectionSubtitle}>
+            Edit Terms & Conditions, Privacy Policy, and Community Guidelines. Served live on besides.co.in & in-app.
+          </Text>
+        </View>
+        <View style={adminStyles.actionRow}>
+          <TouchableOpacity style={adminStyles.smallBtn} onPress={() => openPublicPage('/terms')}>
+            <Globe size={13} color={darkPalette.accentCyan} />
+            <Text style={adminStyles.smallBtnText}>View /terms</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={adminStyles.smallBtn} onPress={() => openPublicPage('/privacy')}>
+            <Globe size={13} color={darkPalette.accentCyan} />
+            <Text style={adminStyles.smallBtnText}>View /privacy</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={adminStyles.primarySmallBtn} onPress={handleSave}>
+            <CheckCircle2 size={14} color="#FFFFFF" />
+            <Text style={adminStyles.smallBtnText}>Save & Publish</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {savedMsg ? (
+        <View style={{ backgroundColor: 'rgba(16,185,129,0.16)', borderRadius: 10, padding: 10, marginBottom: 14 }}>
+          <Text style={{ color: '#6EE7B7', fontSize: 12.5, fontWeight: '700' }}>{savedMsg}</Text>
+        </View>
+      ) : null}
+
+      <View style={adminStyles.filterBar}>
+        {([
+          { id: 'terms', label: 'Terms & Conditions' },
+          { id: 'privacy', label: 'Privacy Policy' },
+          { id: 'guidelines', label: 'Community Guidelines' },
+        ] as const).map((t) => (
+          <TouchableOpacity
+            key={t.id}
+            onPress={() => setTab(t.id)}
+            style={[adminStyles.chipBtn, tab === t.id && adminStyles.chipBtnActive]}
+          >
+            <Text style={[adminStyles.chipText, tab === t.id && adminStyles.chipTextActive]}>{t.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      <View style={adminStyles.panelCard}>
+        <Text style={adminStyles.panelTitle}>
+          {tab === 'terms'
+            ? 'Terms & Conditions (https://besides.co.in/terms)'
+            : tab === 'privacy'
+              ? 'Privacy Policy (https://besides.co.in/privacy)'
+              : 'Community Guidelines (In-App)'}
+        </Text>
+        <Text style={adminStyles.panelSubtitle}>
+          {updatedAt
+            ? `Last saved: ${new Date(updatedAt).toLocaleString()}`
+            : 'Changes immediately update both the website legal pages and mobile app.'}
+        </Text>
+
+        <TextInput
+          style={[adminStyles.textInputBox, { minHeight: 280, textAlignVertical: 'top', lineHeight: 22 }]}
+          multiline
+          placeholder={
+            tab === 'terms'
+              ? 'Write your full Terms & Conditions here...'
+              : tab === 'privacy'
+                ? 'Write your full Privacy Policy here...'
+                : 'Write your Community Guidelines here...'
+          }
+          placeholderTextColor={darkPalette.textMuted}
+          value={tab === 'terms' ? termsText : tab === 'privacy' ? privacyText : guidelinesText}
+          onChangeText={
+            tab === 'terms' ? setTermsText : tab === 'privacy' ? setPrivacyText : setGuidelinesText
+          }
+        />
+      </View>
+    </View>
+  );
+};
+
+// ============================================================================
+// 14. PLATFORM SETTINGS & LIVE SYSTEM HEALTH (No Fake Stats, Upload Limits Preserved)
 // ============================================================================
 export const PlatformSettingsView: React.FC = () => {
   const [maintenanceMode, setMaintenanceMode] = useState(false);
-  const [maxVideoSizeMb, setMaxVideoSizeMb] = useState('100');
-  const [maxVideoDurationSec, setMaxVideoDurationSec] = useState('180');
-  const [maxReplyDurationSec, setMaxReplyDurationSec] = useState('10');
-  const [guidelines, setGuidelines] = useState(
-    'Be respectful, no spam or phishing, respect user location privacy, and post authentic Moments.'
+  const [maintenanceMessage, setMaintenanceMessage] = useState(
+    'Besides is undergoing scheduled maintenance. Please check back shortly.'
   );
-  const [privacyPolicy, setPrivacyPolicy] = useState(
-    'Besides only collects approximate location during active nearby discovery and never sells personal data.'
-  );
-  const [saved, setSaved] = useState(false);
+  const [minAppVersionIos, setMinAppVersionIos] = useState('1.0.0');
+  const [minAppVersionAndroid, setMinAppVersionAndroid] = useState('1.0.0');
+  const [allowNewSignups, setAllowNewSignups] = useState(true);
+  const [googleSignInEnabled, setGoogleSignInEnabled] = useState(true);
+  const [requireEmailVerification, setRequireEmailVerification] = useState(false);
+  const [uploadLimits, setUploadLimits] = useState({ maxVideoSizeMb: 100, maxVideoDurationSec: 180, maxReplyDurationSec: 10 });
+  const [systemInfo, setSystemInfo] = useState<any>(null);
+  const [savedNotice, setSavedNotice] = useState('');
 
   useEffect(() => {
     adminApi
@@ -460,80 +773,115 @@ export const PlatformSettingsView: React.FC = () => {
         const s = res?.settings;
         if (s) {
           setMaintenanceMode(Boolean(s.maintenanceMode));
-          if (s.maxVideoSizeMb) setMaxVideoSizeMb(String(s.maxVideoSizeMb));
-          if (s.maxVideoDurationSec) setMaxVideoDurationSec(String(s.maxVideoDurationSec));
-          if (s.maxReplyDurationSec) setMaxReplyDurationSec(String(s.maxReplyDurationSec));
+          if (s.maintenanceMessage) setMaintenanceMessage(s.maintenanceMessage);
+          if (s.minAppVersionIos) setMinAppVersionIos(String(s.minAppVersionIos));
+          if (s.minAppVersionAndroid) setMinAppVersionAndroid(String(s.minAppVersionAndroid));
+          setAllowNewSignups(s.allowNewSignups !== false);
+          setGoogleSignInEnabled(s.googleSignInEnabled !== false);
+          setRequireEmailVerification(Boolean(s.requireEmailVerification));
+          setUploadLimits({
+            maxVideoSizeMb: s.maxVideoSizeMb ?? 100,
+            maxVideoDurationSec: s.maxVideoDurationSec ?? 180,
+            maxReplyDurationSec: s.maxReplyDurationSec ?? 10,
+          });
         }
+        if (res?.system) setSystemInfo(res.system);
       })
       .catch(() => {});
   }, []);
 
   const handleSaveSettings = async () => {
     try {
+      // Intentionally do NOT send upload/media limits so existing values remain untouched
       await adminApi.updateSettings({
         maintenanceMode,
-        maxVideoSizeMb: parseInt(maxVideoSizeMb, 10) || 100,
-        maxVideoDurationSec: parseInt(maxVideoDurationSec, 10) || 180,
-        maxReplyDurationSec: parseInt(maxReplyDurationSec, 10) || 10,
+        maintenanceMessage: maintenanceMessage.trim(),
+        minAppVersionIos: minAppVersionIos.trim() || '1.0.0',
+        minAppVersionAndroid: minAppVersionAndroid.trim() || '1.0.0',
+        allowNewSignups,
+        googleSignInEnabled,
+        requireEmailVerification,
       });
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
-    } catch {}
+      setSavedNotice('Settings saved & applied live across backend, web, and mobile.');
+    } catch {
+      setSavedNotice('Failed to save settings.');
+    }
+    setTimeout(() => setSavedNotice(''), 3000);
   };
 
   return (
     <View>
       <View style={adminStyles.sectionHeader}>
         <View>
-          <Text style={adminStyles.sectionTitle}>Platform Settings & Monitoring</Text>
+          <Text style={adminStyles.sectionTitle}>Platform Settings</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Backend API health, AWS S3 storage, video streaming bandwidth, limits & maintenance mode
+            Live system health, maintenance mode, sign-up controls & minimum app versions
           </Text>
         </View>
         <TouchableOpacity style={adminStyles.primarySmallBtn} onPress={handleSaveSettings}>
           <CheckCircle2 size={14} color="#FFFFFF" />
-          <Text style={adminStyles.smallBtnText}>{saved ? 'Settings Saved!' : 'Save Settings'}</Text>
+          <Text style={adminStyles.smallBtnText}>Save Settings</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Infrastructure & AWS Monitoring */}
+      {savedNotice ? (
+        <View style={{ backgroundColor: 'rgba(16,185,129,0.16)', borderRadius: 10, padding: 10, marginBottom: 14 }}>
+          <Text style={{ color: '#6EE7B7', fontSize: 12.5, fontWeight: '700' }}>{savedNotice}</Text>
+        </View>
+      ) : null}
+
+      {/* Real Live Infrastructure Status */}
       <View style={adminStyles.statsGrid}>
         <View style={adminStyles.statCard}>
           <View style={adminStyles.statTopRow}>
-            <Text style={adminStyles.statLabel}>API & Backend Status</Text>
+            <Text style={adminStyles.statLabel}>API & Database</Text>
             <Server size={17} color={darkPalette.success} />
           </View>
-          <Text style={[adminStyles.statValue, { color: darkPalette.success, fontSize: 20 }]}>Operational</Text>
-          <Text style={adminStyles.statDelta}>99.98% uptime • 42ms avg</Text>
+          <Text style={[adminStyles.statValue, { color: darkPalette.success, fontSize: 20 }]}>
+            {systemInfo?.dbStatus || 'Checking...'}
+          </Text>
+          <Text style={adminStyles.statDelta}>
+            {systemInfo ? `${systemInfo.dbLatencyMs}ms SQL ping • ${systemInfo.nodeVersion}` : 'Connecting...'}
+          </Text>
         </View>
 
         <View style={adminStyles.statCard}>
           <View style={adminStyles.statTopRow}>
-            <Text style={adminStyles.statLabel}>AWS S3 Storage Usage</Text>
+            <Text style={adminStyles.statLabel}>AWS S3 & CloudFront CDN</Text>
             <HardDrive size={17} color={darkPalette.accentCyan} />
           </View>
-          <Text style={adminStyles.statValue}>1.42 TB / 5 TB</Text>
-          <Text style={adminStyles.statDelta}>28.4% utilized (Videos & Voice Bios)</Text>
+          <Text style={[adminStyles.statValue, { fontSize: 18 }]}>
+            {systemInfo?.s3Configured ? 'Connected' : 'Local Storage'}
+          </Text>
+          <Text style={adminStyles.statDelta} numberOfLines={1}>
+            {systemInfo?.cdnUrl || systemInfo?.s3Bucket || 'Direct server storage'}
+          </Text>
         </View>
 
         <View style={adminStyles.statCard}>
           <View style={adminStyles.statTopRow}>
-            <Text style={adminStyles.statLabel}>Video Streaming Bandwidth</Text>
+            <Text style={adminStyles.statLabel}>Live Media Catalog</Text>
             <Wifi size={17} color={darkPalette.primaryLight} />
           </View>
-          <Text style={adminStyles.statValue}>418 GB / day</Text>
-          <Text style={adminStyles.statDelta}>CloudFront CDN hit rate: 96.4%</Text>
+          <Text style={[adminStyles.statValue, { fontSize: 20 }]}>
+            {systemInfo ? `${systemInfo.totalReels} Reels` : '—'}
+          </Text>
+          <Text style={adminStyles.statDelta}>
+            {systemInfo ? `${systemInfo.totalUsers} Users • ${systemInfo.totalReplies} Video Replies` : 'Loading live totals'}
+          </Text>
         </View>
       </View>
 
+      {/* Maintenance & Version Control */}
       <View style={adminStyles.panelCard}>
+        <Text style={adminStyles.panelTitle}>Maintenance & App Versions</Text>
         <View style={adminStyles.rowItem}>
-          <View>
+          <View style={{ flex: 1, paddingRight: 12 }}>
             <Text style={[adminStyles.itemTitle, maintenanceMode && { color: '#F87171' }]}>
               Application Maintenance Mode
             </Text>
             <Text style={adminStyles.itemSub}>
-              Temporarily shows maintenance notice on iOS, Android & Web while keeping /admin accessible
+              Returns HTTP 503 on user APIs and displays maintenance screen on Web, Android & iOS. Admin panel stays open.
             </Text>
           </View>
           <Switch
@@ -543,21 +891,61 @@ export const PlatformSettingsView: React.FC = () => {
           />
         </View>
 
-        <Text style={adminStyles.inputLabel}>Community Guidelines</Text>
+        <Text style={adminStyles.inputLabel}>Maintenance Message</Text>
         <TextInput
-          style={[adminStyles.textInputBox, { minHeight: 70 }]}
-          value={guidelines}
-          onChangeText={setGuidelines}
+          style={[adminStyles.textInputBox, { minHeight: 60 }]}
+          value={maintenanceMessage}
+          onChangeText={setMaintenanceMessage}
           multiline
         />
 
-        <Text style={adminStyles.inputLabel}>Privacy Policy Summary</Text>
-        <TextInput
-          style={[adminStyles.textInputBox, { minHeight: 70 }]}
-          value={privacyPolicy}
-          onChangeText={setPrivacyPolicy}
-          multiline
-        />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10 }}>
+          <View style={{ flex: 1, minWidth: 160 }}>
+            <Text style={adminStyles.inputLabel}>Min Android Version</Text>
+            <TextInput style={adminStyles.textInputBox} value={minAppVersionAndroid} onChangeText={setMinAppVersionAndroid} />
+          </View>
+          <View style={{ flex: 1, minWidth: 160 }}>
+            <Text style={adminStyles.inputLabel}>Min iOS Version</Text>
+            <TextInput style={adminStyles.textInputBox} value={minAppVersionIos} onChangeText={setMinAppVersionIos} />
+          </View>
+        </View>
+      </View>
+
+      {/* Auth & Registration Controls */}
+      <View style={adminStyles.panelCard}>
+        <Text style={adminStyles.panelTitle}>Authentication & Sign-Up Controls</Text>
+        <View style={adminStyles.rowItem}>
+          <View style={{ flex: 1, paddingRight: 12 }}>
+            <Text style={adminStyles.itemTitle}>Allow New Sign-Ups</Text>
+            <Text style={adminStyles.itemSub}>Pause new account registrations without affecting existing users</Text>
+          </View>
+          <Switch value={allowNewSignups} onValueChange={setAllowNewSignups} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
+        </View>
+        <View style={adminStyles.rowItem}>
+          <View style={{ flex: 1, paddingRight: 12 }}>
+            <Text style={adminStyles.itemTitle}>Google Sign-In Enabled</Text>
+            <Text style={adminStyles.itemSub}>Show or pause Google login & sign-up across web and mobile</Text>
+          </View>
+          <Switch value={googleSignInEnabled} onValueChange={setGoogleSignInEnabled} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
+        </View>
+        <View style={adminStyles.rowItem}>
+          <View style={{ flex: 1, paddingRight: 12 }}>
+            <Text style={adminStyles.itemTitle}>Require Email Verification (OTP)</Text>
+            <Text style={adminStyles.itemSub}>Require email OTP code during standard registration</Text>
+          </View>
+          <Switch value={requireEmailVerification} onValueChange={setRequireEmailVerification} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
+        </View>
+      </View>
+
+      {/* Read-only Upload Limits Summary */}
+      <View style={adminStyles.panelCard}>
+        <Text style={adminStyles.panelTitle}>Active Upload & Media Limits (Read-Only)</Text>
+        <Text style={adminStyles.panelSubtitle}>
+          Current production limits are protected and unchanged. Terms & Privacy have moved to Legal & Policies.
+        </Text>
+        <Text style={{ color: '#E2E8F0', fontSize: 13, marginTop: 6 }}>
+          Max Video Size: {uploadLimits.maxVideoSizeMb} MB • Max Video Duration: {uploadLimits.maxVideoDurationSec}s • Max Reply Duration: {uploadLimits.maxReplyDurationSec}s
+        </Text>
       </View>
     </View>
   );

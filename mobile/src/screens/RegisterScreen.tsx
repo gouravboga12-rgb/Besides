@@ -24,6 +24,7 @@ import {
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { fetchAppConfig } from '../services/api';
 import { UsernameField, UsernameAvailabilityStatus } from '../components/UsernameField';
 import { validateUsername } from '../utils/username';
 
@@ -80,6 +81,19 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   // Interests onboarding step ("What's your thing? Choose at least 3 interests.")
   const [interestsStep, setInterestsStep] = useState(false);
   const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
+  const [signupsAllowed, setSignupsAllowed] = useState(true);
+  const [googleEnabled, setGoogleEnabled] = useState(true);
+
+  useEffect(() => {
+    fetchAppConfig()
+      .then((cfg) => {
+        if (cfg?.platform) {
+          setSignupsAllowed(cfg.platform.allowNewSignups !== false);
+          setGoogleEnabled(cfg.platform.googleSignInEnabled !== false);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const isGoogleVerifiedMode = Boolean(pendingGoogleProfile);
 
@@ -141,6 +155,10 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   };
 
   const handleSubmitForm = async () => {
+    if (!signupsAllowed) {
+      setErrorMessage('New account registrations are temporarily paused. Please check back later.');
+      return;
+    }
     if (!validateBaseFields()) return;
     setErrorMessage('');
     setInterestsStep(true);
@@ -212,6 +230,10 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   };
 
   const handleGoogleSignUp = async () => {
+    if (!googleEnabled) {
+      setErrorMessage('Google Sign-In is temporarily disabled.');
+      return;
+    }
     setErrorMessage('');
     const res = await startGoogleAuth('signup');
     if (res.success && res.googleSignupReady) {

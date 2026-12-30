@@ -1,5 +1,6 @@
 import prisma from '../prisma';
 import { createPresignedDownloadUrl } from '../utils/s3';
+import { getCachedAppConfig } from './configCache';
 
 export interface CreateMessageInput {
   conversationId: string;
@@ -183,6 +184,35 @@ export const persistChatMessage = async (input: CreateMessageInput) => {
     const err: any = new Error('Message exceeds maximum length of 4000 characters');
     err.statusCode = 400;
     throw err;
+  }
+
+  // Enforce Admin Chat Controls
+  const appCfg = await getCachedAppConfig();
+  if (!appCfg.platform.chatServiceEnabled) {
+    const err: any = new Error('Messaging is temporarily paused by the administrator.');
+    err.statusCode = 503;
+    throw err;
+  }
+  if (!appCfg.platform.chatMediaEnabled && (s3Key || mediaUrl || mediaType)) {
+    const err: any = new Error('Media attachments in chat are temporarily disabled by the administrator.');
+    err.statusCode = 403;
+    throw err;
+  }
+  if (appCfg.platform.chatKeywordFilterEnabled && trimmedText) {
+    const banned = await prisma.bannedKeyword.findMany({
+      where: { isActive: true },
+      select: { keyword: true },
+    });
+    const lowerText = trimmedText.toLowerCase();
+    const matched = banned.find((b) => {
+      const kw = b.keyword.trim().toLowerCase();
+      return kw && lowerText.includes(kw);
+    });
+    if (matched) {
+      const err: any = new Error('Your message contains a restricted word or phrase and cannot be sent.');
+      err.statusCode = 400;
+      throw err;
+    }
   }
 
   const conversation = await prisma.conversation.findUnique({

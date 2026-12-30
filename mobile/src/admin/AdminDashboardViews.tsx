@@ -270,6 +270,65 @@ export const UsersView: React.FC<{
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'active' | 'suspended' | 'blocked' | 'reported'>('all');
   const [inspectUser, setInspectUser] = useState<AdminUserRecord | null>(null);
+  const [ledger, setLedger] = useState<any>(null);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerTab, setLedgerTab] = useState<'timeline' | 'reels' | 'replies' | 'likes' | 'moderation'>('timeline');
+  const [copiedId, setCopiedId] = useState(false);
+  const [impersonating, setImpersonating] = useState(false);
+  const [actionToast, setActionToast] = useState('');
+
+  const openUserDetails = async (u: AdminUserRecord) => {
+    setInspectUser(u);
+    setLedger(null);
+    setLedgerTab('timeline');
+    setLedgerLoading(true);
+    try {
+      const data = await adminApi.getUserActivity(u.id);
+      if (data?.success) setLedger(data);
+    } catch {
+      setActionToast('Could not load activity ledger for this user.');
+      setTimeout(() => setActionToast(''), 2500);
+    } finally {
+      setLedgerLoading(false);
+    }
+  };
+
+  const handleCopyUserId = async (id: string) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(id);
+      }
+      setCopiedId(true);
+      setTimeout(() => setCopiedId(false), 1800);
+    } catch {}
+  };
+
+  const handleOpenProfile = (username: string) => {
+    if (typeof window !== 'undefined') {
+      window.open(`https://besides.co.in/@${encodeURIComponent(username)}`, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const handleOpenAccount = async (u: AdminUserRecord) => {
+    setImpersonating(true);
+    try {
+      const res = await adminApi.impersonateUser(u.id);
+      if (res?.impersonateToken && typeof window !== 'undefined') {
+        window.open(
+          `https://besides.co.in/?impersonateToken=${encodeURIComponent(res.impersonateToken)}`,
+          '_blank',
+          'noopener,noreferrer'
+        );
+        setActionToast(`Opened @${u.username}'s account (15m logged session).`);
+        setTimeout(() => setActionToast(''), 3000);
+      }
+    } catch {
+      setActionToast('Failed to open user account.');
+      setTimeout(() => setActionToast(''), 2500);
+    } finally {
+      setImpersonating(false);
+    }
+  };
 
   const filtered = users.filter((u) => {
     const q = search.trim().toLowerCase();
@@ -350,7 +409,7 @@ export const UsersView: React.FC<{
                   <Text style={[adminStyles.badgeText, { color: st.text }]}>{u.status}</Text>
                 </View>
 
-                <TouchableOpacity style={adminStyles.smallBtn} onPress={() => setInspectUser(u)}>
+                <TouchableOpacity style={adminStyles.smallBtn} onPress={() => openUserDetails(u)}>
                   <Eye size={13} color="#FFFFFF" />
                   <Text style={adminStyles.smallBtnText}>Details</Text>
                 </TouchableOpacity>
@@ -393,49 +452,213 @@ export const UsersView: React.FC<{
         )}
       </View>
 
-      {/* User Detail Modal */}
+      {/* Strictly Isolated User Profile & Activity Ledger Modal */}
       {inspectUser && (
         <View style={adminStyles.modalOverlay}>
-          <View style={adminStyles.modalBox}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <Text style={adminStyles.panelTitle}>User Profile & History</Text>
+          <View style={[adminStyles.modalBox, { maxWidth: 820, maxHeight: '88%' }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <View>
+                <Text style={adminStyles.panelTitle}>User Profile & Activity Ledger</Text>
+                <Text style={{ color: darkPalette.accentCyan, fontSize: 11.5, marginTop: 2 }}>
+                  Isolated records strictly scoped to @{inspectUser.username} ({inspectUser.id.slice(0, 8)}…)
+                </Text>
+              </View>
               <TouchableOpacity onPress={() => setInspectUser(null)}>
                 <X size={20} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
-            <ScrollView>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 }}>
-                <Image source={{ uri: inspectUser.avatarUrl }} style={{ width: 56, height: 56, borderRadius: 28 }} />
-                <View>
-                  <Text style={adminStyles.itemTitle}>{inspectUser.fullName}</Text>
-                  <Text style={adminStyles.itemSub}>@{inspectUser.username} • {inspectUser.email}</Text>
+
+            {actionToast ? (
+              <View style={{ backgroundColor: 'rgba(16,185,129,0.16)', borderRadius: 8, padding: 8, marginBottom: 10 }}>
+                <Text style={{ color: '#6EE7B7', fontSize: 12, fontWeight: '700' }}>{actionToast}</Text>
+              </View>
+            ) : null}
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Header + Actions */}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <Image source={{ uri: ledger?.user?.profile?.avatarUrl || inspectUser.avatarUrl }} style={{ width: 56, height: 56, borderRadius: 28 }} />
+                  <View>
+                    <Text style={adminStyles.itemTitle}>{ledger?.user?.fullName || inspectUser.fullName}</Text>
+                    <Text style={adminStyles.itemSub}>@{inspectUser.username} • {inspectUser.email}</Text>
+                    <Text style={{ color: darkPalette.textMuted, fontSize: 11, marginTop: 2 }}>
+                      ID: {inspectUser.id}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={adminStyles.actionRow}>
+                  <TouchableOpacity style={adminStyles.smallBtn} onPress={() => handleCopyUserId(inspectUser.id)}>
+                    <Text style={adminStyles.smallBtnText}>{copiedId ? 'Copied! ✓' : 'Copy ID'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={adminStyles.smallBtn} onPress={() => handleOpenProfile(inspectUser.username)}>
+                    <Text style={adminStyles.smallBtnText}>Open Profile ↗</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[adminStyles.primarySmallBtn, impersonating && { opacity: 0.6 }]}
+                    disabled={impersonating}
+                    onPress={() => handleOpenAccount(inspectUser)}
+                  >
+                    <Text style={adminStyles.smallBtnText}>{impersonating ? 'Opening…' : 'Open Account'}</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
-              <View style={adminStyles.statsGrid}>
+
+              {/* 5 Real Stat Cards */}
+              <View style={[adminStyles.statsGrid, { marginBottom: 12 }]}>
                 <View style={adminStyles.statCard}>
-                  <Text style={adminStyles.statLabel}>Audience</Text>
-                  <Text style={adminStyles.statValue}>{inspectUser.audience.toLocaleString()}</Text>
+                  <Text style={adminStyles.statLabel}>Followers / Following</Text>
+                  <Text style={[adminStyles.statValue, { fontSize: 20 }]}>
+                    {ledger?.user?.followerCount ?? inspectUser.audience} / {ledger?.user?.followingCount ?? inspectUser.interests}
+                  </Text>
                 </View>
                 <View style={adminStyles.statCard}>
-                  <Text style={adminStyles.statLabel}>Interests</Text>
-                  <Text style={adminStyles.statValue}>{inspectUser.interests}</Text>
-                </View>
-                <View style={adminStyles.statCard}>
-                  <Text style={adminStyles.statLabel}>Moments</Text>
-                  <Text style={adminStyles.statValue}>{inspectUser.moments}</Text>
+                  <Text style={adminStyles.statLabel}>Reels Uploaded</Text>
+                  <Text style={[adminStyles.statValue, { fontSize: 20 }]}>{ledger?.counts?.reels ?? inspectUser.moments}</Text>
                 </View>
                 <View style={adminStyles.statCard}>
                   <Text style={adminStyles.statLabel}>Video Replies</Text>
-                  <Text style={adminStyles.statValue}>{inspectUser.replies}</Text>
+                  <Text style={[adminStyles.statValue, { fontSize: 20 }]}>{ledger?.counts?.videoReplies ?? 0}</Text>
+                </View>
+                <View style={adminStyles.statCard}>
+                  <Text style={adminStyles.statLabel}>Likes & Saves</Text>
+                  <Text style={[adminStyles.statValue, { fontSize: 20 }]}>
+                    {(ledger?.counts?.likes ?? 0) + (ledger?.counts?.saves ?? 0)}
+                  </Text>
+                </View>
+                <View style={adminStyles.statCard}>
+                  <Text style={adminStyles.statLabel}>Warnings / Messages</Text>
+                  <Text style={[adminStyles.statValue, { fontSize: 20 }]}>
+                    {ledger?.moderation?.warningCount ?? 0} / {ledger?.counts?.messagesSent ?? 0}
+                  </Text>
                 </View>
               </View>
-              <Text style={adminStyles.itemSub}>
-                Phone: {inspectUser.phone || 'Not provided'} | Joined: {inspectUser.joinedAt} | Location: {inspectUser.location}
-              </Text>
-              {inspectUser.reportReason && (
-                <Text style={{ color: '#F87171', fontSize: 12.5, marginTop: 10 }}>
-                  Flagged Reason: {inspectUser.reportReason}
+
+              {/* Isolated Ledger Tabs */}
+              <View style={[adminStyles.filterBar, { marginBottom: 10 }]}>
+                {([
+                  { id: 'timeline', label: `Timeline (${ledger?.timeline?.length ?? 0})` },
+                  { id: 'reels', label: `Reels (${ledger?.counts?.reels ?? 0})` },
+                  { id: 'replies', label: `Replies & Comments (${(ledger?.counts?.videoReplies ?? 0) + (ledger?.counts?.textComments ?? 0)})` },
+                  { id: 'likes', label: `Likes & Saves (${(ledger?.counts?.likes ?? 0) + (ledger?.counts?.saves ?? 0)})` },
+                  { id: 'moderation', label: `Warnings & Reports (${(ledger?.moderation?.actions?.length ?? 0) + (ledger?.counts?.reportsAgainst ?? 0)})` },
+                ] as const).map((t) => (
+                  <TouchableOpacity
+                    key={t.id}
+                    onPress={() => setLedgerTab(t.id)}
+                    style={[adminStyles.chipBtn, ledgerTab === t.id && adminStyles.chipBtnActive]}
+                  >
+                    <Text style={[adminStyles.chipText, ledgerTab === t.id && adminStyles.chipTextActive]}>{t.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {ledgerLoading ? (
+                <Text style={[adminStyles.itemSub, { paddingVertical: 20, textAlign: 'center' }]}>
+                  Loading isolated activity ledger…
                 </Text>
+              ) : !ledger ? (
+                <Text style={[adminStyles.itemSub, { paddingVertical: 20, textAlign: 'center' }]}>
+                  No ledger data loaded yet.
+                </Text>
+              ) : ledgerTab === 'timeline' ? (
+                ledger.timeline?.length ? (
+                  ledger.timeline.map((item: any) => (
+                    <View key={item.id} style={adminStyles.rowItem}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={adminStyles.itemTitle}>{item.label}</Text>
+                        <Text style={adminStyles.itemSub}>{item.detail}</Text>
+                      </View>
+                      <Text style={{ color: darkPalette.textMuted, fontSize: 11 }}>
+                        {new Date(item.createdAt).toLocaleString()}
+                      </Text>
+                    </View>
+                  ))
+                ) : (
+                  <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>No activities recorded for this user yet.</Text>
+                )
+              ) : ledgerTab === 'reels' ? (
+                ledger.reels?.length ? (
+                  ledger.reels.map((r: any) => (
+                    <View key={r.id} style={adminStyles.rowItem}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={adminStyles.itemTitle}>{r.caption?.trim() || r.title?.trim() || `${r.category || 'General'} Reel`}</Text>
+                        <Text style={adminStyles.itemSub}>
+                          {r.status} • {r.viewCount} views • {r.likeCount} likes • {r.commentCount} comments • {new Date(r.createdAt).toLocaleDateString()}
+                        </Text>
+                      </View>
+                    </View>
+                  ))
+                ) : (
+                  <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>No Reels uploaded by this user.</Text>
+                )
+              ) : ledgerTab === 'replies' ? (
+                <>
+                  {ledger.videoReplies?.map((vr: any) => (
+                    <View key={vr.id} style={adminStyles.rowItem}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={adminStyles.itemTitle}>Video Reply ({Math.round(vr.duration || 10)}s)</Text>
+                        <Text style={adminStyles.itemSub}>
+                          On @{vr.parentUsername}'s Reel • {vr.likeCount} likes • {new Date(vr.createdAt).toLocaleDateString()}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                  {ledger.textComments?.map((c: any) => (
+                    <View key={c.id} style={adminStyles.rowItem}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={adminStyles.itemTitle}>Comment: {c.content}</Text>
+                        <Text style={adminStyles.itemSub}>
+                          On @{c.parentUsername}'s Reel • {c.likeCount} likes • {new Date(c.createdAt).toLocaleDateString()}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                  {!ledger.videoReplies?.length && !ledger.textComments?.length && (
+                    <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>No replies or comments by this user.</Text>
+                  )}
+                </>
+              ) : ledgerTab === 'likes' ? (
+                <>
+                  {ledger.likesAndSaves?.likes?.map((l: any) => (
+                    <View key={l.id} style={adminStyles.rowItem}>
+                      <Text style={adminStyles.itemTitle}>Liked @{l.ownerUsername}'s Reel</Text>
+                      <Text style={{ color: darkPalette.textMuted, fontSize: 11 }}>{new Date(l.createdAt).toLocaleDateString()}</Text>
+                    </View>
+                  ))}
+                  {ledger.likesAndSaves?.saves?.map((s: any) => (
+                    <View key={s.id} style={adminStyles.rowItem}>
+                      <Text style={adminStyles.itemTitle}>Saved @{s.ownerUsername}'s Reel</Text>
+                      <Text style={{ color: darkPalette.textMuted, fontSize: 11 }}>{new Date(s.createdAt).toLocaleDateString()}</Text>
+                    </View>
+                  ))}
+                  {!ledger.likesAndSaves?.likes?.length && !ledger.likesAndSaves?.saves?.length && (
+                    <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>No likes or saves yet.</Text>
+                  )}
+                </>
+              ) : (
+                <>
+                  {ledger.moderation?.actions?.map((a: any) => (
+                    <View key={a.id} style={adminStyles.rowItem}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[adminStyles.itemTitle, { color: '#FBBF24' }]}>{a.actionType}</Text>
+                        <Text style={adminStyles.itemSub}>{a.notes || a.targetType} • {new Date(a.createdAt).toLocaleString()}</Text>
+                      </View>
+                    </View>
+                  ))}
+                  {ledger.moderation?.reportsAgainst?.map((rep: any) => (
+                    <View key={rep.id} style={adminStyles.rowItem}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[adminStyles.itemTitle, { color: '#F87171' }]}>Report Against Account: {rep.reason}</Text>
+                        <Text style={adminStyles.itemSub}>Status: {rep.status} • {new Date(rep.createdAt).toLocaleDateString()}</Text>
+                      </View>
+                    </View>
+                  ))}
+                  {!ledger.moderation?.actions?.length && !ledger.moderation?.reportsAgainst?.length && (
+                    <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>Clean moderation record — no warnings or reports.</Text>
+                  )}
+                </>
               )}
             </ScrollView>
           </View>
@@ -463,8 +686,11 @@ export const VideosView: React.FC<{
     mediaFile?: File | null;
   }) => Promise<void>;
   onDeleteVideo?: (id: string) => void;
-}> = ({ videos, onUpdateVideoStatus, onEditVideoMeta, onCreateContent, onDeleteVideo }) => {
+  onToggleFeatured?: (id: string, isFeatured: boolean) => void;
+}> = ({ videos, onUpdateVideoStatus, onEditVideoMeta, onCreateContent, onDeleteVideo, onToggleFeatured }) => {
   const [filter, setFilter] = useState<'all' | 'published' | 'reported' | 'restricted' | 'removed'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [previewVideo, setPreviewVideo] = useState<AdminVideoRecord | null>(null);
   const [editingVideo, setEditingVideo] = useState<AdminVideoRecord | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editCategory, setEditCategory] = useState('');
@@ -514,7 +740,20 @@ export const VideosView: React.FC<{
     }
   };
 
-  const filtered = videos.filter((v) => (filter === 'all' ? true : v.status === filter));
+  const qVideo = searchQuery.trim().toLowerCase();
+  const filtered = videos.filter((v) => {
+    const matchStatus = filter === 'all' ? true : v.status === filter;
+    if (!matchStatus) return false;
+    if (!qVideo) return true;
+    return (
+      v.username.toLowerCase().includes(qVideo) ||
+      v.title.toLowerCase().includes(qVideo) ||
+      v.category.toLowerCase().includes(qVideo) ||
+      v.hashtags.some((h) => h.toLowerCase().includes(qVideo))
+    );
+  });
+  const countByStatus = (st: 'all' | 'published' | 'reported' | 'restricted' | 'removed') =>
+    st === 'all' ? videos.length : videos.filter((v) => v.status === st).length;
 
   const startEdit = (v: AdminVideoRecord) => {
     setEditingVideo(v);
@@ -555,6 +794,16 @@ export const VideosView: React.FC<{
       </View>
 
       <View style={adminStyles.filterBar}>
+        <View style={adminStyles.searchBox}>
+          <Search size={15} color={darkPalette.textSecondary} />
+          <TextInput
+            style={adminStyles.searchInput}
+            placeholder="Search by @creator, caption, or #hashtag..."
+            placeholderTextColor={darkPalette.textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+        </View>
         {(['all', 'published', 'reported', 'restricted', 'removed'] as const).map((f) => (
           <TouchableOpacity
             key={f}
@@ -562,7 +811,7 @@ export const VideosView: React.FC<{
             style={[adminStyles.chipBtn, filter === f && adminStyles.chipBtnActive]}
           >
             <Text style={[adminStyles.chipText, filter === f && adminStyles.chipTextActive]}>
-              {f.toUpperCase()}
+              {f.toUpperCase()} ({countByStatus(f)})
             </Text>
           </TouchableOpacity>
         ))}
@@ -574,14 +823,26 @@ export const VideosView: React.FC<{
           return (
             <View key={v.id} style={adminStyles.rowItem}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 200, maxWidth: '100%' }}>
-                <Image source={{ uri: v.thumbnailUrl }} style={adminStyles.thumb} />
+                <TouchableOpacity onPress={() => v.videoUrl && setPreviewVideo(v)} activeOpacity={0.85}>
+                  <Image source={{ uri: v.thumbnailUrl }} style={adminStyles.thumb} />
+                </TouchableOpacity>
                 <View style={{ flex: 1 }}>
-                  <Text style={adminStyles.itemTitle}>{v.title}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Text style={adminStyles.itemTitle} numberOfLines={1}>
+                      {v.title || `@${v.username}'s Reel`}
+                    </Text>
+                    {v.isFeatured ? (
+                      <View style={[adminStyles.badge, { backgroundColor: 'rgba(245, 158, 11, 0.2)' }]}>
+                        <Text style={[adminStyles.badgeText, { color: '#FBBF24', fontSize: 9.5 }]}>FEATURED</Text>
+                      </View>
+                    ) : null}
+                  </View>
                   <Text style={adminStyles.itemSub}>
-                    @{v.username} • {v.category} • {v.duration} • {v.hashtags.join(' ')}
+                    @{v.username} • {v.category} • {v.duration} • {v.uploadedAt}
+                    {v.hashtags.length ? ` • ${v.hashtags.join(' ')}` : ''}
                   </Text>
                   <Text style={{ color: darkPalette.textMuted, fontSize: 11.5, marginTop: 3 }}>
-                    Views: {v.views.toLocaleString()} • Likes: {v.likes.toLocaleString()} • Comments: {v.comments} • Replies: {v.replies} • Completion: {v.completionRate}%
+                    Views: {v.views.toLocaleString()} • Likes: {v.likes.toLocaleString()} • Comments: {v.comments} • Video Replies: {v.replies}
                   </Text>
                   {v.reportReason && (
                     <Text style={{ color: '#F87171', fontSize: 11.5, marginTop: 2 }}>
@@ -595,6 +856,20 @@ export const VideosView: React.FC<{
                 <View style={[adminStyles.badge, { backgroundColor: st.bg }]}>
                   <Text style={[adminStyles.badgeText, { color: st.text }]}>{v.status}</Text>
                 </View>
+                {v.videoUrl ? (
+                  <TouchableOpacity style={[adminStyles.smallBtn, { borderColor: 'rgba(0,210,255,0.45)' }]} onPress={() => setPreviewVideo(v)}>
+                    <Play size={13} color={darkPalette.accentCyan} />
+                    <Text style={adminStyles.smallBtnText}>Play</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {onToggleFeatured ? (
+                  <TouchableOpacity
+                    style={[adminStyles.smallBtn, v.isFeatured && { borderColor: '#F59E0B' }]}
+                    onPress={() => onToggleFeatured(v.id, !v.isFeatured)}
+                  >
+                    <Text style={adminStyles.smallBtnText}>{v.isFeatured ? 'Unfeature' : 'Feature'}</Text>
+                  </TouchableOpacity>
+                ) : null}
                 <TouchableOpacity style={adminStyles.smallBtn} onPress={() => startEdit(v)}>
                   <Edit3 size={13} color="#FFFFFF" />
                   <Text style={adminStyles.smallBtnText}>Edit Meta</Text>
@@ -732,6 +1007,37 @@ export const VideosView: React.FC<{
         </View>
       )}
 
+      {previewVideo && previewVideo.videoUrl && (
+        <View style={adminStyles.modalOverlay}>
+          <View style={adminStyles.modalBox}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={adminStyles.panelTitle} numberOfLines={1}>
+                  {previewVideo.title || `@${previewVideo.username}'s Reel`}
+                </Text>
+                <Text style={adminStyles.itemSub}>
+                  @{previewVideo.username} • {previewVideo.duration} • {previewVideo.views} views • {previewVideo.replies} replies
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setPreviewVideo(null)}>
+                <X size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+            <View style={{ width: '100%', height: 380, borderRadius: 14, overflow: 'hidden', backgroundColor: '#000000' }}>
+              {/* @ts-ignore web video playback inside admin modal */}
+              <video
+                src={previewVideo.videoUrl}
+                poster={previewVideo.thumbnailUrl || undefined}
+                controls
+                autoPlay
+                playsInline
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+              />
+            </View>
+          </View>
+        </View>
+      )}
+
       {editingVideo && (
         <View style={adminStyles.modalOverlay}>
           <View style={adminStyles.modalBox}>
@@ -764,10 +1070,22 @@ export const VoiceBiosView: React.FC<{
   voiceBios: AdminVoiceBioRecord[];
   onUpdateVoiceBioStatus: (id: string, status: AdminVoiceBioRecord['status']) => void;
 }> = ({ voiceBios, onUpdateVoiceBioStatus }) => {
+  const [tab, setTab] = useState<'avatars' | 'voice_bios'>('avatars');
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [liveVoiceBios, setLiveVoiceBios] = useState<any[] | null>(null);
+  const [avatars, setAvatars] = useState<any[]>([]);
+  const [avatarSearch, setAvatarSearch] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const loadAvatars = async (q = '') => {
+    try {
+      const rows = await adminApi.getAvatars(q);
+      if (Array.isArray(rows)) setAvatars(rows);
+    } catch {}
+  };
 
   useEffect(() => {
+    loadAvatars();
     adminApi
       .getVoiceBios()
       .then((rows) => {
@@ -782,7 +1100,7 @@ export const VoiceBiosView: React.FC<{
                 r.user?.profile?.avatarUrl ||
                 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300',
               audioUrl: r.audioUrl,
-              durationSec: r.durationSec || 10,
+              durationSec: r.duration || r.durationSec || 10,
               plays: r.playCount || 0,
               status: 'active' as const,
               updatedAt: r.updatedAt ? new Date(r.updatedAt).toLocaleDateString() : 'Recent',
@@ -794,6 +1112,15 @@ export const VoiceBiosView: React.FC<{
   }, []);
 
   const displayList = liveVoiceBios !== null ? liveVoiceBios : voiceBios;
+
+  const handleResetAvatar = async (userId: string, username: string) => {
+    try {
+      await adminApi.resetUserAvatar(userId);
+      setAvatars((prev) => prev.filter((a) => a.id !== userId));
+      setNotice(`Reset profile picture for @${username}.`);
+      setTimeout(() => setNotice(''), 2500);
+    } catch {}
+  };
 
   const handleDeleteVoiceBio = async (id: string) => {
     try {
@@ -813,11 +1140,77 @@ export const VoiceBiosView: React.FC<{
         <View>
           <Text style={adminStyles.sectionTitle}>Voice Bios & Profile Pictures</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Listen to user Voice Bios and moderate reported audio clips or profile avatars
+            Moderate user profile photos and listen to recorded Voice Bios
           </Text>
         </View>
       </View>
 
+      {notice ? (
+        <View style={{ backgroundColor: 'rgba(16,185,129,0.16)', borderRadius: 10, padding: 10, marginBottom: 12 }}>
+          <Text style={{ color: '#6EE7B7', fontSize: 12.5, fontWeight: '700' }}>{notice}</Text>
+        </View>
+      ) : null}
+
+      <View style={adminStyles.filterBar}>
+        <TouchableOpacity
+          onPress={() => setTab('avatars')}
+          style={[adminStyles.chipBtn, tab === 'avatars' && adminStyles.chipBtnActive]}
+        >
+          <Text style={[adminStyles.chipText, tab === 'avatars' && adminStyles.chipTextActive]}>
+            Profile Pictures ({avatars.length})
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => setTab('voice_bios')}
+          style={[adminStyles.chipBtn, tab === 'voice_bios' && adminStyles.chipBtnActive]}
+        >
+          <Text style={[adminStyles.chipText, tab === 'voice_bios' && adminStyles.chipTextActive]}>
+            Voice Bios ({displayList.length})
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {tab === 'avatars' ? (
+        <View style={adminStyles.panelCard}>
+          <View style={[adminStyles.searchBox, { marginBottom: 14, maxWidth: 360 }]}>
+            <Search size={15} color={darkPalette.textSecondary} />
+            <TextInput
+              style={adminStyles.searchInput}
+              placeholder="Search user by name or @username..."
+              placeholderTextColor={darkPalette.textMuted}
+              value={avatarSearch}
+              onChangeText={(val) => {
+                setAvatarSearch(val);
+                void loadAvatars(val);
+              }}
+            />
+          </View>
+          {avatars.length === 0 ? (
+            <Text style={[adminStyles.itemSub, { paddingVertical: 20, textAlign: 'center' }]}>
+              No custom profile pictures found.
+            </Text>
+          ) : (
+            avatars.map((u) => (
+              <View key={u.id} style={adminStyles.rowItem}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+                  <Image source={{ uri: u.profile?.avatarUrl }} style={adminStyles.avatar} />
+                  <View>
+                    <Text style={adminStyles.itemTitle}>{u.fullName}</Text>
+                    <Text style={adminStyles.itemSub}>@{u.username} • Joined {new Date(u.createdAt).toLocaleDateString()}</Text>
+                  </View>
+                </View>
+                <TouchableOpacity
+                  style={[adminStyles.smallBtn, { borderColor: 'rgba(239,68,68,0.5)' }]}
+                  onPress={() => handleResetAvatar(u.id, u.username)}
+                >
+                  <Trash2 size={13} color="#F87171" />
+                  <Text style={adminStyles.smallBtnText}>Reset Avatar</Text>
+                </TouchableOpacity>
+              </View>
+            ))
+          )}
+        </View>
+      ) : (
       <View style={adminStyles.panelCard}>
         {displayList.length === 0 ? (
           <View style={{ paddingVertical: 28, alignItems: 'center' }}>
@@ -840,7 +1233,7 @@ export const VoiceBiosView: React.FC<{
                 <View style={{ flex: 1 }}>
                   <Text style={adminStyles.itemTitle}>{vb.fullName} (@{vb.username})</Text>
                   <Text style={adminStyles.itemSub}>
-                    Duration: {vb.durationSec}s • Plays: {vb.plays.toLocaleString()} • Updated {vb.updatedAt}
+                    Duration: {Math.round(vb.durationSec)}s • Updated {vb.updatedAt}
                   </Text>
                   {vb.reportReason && (
                     <Text style={{ color: '#F87171', fontSize: 11.5, marginTop: 2 }}>
@@ -885,6 +1278,7 @@ export const VoiceBiosView: React.FC<{
         })
         )}
       </View>
+      )}
     </View>
   );
 };
@@ -894,13 +1288,18 @@ export const VoiceBiosView: React.FC<{
 // ============================================================================
 export const FeedAlgoView: React.FC = () => {
   const [forYouEnabled, setForYouEnabled] = useState(true);
-  const [followingBoost, setFollowingBoost] = useState(true);
+  const [preventDuplicates, setPreventDuplicates] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [strategyMode, setStrategyMode] = useState<'Balanced' | 'Trending' | 'Newest' | 'Replies'>('Balanced');
+  const [history, setHistory] = useState<any[]>([]);
   const [weights, setWeights] = useState({
     watchTime: 20,
     completionRate: 30,
     videoReplies: 25,
     likesShares: 15,
     recency: 48,
+    locationBoost: 12,
+    diversityPenalty: 3,
     explorationBoost: 14,
     replyLikeWeight: 20,
     replyRelevanceWeight: 18,
@@ -915,35 +1314,39 @@ export const FeedAlgoView: React.FC = () => {
     skipRate: 0,
     modelVersion: 'rule-v2-pg',
   });
-  const [trendingTags, setTrendingTags] = useState(['#BesideMoments', '#Madrid', '#Filmmaking', '#NightLife', '#FoodTour']);
-  const [newTag, setNewTag] = useState('');
-  const [savedNotice, setSavedNotice] = useState(false);
+  const [savedNotice, setSavedNotice] = useState('');
+
+  const loadAlgo = async () => {
+    try {
+      const res = await adminApi.getAlgorithm();
+      const a = res?.active;
+      if (a) {
+        setForYouEnabled(a.forYouEnabled !== false);
+        setPreventDuplicates(a.preventDuplicates !== false);
+        setWeights({
+          watchTime: Math.round((a.viewWeight ?? 0.2) * 100),
+          completionRate: Math.round((a.shareWeight ?? 3.0) * 10),
+          videoReplies: Math.round((a.replyWeight ?? 2.5) * 10),
+          likesShares: Math.round((a.likeWeight ?? 1.5) * 10),
+          recency: Math.max(1, Math.round(96 - (a.recencyDecayHours ?? 48))),
+          locationBoost: Math.round((a.locationBoostWeight ?? 1.2) * 10),
+          diversityPenalty: Math.round((a.diversityPenalty ?? 0.3) * 10),
+          explorationBoost: Math.round((a.explorationBoost ?? 1.4) * 10),
+          replyLikeWeight: Math.round((a.replyLikeWeight ?? 2.0) * 10),
+          replyRelevanceWeight: Math.round((a.replyRelevanceWeight ?? 1.8) * 10),
+          replyFreshnessHours: Math.round(a.replyFreshnessHours ?? 72),
+          searchKeywordWeight: Math.round((a.searchKeywordWeight ?? 2.0) * 10),
+          searchExactMatchBoost: Math.round((a.searchExactMatchBoost ?? 5.0) * 10),
+          searchFreshnessWeight: Math.round((a.searchFreshnessWeight ?? 0.8) * 10),
+        });
+        setLivePerf((prev) => ({ ...prev, modelVersion: a.modelVersion || 'rule-v2-pg' }));
+      }
+      if (Array.isArray(res?.history)) setHistory(res.history);
+    } catch {}
+  };
 
   useEffect(() => {
-    adminApi
-      .getAlgorithm()
-      .then((res) => {
-        const a = res?.active;
-        if (a) {
-          setWeights({
-            watchTime: Math.round((a.viewWeight ?? 0.2) * 100),
-            completionRate: Math.round((a.shareWeight ?? 3.0) * 10),
-            videoReplies: Math.round((a.replyWeight ?? 2.5) * 10),
-            likesShares: Math.round((a.likeWeight ?? 1.5) * 10),
-            recency: Math.max(1, Math.round(96 - (a.recencyDecayHours ?? 48))),
-            explorationBoost: Math.round((a.explorationBoost ?? 1.4) * 10),
-            replyLikeWeight: Math.round((a.replyLikeWeight ?? 2.0) * 10),
-            replyRelevanceWeight: Math.round((a.replyRelevanceWeight ?? 1.8) * 10),
-            replyFreshnessHours: Math.round(a.replyFreshnessHours ?? 72),
-            searchKeywordWeight: Math.round((a.searchKeywordWeight ?? 2.0) * 10),
-            searchExactMatchBoost: Math.round((a.searchExactMatchBoost ?? 5.0) * 10),
-            searchFreshnessWeight: Math.round((a.searchFreshnessWeight ?? 0.8) * 10),
-          });
-          setLivePerf((prev) => ({ ...prev, modelVersion: a.modelVersion || 'rule-v2-pg' }));
-        }
-      })
-      .catch(() => {});
-
+    loadAlgo();
     adminApi
       .getAnalytics('30d')
       .then((res) => {
@@ -959,6 +1362,19 @@ export const FeedAlgoView: React.FC = () => {
       .catch(() => {});
   }, []);
 
+  const applyStrategy = (mode: 'Balanced' | 'Trending' | 'Newest' | 'Replies') => {
+    setStrategyMode(mode);
+    if (mode === 'Balanced') {
+      setWeights((prev) => ({ ...prev, watchTime: 20, completionRate: 30, videoReplies: 25, likesShares: 15, recency: 48, explorationBoost: 14 }));
+    } else if (mode === 'Trending') {
+      setWeights((prev) => ({ ...prev, watchTime: 30, completionRate: 45, videoReplies: 25, likesShares: 25, recency: 36, explorationBoost: 10 }));
+    } else if (mode === 'Newest') {
+      setWeights((prev) => ({ ...prev, watchTime: 10, completionRate: 20, videoReplies: 20, likesShares: 10, recency: 80, explorationBoost: 24 }));
+    } else {
+      setWeights((prev) => ({ ...prev, watchTime: 15, completionRate: 25, videoReplies: 55, likesShares: 15, recency: 52, replyLikeWeight: 35 }));
+    }
+  };
+
   const adjustWeight = (key: keyof typeof weights, delta: number) => {
     setWeights((prev) => ({
       ...prev,
@@ -969,12 +1385,16 @@ export const FeedAlgoView: React.FC = () => {
   const handleSaveAlgo = async () => {
     try {
       await adminApi.updateAlgorithm({
-        name: 'Admin Panel Update',
+        name: `${strategyMode} Mode Update`,
+        forYouEnabled,
         viewWeight: Number((weights.watchTime / 100).toFixed(2)),
         shareWeight: Number((weights.completionRate / 10).toFixed(2)),
         replyWeight: Number((weights.videoReplies / 10).toFixed(2)),
         likeWeight: Number((weights.likesShares / 10).toFixed(2)),
         recencyDecayHours: Math.max(6, Math.round(96 - weights.recency)),
+        locationBoostWeight: Number((weights.locationBoost / 10).toFixed(2)),
+        diversityPenalty: Number((weights.diversityPenalty / 10).toFixed(2)),
+        preventDuplicates,
         explorationBoost: Number((weights.explorationBoost / 10).toFixed(2)),
         replyLikeWeight: Number((weights.replyLikeWeight / 10).toFixed(2)),
         replyRelevanceWeight: Number((weights.replyRelevanceWeight / 10).toFixed(2)),
@@ -982,30 +1402,22 @@ export const FeedAlgoView: React.FC = () => {
         searchKeywordWeight: Number((weights.searchKeywordWeight / 10).toFixed(2)),
         searchExactMatchBoost: Number((weights.searchExactMatchBoost / 10).toFixed(2)),
         searchFreshnessWeight: Number((weights.searchFreshnessWeight / 10).toFixed(2)),
-        preventDuplicates: true,
       });
-      setSavedNotice(true);
-      setTimeout(() => setSavedNotice(false), 2000);
+      await loadAlgo();
+      setSavedNotice('Saved & live on the For You feed!');
+      setTimeout(() => setSavedNotice(''), 2500);
     } catch {
-      setSavedNotice(false);
+      setSavedNotice('Failed to save changes.');
     }
   };
 
-  const handleResetDefaults = () => {
-    setWeights({
-      watchTime: 20,
-      completionRate: 30,
-      videoReplies: 25,
-      likesShares: 15,
-      recency: 48,
-      explorationBoost: 14,
-      replyLikeWeight: 20,
-      replyRelevanceWeight: 18,
-      replyFreshnessHours: 72,
-      searchKeywordWeight: 20,
-      searchExactMatchBoost: 50,
-      searchFreshnessWeight: 8,
-    });
+  const handleRestore = async (id: string) => {
+    try {
+      await adminApi.restoreAlgorithm(id);
+      await loadAlgo();
+      setSavedNotice('Restored previous feed configuration!');
+      setTimeout(() => setSavedNotice(''), 2500);
+    } catch {}
   };
 
   const renderWeightRow = (item: {
@@ -1022,7 +1434,7 @@ export const FeedAlgoView: React.FC = () => {
       <View
         key={item.key}
         style={{
-          paddingVertical: 14,
+          paddingVertical: 12,
           borderBottomWidth: 1,
           borderBottomColor: 'rgba(255,255,255,0.06)',
         }}
@@ -1050,7 +1462,7 @@ export const FeedAlgoView: React.FC = () => {
             </TouchableOpacity>
           </View>
         </View>
-        <View style={{ height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.07)', marginTop: 10, overflow: 'hidden' }}>
+        <View style={{ height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.07)', marginTop: 8, overflow: 'hidden' }}>
           <View style={{ width: `${pct}%`, height: '100%', borderRadius: 3, backgroundColor: item.accent }} />
         </View>
       </View>
@@ -1061,148 +1473,147 @@ export const FeedAlgoView: React.FC = () => {
     <View>
       <View style={adminStyles.sectionHeader}>
         <View>
-          <Text style={adminStyles.sectionTitle}>Feed &amp; Algorithm Management</Text>
+          <Text style={adminStyles.sectionTitle}>Feed &amp; Algorithms</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Live PostgreSQL ranking controls for For You Reels, Video Replies, and Search
+            Choose how the For You feed orders Reels for your users — changes go live immediately
           </Text>
         </View>
         <View style={adminStyles.actionRow}>
-          <TouchableOpacity style={adminStyles.smallBtn} onPress={handleResetDefaults}>
-            <Text style={adminStyles.smallBtnText}>Reset Defaults</Text>
+          <TouchableOpacity style={adminStyles.smallBtn} onPress={() => applyStrategy('Balanced')}>
+            <Text style={adminStyles.smallBtnText}>Reset Balanced</Text>
           </TouchableOpacity>
           <TouchableOpacity style={adminStyles.primarySmallBtn} onPress={handleSaveAlgo}>
             <Sliders size={14} color="#FFFFFF" />
-            <Text style={adminStyles.smallBtnText}>
-              {savedNotice ? 'Saved Configuration! ✓' : 'Save Algorithm Weights'}
-            </Text>
+            <Text style={adminStyles.smallBtnText}>Save Feed Settings</Text>
           </TouchableOpacity>
         </View>
       </View>
 
+      {savedNotice ? (
+        <View style={{ backgroundColor: 'rgba(16,185,129,0.16)', borderRadius: 10, padding: 10, marginBottom: 14 }}>
+          <Text style={{ color: '#6EE7B7', fontSize: 12.5, fontWeight: '700' }}>{savedNotice}</Text>
+        </View>
+      ) : null}
+
+      {/* Simple Live Stats */}
       <View style={adminStyles.statsGrid}>
         <View style={[adminStyles.statCard, { borderColor: 'rgba(16, 185, 129, 0.35)' }]}>
-          <View style={adminStyles.statTopRow}>
-            <Text style={adminStyles.statLabel}>Active Engine</Text>
-            <View style={{ backgroundColor: 'rgba(16, 185, 129, 0.16)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8 }}>
-              <Text style={{ color: '#10B981', fontSize: 10, fontWeight: '900' }}>LIVE</Text>
-            </View>
-          </View>
-          <Text style={adminStyles.statValue}>{livePerf.modelVersion}</Text>
-          <Text style={adminStyles.statDelta}>{livePerf.impressions.toLocaleString()} impressions (30d)</Text>
+          <Text style={adminStyles.statLabel}>Feed Engine</Text>
+          <Text style={adminStyles.statValue}>{forYouEnabled ? 'Smart Rank' : 'Newest First'}</Text>
+          <Text style={adminStyles.statDelta}>{livePerf.impressions.toLocaleString()} views (30d)</Text>
         </View>
-
         <View style={[adminStyles.statCard, { borderColor: 'rgba(0, 210, 255, 0.3)' }]}>
-          <View style={adminStyles.statTopRow}>
-            <Text style={adminStyles.statLabel}>Completion Rate</Text>
-            <TrendingUp size={16} color={darkPalette.accentCyan} />
-          </View>
+          <Text style={adminStyles.statLabel}>Finished Watching</Text>
           <Text style={adminStyles.statValue}>{livePerf.completionRate}%</Text>
-          <View style={{ height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.08)', marginTop: 8, overflow: 'hidden' }}>
-            <View style={{ width: `${Math.min(100, Math.max(4, livePerf.completionRate))}%`, height: '100%', backgroundColor: darkPalette.accentCyan }} />
-          </View>
+          <Text style={adminStyles.statDelta}>Reels watched to completion</Text>
         </View>
-
         <View style={[adminStyles.statCard, { borderColor: 'rgba(224, 40, 125, 0.3)' }]}>
-          <View style={adminStyles.statTopRow}>
-            <Text style={adminStyles.statLabel}>Skip Rate (&lt;2.5s)</Text>
-            <Activity size={16} color={darkPalette.primaryLight} />
-          </View>
+          <Text style={adminStyles.statLabel}>Quick Skips</Text>
           <Text style={adminStyles.statValue}>{livePerf.skipRate}%</Text>
-          <View style={{ height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.08)', marginTop: 8, overflow: 'hidden' }}>
-            <View style={{ width: `${Math.min(100, Math.max(4, livePerf.skipRate))}%`, height: '100%', backgroundColor: darkPalette.primary }} />
-          </View>
+          <Text style={adminStyles.statDelta}>Swiped away under 2.5s</Text>
         </View>
       </View>
 
+      {/* 1-Click Strategy Modes */}
       <View style={adminStyles.panelCard}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-          <Text style={adminStyles.panelTitle}>For You &amp; Discovery Ranking</Text>
-          <View style={{ backgroundColor: 'rgba(224, 40, 125, 0.16)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}>
-            <Text style={{ color: '#F472B6', fontSize: 10.5, fontWeight: '800' }}>ALGORITHM 1</Text>
-          </View>
-        </View>
-        <Text style={adminStyles.panelSubtitle}>Adjust how For You personalizes Reels &amp; promotes new creators</Text>
-
-        <View style={adminStyles.rowItem}>
-          <View>
-            <Text style={adminStyles.itemTitle}>Enable AI "For You" Discovery Feed</Text>
-            <Text style={adminStyles.itemSub}>Personalized ranking based on watch time &amp; video replies</Text>
-          </View>
-          <Switch value={forYouEnabled} onValueChange={setForYouEnabled} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
-        </View>
-
-        <View style={adminStyles.rowItem}>
-          <View>
-            <Text style={adminStyles.itemTitle}>Chronological Boost for "Following" Feed</Text>
-            <Text style={adminStyles.itemSub}>Prioritize newest posts from followed creators</Text>
-          </View>
-          <Switch value={followingBoost} onValueChange={setFollowingBoost} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
-        </View>
-
-        {[
-          { key: 'watchTime' as const, label: 'Watch Time Weight', desc: 'Rewards Reels that hold viewer attention longer', accent: '#00D2FF', max: 100 },
-          { key: 'completionRate' as const, label: 'Completion & Share Weight', desc: 'Boosts Reels watched to 85%+ and shared with friends', accent: '#E0287D', max: 100 },
-          { key: 'videoReplies' as const, label: 'Video Replies Weight', desc: 'Prioritizes Reels sparking 60s video comments', accent: '#A855F7', max: 100 },
-          { key: 'likesShares' as const, label: 'Likes Weight', desc: 'Boosts Reels receiving strong like engagement', accent: '#F43F5E', max: 100 },
-          { key: 'recency' as const, label: 'Recency / Freshness Weight', desc: 'Higher values favor newer uploads over older Reels', accent: '#10B981', max: 90 },
-          { key: 'explorationBoost' as const, label: 'New Creator Exploration Boost', desc: 'Gives new creators fair initial discovery exposure', accent: '#38BDF8', max: 50 },
-        ].map(renderWeightRow)}
-      </View>
-
-      <View style={adminStyles.panelCard}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-          <Text style={adminStyles.panelTitle}>Reply &amp; Search Ranking Weights</Text>
-          <View style={{ backgroundColor: 'rgba(0, 210, 255, 0.14)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}>
-            <Text style={{ color: '#38BDF8', fontSize: 10.5, fontWeight: '800' }}>ALGORITHMS 2 &amp; 3</Text>
-          </View>
-        </View>
-        <Text style={adminStyles.panelSubtitle}>Tune Video Reply Card Deck sorting and PostgreSQL Full-Text Search</Text>
-        {[
-          { key: 'replyLikeWeight' as const, label: 'Reply Likes Weight', desc: 'Promotes the most liked 60s video replies', accent: '#E0287D', max: 100 },
-          { key: 'replyRelevanceWeight' as const, label: 'Reply Topic Relevance Weight', desc: 'Matches reply captions/topics to the parent Reel', accent: '#A855F7', max: 100 },
-          { key: 'replyFreshnessHours' as const, label: 'Reply Freshness Window', desc: 'Hours window for boosting recent video replies', accent: '#10B981', max: 168, unit: 'h' },
-          { key: 'searchKeywordWeight' as const, label: 'Search Full-Text Keyword Weight', desc: 'PostgreSQL tsvector relevance score multiplier', accent: '#00D2FF', max: 100 },
-          { key: 'searchExactMatchBoost' as const, label: 'Search Exact @User / #Tag Boost', desc: 'Keeps exact username and hashtag intent at #1', accent: '#F59E0B', max: 100 },
-          { key: 'searchFreshnessWeight' as const, label: 'Search Freshness Weight', desc: 'Balances newer Reels in Search & Explore results', accent: '#38BDF8', max: 100 },
-        ].map(renderWeightRow)}
-      </View>
-
-      <View style={adminStyles.panelCard}>
-        <Text style={adminStyles.panelTitle}>Trending Hashtags & Search Boost</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10, marginBottom: 14 }}>
-          {trendingTags.map((tag) => (
+        <Text style={adminStyles.panelTitle}>1. Pick a Feed Strategy (1-Click Preset)</Text>
+        <Text style={adminStyles.panelSubtitle}>Start with a simple mode, then click Save Feed Settings</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12 }}>
+          {([
+            { id: 'Balanced', desc: 'Mix of trending, fresh posts & replies' },
+            { id: 'Trending', desc: 'Most watched & shared Reels first' },
+            { id: 'Newest', desc: 'Prioritize freshly uploaded Reels' },
+            { id: 'Replies', desc: 'Highlight Reels with video replies' },
+          ] as const).map((m) => (
             <TouchableOpacity
-              key={tag}
-              style={[adminStyles.chipBtn, adminStyles.chipBtnActive, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
-              onPress={() => setTrendingTags((prev) => prev.filter((t) => t !== tag))}
+              key={m.id}
+              onPress={() => applyStrategy(m.id)}
+              style={{
+                flex: 1,
+                minWidth: 160,
+                padding: 12,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: strategyMode === m.id ? darkPalette.primary : 'rgba(255,255,255,0.1)',
+                backgroundColor: strategyMode === m.id ? 'rgba(224, 40, 125, 0.14)' : 'rgba(255,255,255,0.03)',
+              }}
             >
-              <Hash size={12} color={darkPalette.primaryLight} />
-              <Text style={adminStyles.chipTextActive}>{tag.replace('#', '')}</Text>
-              <X size={12} color="#94A3B8" />
+              <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13.5 }}>{m.id}</Text>
+              <Text style={{ color: darkPalette.textSecondary, fontSize: 11.5, marginTop: 4 }}>{m.desc}</Text>
             </TouchableOpacity>
           ))}
         </View>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <TextInput
-            style={[adminStyles.textInputBox, { flex: 1 }]}
-            placeholder="Add trending hashtag (e.g. #Travel)..."
-            placeholderTextColor={darkPalette.textMuted}
-            value={newTag}
-            onChangeText={setNewTag}
-          />
-          <TouchableOpacity
-            style={adminStyles.primarySmallBtn}
-            onPress={() => {
-              const clean = newTag.trim();
-              if (!clean) return;
-              const formatted = clean.startsWith('#') ? clean : `#${clean}`;
-              setTrendingTags((prev) => (prev.includes(formatted) ? prev : [...prev, formatted]));
-              setNewTag('');
-            }}
-          >
-            <Text style={adminStyles.smallBtnText}>Add Tag</Text>
-          </TouchableOpacity>
+      </View>
+
+      {/* 3 Essential Simple Controls */}
+      <View style={adminStyles.panelCard}>
+        <Text style={adminStyles.panelTitle}>2. Essential Controls</Text>
+        <View style={adminStyles.rowItem}>
+          <View style={{ flex: 1, paddingRight: 12 }}>
+            <Text style={adminStyles.itemTitle}>Smart "For You" Ranking</Text>
+            <Text style={adminStyles.itemSub}>When OFF, the home feed shows Reels strictly in newest-first order</Text>
+          </View>
+          <Switch value={forYouEnabled} onValueChange={setForYouEnabled} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
         </View>
+        <View style={adminStyles.rowItem}>
+          <View style={{ flex: 1, paddingRight: 12 }}>
+            <Text style={adminStyles.itemTitle}>Avoid Repeating Seen Reels</Text>
+            <Text style={adminStyles.itemSub}>Reduces duplicate videos when users swipe down to refresh</Text>
+          </View>
+          <Switch value={preventDuplicates} onValueChange={setPreventDuplicates} trackColor={{ true: darkPalette.primary, false: '#334155' }} />
+        </View>
+      </View>
+
+      {/* Collapsed Advanced Tuning & Version History */}
+      <View style={adminStyles.panelCard}>
+        <TouchableOpacity
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+          onPress={() => setShowAdvanced((v) => !v)}
+        >
+          <View>
+            <Text style={adminStyles.panelTitle}>Advanced Tuning &amp; Version History</Text>
+            <Text style={adminStyles.panelSubtitle}>All 17 live ranking weights &amp; 1-click rollback (optional)</Text>
+          </View>
+          <Text style={{ color: darkPalette.accentCyan, fontWeight: '800', fontSize: 12.5 }}>
+            {showAdvanced ? 'Hide ▲' : 'Show ▼'}
+          </Text>
+        </TouchableOpacity>
+
+        {showAdvanced && (
+          <View style={{ marginTop: 12 }}>
+            {[
+              { key: 'watchTime' as const, label: 'Watch Time Weight', desc: 'Rewards Reels holding viewer attention', accent: '#00D2FF', max: 100 },
+              { key: 'completionRate' as const, label: 'Shares / Completion Weight', desc: 'Boosts shared & finished Reels', accent: '#E0287D', max: 100 },
+              { key: 'videoReplies' as const, label: 'Video Replies Weight', desc: 'Boosts Reels sparking video replies', accent: '#A855F7', max: 100 },
+              { key: 'likesShares' as const, label: 'Likes Weight', desc: 'Boosts Reels with high likes', accent: '#F43F5E', max: 100 },
+              { key: 'recency' as const, label: 'Freshness Boost', desc: 'Higher favors newer posts', accent: '#10B981', max: 90 },
+              { key: 'locationBoost' as const, label: 'Location / Follow Boost', desc: 'Boosts nearby & followed creators', accent: '#38BDF8', max: 50 },
+              { key: 'diversityPenalty' as const, label: 'Creator Diversity Penalty', desc: 'Spreads out posts from the same creator', accent: '#F59E0B', max: 30 },
+              { key: 'explorationBoost' as const, label: 'New Creator Boost', desc: 'Helps smaller creators get discovered', accent: '#38BDF8', max: 50 },
+              { key: 'replyLikeWeight' as const, label: 'Reply Likes Weight', desc: 'Orders Video Reply card deck', accent: '#E0287D', max: 100 },
+              { key: 'replyRelevanceWeight' as const, label: 'Reply Relevance Weight', desc: 'Matches reply topic to parent Reel', accent: '#A855F7', max: 100 },
+              { key: 'replyFreshnessHours' as const, label: 'Reply Freshness Window', desc: 'Hours boost for recent replies', accent: '#10B981', max: 168, unit: 'h' },
+              { key: 'searchKeywordWeight' as const, label: 'Search Keyword Weight', desc: 'PostgreSQL full-text search weight', accent: '#00D2FF', max: 100 },
+              { key: 'searchExactMatchBoost' as const, label: 'Search Exact Match Boost', desc: 'Exact @username / #tag match boost', accent: '#F59E0B', max: 100 },
+              { key: 'searchFreshnessWeight' as const, label: 'Search Freshness Weight', desc: 'Favors newer Reels in search', accent: '#38BDF8', max: 100 },
+            ].map(renderWeightRow)}
+
+            <Text style={[adminStyles.panelTitle, { marginTop: 18 }]}>Saved Version History</Text>
+            {history.slice(0, 6).map((h) => (
+              <View key={h.id} style={adminStyles.rowItem}>
+                <View style={{ flex: 1 }}>
+                  <Text style={adminStyles.itemTitle}>{h.name} {h.isActive ? '(ACTIVE)' : ''}</Text>
+                  <Text style={adminStyles.itemSub}>{new Date(h.createdAt).toLocaleString()}</Text>
+                </View>
+                {!h.isActive && (
+                  <TouchableOpacity style={adminStyles.smallBtn} onPress={() => handleRestore(h.id)}>
+                    <Text style={adminStyles.smallBtnText}>Restore</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            ))}
+          </View>
+        )}
       </View>
     </View>
   );
