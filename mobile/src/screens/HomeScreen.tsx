@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   View,
   Text,
   StyleSheet,
@@ -1047,6 +1048,79 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       setIsVideoCommentsOpen(true);
     }
   };
+
+  // Android hardware/gesture Back dismisses topmost HomeScreen overlay before App back stack
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !isVisible) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (confirmDeleteReel) {
+        setConfirmDeleteReel(null);
+        return true;
+      }
+      if (blockingUser) {
+        setBlockingUser(null);
+        return true;
+      }
+      if (reportingReel) {
+        setReportingReel(null);
+        return true;
+      }
+      if (editingReel) {
+        setEditingReel(null);
+        return true;
+      }
+      if (menuReel) {
+        setMenuReel(null);
+        return true;
+      }
+      if (selectedSoundSheet) {
+        setSelectedSoundSheet(null);
+        return true;
+      }
+      if (selectedVideoForReply) {
+        setSelectedVideoForReply(null);
+        return true;
+      }
+      if (selectedVideoForShare) {
+        setSelectedVideoForShare(null);
+        return true;
+      }
+      if (selectedVideoForComments) {
+        setSelectedVideoForComments(null);
+        return true;
+      }
+      if (isVideoCommentsOpen) {
+        setIsVideoCommentsOpen(false);
+        setIsPaused(false);
+        return true;
+      }
+      if (isDeckMode) {
+        if (deckSource === 'comments') {
+          handleCloseDeckToComments();
+        } else {
+          setIsDeckMode(false);
+          setIsPaused(false);
+        }
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [
+    isVisible,
+    confirmDeleteReel,
+    blockingUser,
+    reportingReel,
+    editingReel,
+    menuReel,
+    selectedSoundSheet,
+    selectedVideoForReply,
+    selectedVideoForShare,
+    selectedVideoForComments,
+    isVideoCommentsOpen,
+    isDeckMode,
+    deckSource,
+  ]);
 
   // Advance to next card in the deck (with smooth slide animation)
   const activeDeckList =

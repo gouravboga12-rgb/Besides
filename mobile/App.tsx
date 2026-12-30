@@ -1,5 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { AppState, View, Text, TouchableOpacity, StyleSheet, Platform, Linking, StatusBar } from 'react-native';
+import {
+  AppState,
+  BackHandler,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Platform,
+  Linking,
+  StatusBar,
+  ToastAndroid,
+} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Bell, X } from 'lucide-react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -46,6 +57,13 @@ type AppScreen =
   | 'maps'
   | 'notifications'
   | 'search';
+
+type NavSnapshot = {
+  screen: AppScreen;
+  tab: TabName;
+  profileId: string | null;
+  conversation: any | null;
+};
 
 const isVersionOlder = (current: string, min: string) => {
   const c = String(current || '1.0.0').split('.').map((n) => parseInt(n, 10) || 0);
@@ -118,17 +136,148 @@ const MainNavigator: React.FC = () => {
     timestamp: number;
   } | null>(null);
 
+  const navHistoryRef = useRef<NavSnapshot[]>([]);
+  const lastBackExitPressRef = useRef<number>(0);
+  const navStateRef = useRef({
+    screen: currentScreen,
+    tab: activeTab,
+    profileId: selectedProfileId,
+    conversation: selectedConversation,
+    showLocationPicker,
+  });
+  navStateRef.current = {
+    screen: currentScreen,
+    tab: activeTab,
+    profileId: selectedProfileId,
+    conversation: selectedConversation,
+    showLocationPicker,
+  };
+
+  const navigateTo = (
+    next: Partial<NavSnapshot>,
+    options?: { replace?: boolean }
+  ) => {
+    const cur = navStateRef.current;
+    const nextScreen = next.screen ?? cur.screen;
+    const nextTab = next.tab ?? cur.tab;
+    const nextProfileId = next.profileId !== undefined ? next.profileId : cur.profileId;
+    const nextConv = next.conversation !== undefined ? next.conversation : cur.conversation;
+
+    const sameState =
+      nextScreen === cur.screen &&
+      nextTab === cur.tab &&
+      nextProfileId === cur.profileId &&
+      (nextConv?.id ?? null) === (cur.conversation?.id ?? null);
+
+    if (!options?.replace && !sameState && cur.screen !== 'splash') {
+      navHistoryRef.current = [
+        ...navHistoryRef.current.slice(-29),
+        {
+          screen: cur.screen,
+          tab: cur.tab,
+          profileId: cur.profileId,
+          conversation: cur.conversation,
+        },
+      ];
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        try {
+          window.history.pushState({ besidesNav: true }, '');
+        } catch {}
+      }
+    }
+
+    if (next.profileId !== undefined) setSelectedProfileId(next.profileId);
+    if (next.conversation !== undefined) setSelectedConversation(next.conversation);
+    if (next.tab !== undefined) setActiveTab(next.tab);
+    if (next.screen !== undefined) setCurrentScreen(next.screen);
+  };
+
+  const applyPostLeaveEffects = (leavingScreen: AppScreen) => {
+    if (leavingScreen === 'view_profile') {
+      setFollowRefreshKey((k) => k + 1);
+    } else if (leavingScreen === 'create_video') {
+      setCreateInitialMusic(null);
+    } else if (leavingScreen === 'notifications') {
+      fetchNotifications()
+        .then((list) => {
+          setHasUnreadNotif(Array.isArray(list) && list.some((n: any) => !n.isRead));
+        })
+        .catch(() => {});
+    }
+  };
+
+  const goBack = (fromWebPopstate = false): boolean => {
+    const cur = navStateRef.current;
+    if (cur.showLocationPicker) {
+      setShowLocationPicker(false);
+      return true;
+    }
+
+    if (navHistoryRef.current.length > 0) {
+      const prev = navHistoryRef.current.pop()!;
+      applyPostLeaveEffects(cur.screen);
+      setSelectedProfileId(prev.profileId);
+      setSelectedConversation(prev.conversation);
+      setActiveTab(prev.tab);
+      setCurrentScreen(prev.screen);
+      return true;
+    }
+
+    if (cur.screen === 'register' || cur.screen === 'forgot_password') {
+      setCurrentScreen('login');
+      return true;
+    }
+
+    if (cur.screen !== 'main' && cur.screen !== 'login' && cur.screen !== 'splash') {
+      applyPostLeaveEffects(cur.screen);
+      setCurrentScreen('main');
+      return true;
+    }
+
+    if (cur.screen === 'main' && cur.tab !== 'home') {
+      setActiveTab('home');
+      return true;
+    }
+
+    if (cur.screen === 'main' && cur.tab === 'home') {
+      if (Platform.OS === 'android' && !fromWebPopstate) {
+        const now = Date.now();
+        if (now - lastBackExitPressRef.current < 2000) {
+          return false;
+        }
+        lastBackExitPressRef.current = now;
+        ToastAndroid.show('Press back again to exit', ToastAndroid.SHORT);
+        return true;
+      }
+      return false;
+    }
+
+    return false;
+  };
+
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      if (typeof window === 'undefined') return;
+      const onPopState = () => {
+        goBack(true);
+      };
+      window.addEventListener('popstate', onPopState);
+      return () => window.removeEventListener('popstate', onPopState);
+    }
+
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => goBack(false));
+    return () => sub.remove();
+  }, []);
+
   const handleOpenDirectChat = async (targetUserId: string) => {
     try {
       const conv = await chatApi.openDirect(targetUserId);
       if (conv) {
-        setSelectedConversation(conv);
-        setCurrentScreen('chat_detail');
+        navigateTo({ conversation: conv, screen: 'chat_detail' });
         return;
       }
     } catch {}
-    setActiveTab('chat');
-    setCurrentScreen('main');
+    navigateTo({ tab: 'chat', screen: 'main' });
   };
 
   const wasAuthenticatedRef = useRef(false);
@@ -307,6 +456,7 @@ const MainNavigator: React.FC = () => {
           currentScreen === 'register' ||
           currentScreen === 'forgot_password')
       ) {
+        navHistoryRef.current = [];
         setCurrentScreen('main');
       }
     } else if (
@@ -317,6 +467,7 @@ const MainNavigator: React.FC = () => {
       currentScreen !== 'forgot_password'
     ) {
       wasAuthenticatedRef.current = false;
+      navHistoryRef.current = [];
       setCurrentScreen('login');
     }
   }, [user, isGoogleSession, currentScreen]);
@@ -396,9 +547,12 @@ const MainNavigator: React.FC = () => {
     return (
       <MobileFrame>
         <LoginScreen
-          onNavigateRegister={() => setCurrentScreen('register')}
-          onNavigateForgotPassword={() => setCurrentScreen('forgot_password')}
-          onLoginSuccess={() => setCurrentScreen('main')}
+          onNavigateRegister={() => navigateTo({ screen: 'register' })}
+          onNavigateForgotPassword={() => navigateTo({ screen: 'forgot_password' })}
+          onLoginSuccess={() => {
+            navHistoryRef.current = [];
+            setCurrentScreen('main');
+          }}
         />
       </MobileFrame>
     );
@@ -409,8 +563,13 @@ const MainNavigator: React.FC = () => {
     return (
       <MobileFrame>
         <RegisterScreen
-          onNavigateLogin={() => setCurrentScreen('login')}
-          onRegisterSuccess={() => setCurrentScreen('main')}
+          onNavigateLogin={() => {
+            goBack(false);
+          }}
+          onRegisterSuccess={() => {
+            navHistoryRef.current = [];
+            setCurrentScreen('main');
+          }}
         />
       </MobileFrame>
     );
@@ -420,7 +579,11 @@ const MainNavigator: React.FC = () => {
   if (currentScreen === 'forgot_password') {
     return (
       <MobileFrame>
-        <ForgotPasswordScreen onBackToLogin={() => setCurrentScreen('login')} />
+        <ForgotPasswordScreen
+          onBackToLogin={() => {
+            goBack(false);
+          }}
+        />
       </MobileFrame>
     );
   }
@@ -432,13 +595,13 @@ const MainNavigator: React.FC = () => {
         <CreateVideoScreen
           initialMusicTrack={createInitialMusic}
           onClose={() => {
-            setCreateInitialMusic(null);
-            setCurrentScreen('main');
+            goBack(false);
           }}
           onPublishSuccess={(newVideoId, isDraft) => {
             setCreateInitialMusic(null);
             setProfileRefreshKey((k) => k + 1);
             setFollowRefreshKey((k) => k + 1);
+            navHistoryRef.current = [];
             if (isDraft) {
               setActiveTab('me');
             } else {
@@ -458,18 +621,18 @@ const MainNavigator: React.FC = () => {
       <MobileFrame>
         <ChatDetailScreen
           conversation={selectedConversation}
-          onBack={() => setCurrentScreen('main')}
+          onBack={() => {
+            goBack(false);
+          }}
           onMessageSent={(conversationId, text) =>
             setLastMessageEvent({ conversationId, text, timestamp: Date.now() })
           }
           onOpenProfile={(id) => {
-            setSelectedProfileId(id);
-            setCurrentScreen('view_profile');
+            navigateTo({ profileId: id, screen: 'view_profile' });
           }}
           onOpenReel={(videoId) => {
             setFocusedReelId(videoId);
-            setActiveTab('home');
-            setCurrentScreen('main');
+            navigateTo({ tab: 'home', screen: 'main' });
           }}
         />
       </MobileFrame>
@@ -481,10 +644,11 @@ const MainNavigator: React.FC = () => {
     return (
       <MobileFrame>
         <MapsScreen
-          onBack={() => setCurrentScreen('main')}
+          onBack={() => {
+            goBack(false);
+          }}
           onOpenProfile={(id) => {
-            setSelectedProfileId(id);
-            setCurrentScreen('view_profile');
+            navigateTo({ profileId: id, screen: 'view_profile' });
           }}
         />
       </MobileFrame>
@@ -496,8 +660,11 @@ const MainNavigator: React.FC = () => {
     return (
       <MobileFrame>
         <SettingsScreen
-          onBack={() => setCurrentScreen('main')}
+          onBack={() => {
+            goBack(false);
+          }}
           onLogout={() => {
+            navHistoryRef.current = [];
             logout();
             setCurrentScreen('login');
           }}
@@ -514,20 +681,17 @@ const MainNavigator: React.FC = () => {
           userId={selectedProfileId}
           refreshKey={profileRefreshKey}
           onBack={() => {
-            setFollowRefreshKey((k) => k + 1);
-            setCurrentScreen('main');
+            goBack(false);
           }}
-          onOpenSettings={() => setCurrentScreen('settings')}
+          onOpenSettings={() => navigateTo({ screen: 'settings' })}
           onMessageUser={handleOpenDirectChat}
           onOpenProfile={(id) => {
-            setSelectedProfileId(id);
-            setCurrentScreen('view_profile');
+            navigateTo({ profileId: id, screen: 'view_profile' });
           }}
           onSelectVideo={(item) => {
             setFocusedReelId(item.id);
             setFocusedReplyId(item.replyId || null);
-            setActiveTab('home');
-            setCurrentScreen('main');
+            navigateTo({ tab: 'home', screen: 'main' });
           }}
         />
       </MobileFrame>
@@ -542,20 +706,13 @@ const MainNavigator: React.FC = () => {
           <View style={styles.contentArea}>
             <NotificationsScreen
               onBack={() => {
-                setCurrentScreen('main');
-                fetchNotifications()
-                  .then((list) => {
-                    setHasUnreadNotif(Array.isArray(list) && list.some((n: any) => !n.isRead));
-                  })
-                  .catch(() => {});
+                goBack(false);
               }}
               onOpenProfile={(id) => {
-                setSelectedProfileId(id);
-                setCurrentScreen('view_profile');
+                navigateTo({ profileId: id, screen: 'view_profile' });
               }}
               onOpenChat={() => {
-                setActiveTab('chat');
-                setCurrentScreen('main');
+                navigateTo({ tab: 'chat', screen: 'main' });
               }}
             />
           </View>
@@ -563,10 +720,9 @@ const MainNavigator: React.FC = () => {
             currentTab={activeTab}
             onSelectTab={(tab) => {
               if (tab === 'create') {
-                setCurrentScreen('create_video');
+                navigateTo({ screen: 'create_video' });
               } else {
-                setActiveTab(tab);
-                setCurrentScreen('main');
+                navigateTo({ tab, screen: 'main' });
               }
             }}
             userAvatarUrl={user?.profile?.avatarUrl}
@@ -583,15 +739,15 @@ const MainNavigator: React.FC = () => {
         <View style={styles.appContainer}>
           <View style={styles.contentArea}>
             <SearchExploreScreen
-              onBack={() => setCurrentScreen('main')}
+              onBack={() => {
+                goBack(false);
+              }}
               onSelectMoment={(moment) => {
                 setFocusedReelId(moment.id);
-                setActiveTab('home');
-                setCurrentScreen('main');
+                navigateTo({ tab: 'home', screen: 'main' });
               }}
               onOpenProfile={(id) => {
-                setSelectedProfileId(id);
-                setCurrentScreen('view_profile');
+                navigateTo({ profileId: id, screen: 'view_profile' });
               }}
             />
           </View>
@@ -599,10 +755,9 @@ const MainNavigator: React.FC = () => {
             currentTab={activeTab}
             onSelectTab={(tab) => {
               if (tab === 'create') {
-                setCurrentScreen('create_video');
+                navigateTo({ screen: 'create_video' });
               } else {
-                setActiveTab(tab);
-                setCurrentScreen('main');
+                navigateTo({ tab, screen: 'main' });
               }
             }}
             userAvatarUrl={user?.profile?.avatarUrl}
@@ -629,18 +784,20 @@ const MainNavigator: React.FC = () => {
               }}
               isVisible={activeTab === 'home' && currentScreen === 'main'}
               refreshKey={followRefreshKey}
-              onOpenSearch={() => setCurrentScreen('search')}
-              onOpenNotifications={() => setCurrentScreen('notifications')}
-              onOpenChat={() => setActiveTab('chat')}
+              onOpenSearch={() => navigateTo({ screen: 'search' })}
+              onOpenNotifications={() => {
+                setHasUnreadNotif(false);
+                navigateTo({ screen: 'notifications' });
+              }}
+              onOpenChat={() => navigateTo({ tab: 'chat', screen: 'main' })}
               onOpenProfile={(id) => {
-                setSelectedProfileId(id);
-                setCurrentScreen('view_profile');
+                navigateTo({ profileId: id, screen: 'view_profile' });
               }}
               onOpenLocationPicker={() => setShowLocationPicker(true)}
               onFollowChanged={() => setFollowRefreshKey((k) => k + 1)}
               onUseSound={(track) => {
                 setCreateInitialMusic(track);
-                setCurrentScreen('create_video');
+                navigateTo({ screen: 'create_video' });
               }}
             />
           </View>
@@ -649,10 +806,9 @@ const MainNavigator: React.FC = () => {
           {(activeTab as string) === 'reels' && (
             <View style={styles.tabContentPane}>
               <ReelsScreen
-                onOpenChat={() => setActiveTab('chat')}
+                onOpenChat={() => navigateTo({ tab: 'chat', screen: 'main' })}
                 onOpenProfile={(id) => {
-                  setSelectedProfileId(id);
-                  setCurrentScreen('view_profile');
+                  navigateTo({ profileId: id, screen: 'view_profile' });
                 }}
               />
             </View>
@@ -663,16 +819,13 @@ const MainNavigator: React.FC = () => {
             <View style={styles.tabContentPane}>
               <ChatScreen
                 onOpenConversation={(conv) => {
-                  setSelectedConversation(conv);
-                  setCurrentScreen('chat_detail');
+                  navigateTo({ conversation: conv, screen: 'chat_detail' });
                 }}
                 onOpenMap={() => {
-                  setActiveTab('explore');
-                  setCurrentScreen('main');
+                  navigateTo({ tab: 'explore', screen: 'main' });
                 }}
                 onOpenProfile={(id) => {
-                  setSelectedProfileId(id);
-                  setCurrentScreen('view_profile');
+                  navigateTo({ profileId: id, screen: 'view_profile' });
                 }}
                 lastMessageEvent={lastMessageEvent}
               />
@@ -685,20 +838,21 @@ const MainNavigator: React.FC = () => {
               isVisible={activeTab === 'explore' && currentScreen === 'main'}
               refreshKey={followRefreshKey}
               onOpenProfile={(id) => {
-                setSelectedProfileId(id);
-                setCurrentScreen('view_profile');
+                navigateTo({ profileId: id, screen: 'view_profile' });
               }}
-              onOpenChat={() => setActiveTab('chat')}
+              onOpenChat={() => navigateTo({ tab: 'chat', screen: 'main' })}
               onMessageUser={handleOpenDirectChat}
-              onOpenNotifications={() => setCurrentScreen('notifications')}
-              onOpenSearch={() => setCurrentScreen('search')}
+              onOpenNotifications={() => {
+                setHasUnreadNotif(false);
+                navigateTo({ screen: 'notifications' });
+              }}
+              onOpenSearch={() => navigateTo({ screen: 'search' })}
               onOpenLocationPicker={() => setShowLocationPicker(true)}
               onFollowChanged={() => setFollowRefreshKey((k) => k + 1)}
               onSelectVideo={(item) => {
                 setFocusedReelId(item.id);
                 setFocusedReplyId(item.replyId || null);
-                setActiveTab('home');
-                setCurrentScreen('main');
+                navigateTo({ tab: 'home', screen: 'main' });
               }}
             />
           </View>
@@ -712,19 +866,17 @@ const MainNavigator: React.FC = () => {
                 hasUnreadNotif={hasUnreadNotif}
                 onOpenNotifications={() => {
                   setHasUnreadNotif(false);
-                  setCurrentScreen('notifications');
+                  navigateTo({ screen: 'notifications' });
                 }}
-                onOpenSettings={() => setCurrentScreen('settings')}
+                onOpenSettings={() => navigateTo({ screen: 'settings' })}
                 onMessageUser={handleOpenDirectChat}
                 onOpenProfile={(id) => {
-                  setSelectedProfileId(id);
-                  setCurrentScreen('view_profile');
+                  navigateTo({ profileId: id, screen: 'view_profile' });
                 }}
                 onSelectVideo={(item) => {
                   setFocusedReelId(item.id);
                   setFocusedReplyId(item.replyId || null);
-                  setActiveTab('home');
-                  setCurrentScreen('main');
+                  navigateTo({ tab: 'home', screen: 'main' });
                 }}
               />
             </View>
@@ -736,10 +888,10 @@ const MainNavigator: React.FC = () => {
           currentTab={activeTab}
           onSelectTab={(tab) => {
             if (tab === 'create') {
-              setCurrentScreen('create_video');
+              navigateTo({ screen: 'create_video' });
             } else {
               setFollowRefreshKey((k) => k + 1);
-              setActiveTab(tab);
+              navigateTo({ tab, screen: 'main' });
             }
           }}
           userAvatarUrl={user?.profile?.avatarUrl}
@@ -767,7 +919,8 @@ const MainNavigator: React.FC = () => {
               toastTimerRef.current = null;
             }
             setInAppToast(null);
-            setCurrentScreen('notifications');
+            setHasUnreadNotif(false);
+            navigateTo({ screen: 'notifications' });
           }}
           style={{
             position: 'absolute',
