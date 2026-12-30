@@ -87,7 +87,7 @@ const createOtpRecord = async (
   purpose: 'signup' | 'reset_password',
   userId?: string
 ): Promise<string> => {
-  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const code = String(crypto.randomInt(100000, 1000000));
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
   await prisma.otpVerification.create({
     data: {
@@ -243,6 +243,13 @@ router.post('/send-signup-otp', async (req: Request, res: Response) => {
     const cleanEmail = emailParsed.data.toLowerCase();
     const code = await createOtpRecord(cleanEmail, 'signup');
     const mailResult = await sendOtpEmail(cleanEmail, code, 'signup');
+
+    if (isSmtpConfigured() && !mailResult.sentViaEmail) {
+      return res.status(502).json({
+        success: false,
+        message: 'Could not send verification email right now. Please check your email address and try again.',
+      });
+    }
 
     return res.json({
       success: true,
@@ -827,6 +834,13 @@ router.post('/forgot-password', async (req: Request, res: Response) => {
     const target = matches[0];
     const code = await createOtpRecord(target.email, 'reset_password', target.id);
     const mailResult = await sendOtpEmail(target.email, code, 'reset_password');
+
+    if (isSmtpConfigured() && !mailResult.sentViaEmail) {
+      return res.status(502).json({
+        success: false,
+        message: 'Could not send reset code email right now. Please try again in a moment.',
+      });
+    }
 
     return res.json({
       success: true,

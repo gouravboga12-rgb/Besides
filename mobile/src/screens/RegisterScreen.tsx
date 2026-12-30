@@ -78,6 +78,8 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
   const [otpStep, setOtpStep] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendNotice, setResendNotice] = useState('');
   // Interests onboarding step ("What's your thing? Choose at least 3 interests.")
   const [interestsStep, setInterestsStep] = useState(false);
   const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
@@ -94,6 +96,14 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => {
+      setResendCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   const isGoogleVerifiedMode = Boolean(pendingGoogleProfile);
 
@@ -200,10 +210,31 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
     });
     if (otpRes.success) {
       setDevOtpHint(otpRes.devOtp || null);
+      setResendNotice('');
+      setResendCooldown(30);
       setInterestsStep(false);
       setOtpStep(true);
     } else {
       setErrorMessage(otpRes.message || 'Failed to send verification code');
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || isLoading) return;
+    setErrorMessage('');
+    setResendNotice('');
+    const otpRes = await sendSignupOtp({
+      fullName: fullName.trim(),
+      username: username.trim(),
+      email: email.trim(),
+      password,
+    });
+    if (otpRes.success) {
+      setDevOtpHint(otpRes.devOtp || null);
+      setResendCooldown(30);
+      setResendNotice('A new 6-digit verification code has been sent to your email.');
+    } else {
+      setErrorMessage(otpRes.message || 'Failed to resend verification code');
     }
   };
 
@@ -331,7 +362,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
         </Text>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
           {otpStep
-            ? `Enter the 6-digit code sent to ${email}`
+            ? `Enter the 6-digit code sent to ${email}\nCheck your inbox or spam folder.`
             : 'Choose your unique @username on Besides'}
         </Text>
       </View>
@@ -365,6 +396,12 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
                 Edit sign-up details (@{username})
               </Text>
             </TouchableOpacity>
+
+            {resendNotice ? (
+              <View style={styles.resendNoticeBanner}>
+                <Text style={styles.resendNoticeText}>{resendNotice}</Text>
+              </View>
+            ) : null}
 
             {devOtpHint ? (
               <View style={[styles.devHintBanner, { backgroundColor: 'rgba(0, 242, 254, 0.1)', borderColor: 'rgba(0, 242, 254, 0.35)' }]}>
@@ -405,6 +442,24 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
                   <Text style={styles.submitButtonText}>Verify & Create Account</Text>
                 )}
               </LinearGradient>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleResendOtp}
+              disabled={resendCooldown > 0 || isLoading}
+              style={styles.resendButton}
+              activeOpacity={0.75}
+            >
+              <Text
+                style={[
+                  styles.resendText,
+                  { color: resendCooldown > 0 ? colors.textMuted : colors.primary },
+                ]}
+              >
+                {resendCooldown > 0
+                  ? `Didn't receive the code? Resend in ${resendCooldown}s`
+                  : "Didn't receive the code? Resend Code"}
+              </Text>
             </TouchableOpacity>
           </View>
         ) : (
@@ -677,6 +732,29 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     textAlign: 'center',
+  },
+  resendNoticeBanner: {
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    marginBottom: 12,
+  },
+  resendNoticeText: {
+    color: '#34D399',
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  resendButton: {
+    marginTop: 14,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  resendText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   backRow: {
     flexDirection: 'row',

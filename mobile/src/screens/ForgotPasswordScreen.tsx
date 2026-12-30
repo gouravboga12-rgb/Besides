@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -26,6 +26,16 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ onBa
   const [errorMsg, setErrorMsg] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendNotice, setResendNotice] = useState('');
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => {
+      setResendCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   const [accountChoices, setAccountChoices] = useState<AccountChoiceItem[]>([]);
   const [targetUser, setTargetUser] = useState<{
@@ -38,11 +48,12 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ onBa
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  const requestResetFor = async (payload: { identifier?: string; userId?: string }) => {
+  const requestResetFor = async (payload: { identifier?: string; userId?: string }, isResend = false) => {
     setIsSubmitting(true);
     setErrorMsg('');
     setStatusMessage('');
     setDevOtpHint(null);
+    if (isResend) setResendNotice('');
     try {
       const res = await api.post('/auth/forgot-password', payload);
       const data = res.data;
@@ -57,6 +68,10 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ onBa
         setTargetUser(data.targetUser);
         setStatusMessage(data.message || 'Verification code sent.');
         setDevOtpHint(data.devOtp || null);
+        setResendCooldown(30);
+        if (isResend) {
+          setResendNotice('A new 6-digit reset code was sent to your email.');
+        }
         setStep('reset');
         return;
       }
@@ -74,7 +89,13 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ onBa
       setErrorMsg('Please enter your @username, email, or phone');
       return;
     }
+    setResendNotice('');
     requestResetFor({ identifier: identifier.trim() });
+  };
+
+  const handleResendResetCode = async () => {
+    if (resendCooldown > 0 || isSubmitting || !targetUser?.id) return;
+    await requestResetFor({ userId: targetUser.id }, true);
   };
 
   const handleResetPassword = async () => {
@@ -138,7 +159,7 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ onBa
           {step === 'lookup'
             ? 'Enter your @username, email, or mobile number.\nWe will verify and reset that specific account.'
             : step === 'reset'
-              ? `Resetting password for @${targetUser?.username} (${targetUser?.maskedEmail})`
+              ? `Resetting password for @${targetUser?.username} (${targetUser?.maskedEmail})\nCheck your inbox or spam folder.`
               : statusMessage}
         </Text>
 
@@ -187,6 +208,12 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ onBa
 
         {step === 'reset' && (
           <>
+            {resendNotice ? (
+              <View style={styles.resendNoticeBanner}>
+                <Text style={styles.resendNoticeText}>{resendNotice}</Text>
+              </View>
+            ) : null}
+
             {devOtpHint ? (
               <View style={[styles.devHintBanner, { backgroundColor: 'rgba(0, 242, 254, 0.1)', borderColor: 'rgba(0, 242, 254, 0.35)' }]}>
                 <Text style={styles.devHintText}>
@@ -250,6 +277,22 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ onBa
                   <Text style={styles.buttonText}>Update Password</Text>
                 )}
               </LinearGradient>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleResendResetCode}
+              disabled={resendCooldown > 0 || isSubmitting}
+              style={styles.resendButton}
+              activeOpacity={0.75}
+            >
+              <Text
+                style={[
+                  styles.resendText,
+                  { color: resendCooldown > 0 ? colors.textMuted : colors.primary },
+                ]}
+              >
+                {resendCooldown > 0 ? `Resend code in ${resendCooldown}s` : 'Resend Code'}
+              </Text>
             </TouchableOpacity>
           </>
         )}
@@ -345,6 +388,30 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     textAlign: 'center',
+  },
+  resendNoticeBanner: {
+    width: '100%',
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    marginBottom: 12,
+  },
+  resendNoticeText: {
+    color: '#34D399',
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  resendButton: {
+    marginTop: 14,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  resendText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   inputContainer: {
     flexDirection: 'row',
