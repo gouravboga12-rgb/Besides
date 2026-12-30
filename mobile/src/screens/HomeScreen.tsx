@@ -1847,9 +1847,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <View
             style={[
               styles.rightActionsColumn,
-              hasMiniReplies
-                ? { right: 8, width: 114 }
-                : { bottom: 22, right: 14 },
+              !hasMiniReplies && { bottom: 22 },
               containerHeight < 620 && { gap: 8, bottom: hasMiniReplies ? 148 : 20 },
             ]}
           >
@@ -2430,7 +2428,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </TouchableOpacity>
         </Animated.View>
 
-        {/* Top Floating Badge */}
+        {/* Bottom Floating Badge */}
         <Animated.View
           style={[
             styles.deckBadge,
@@ -4421,10 +4419,10 @@ const styles = StyleSheet.create({
     bottom: 10,
     right: 8,
     width: 114,
-    height: 132,
+    height: 136,
     zIndex: 300,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none', touchAction: 'none' } : {}),
   },
   floatingMiniPreviewDeckSingle: {
@@ -4442,7 +4440,7 @@ const styles = StyleSheet.create({
   miniCardMain: {
     width: 84,
     height: 112,
-    marginTop: 14,
+    marginTop: 2,
     borderRadius: 11,
     overflow: 'hidden',
     borderWidth: 1.5,
@@ -4477,25 +4475,25 @@ const styles = StyleSheet.create({
   miniStackLeftTouchZone: {
     position: 'absolute',
     left: 0,
-    top: 4,
+    top: 2,
     width: 26,
-    height: 118,
+    height: 114,
     zIndex: 35,
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   miniStackRightTouchZone: {
     position: 'absolute',
     right: 0,
-    top: 4,
+    top: 2,
     width: 26,
-    height: 118,
+    height: 114,
     zIndex: 35,
     ...(Platform.OS === 'web' ? { cursor: 'pointer' } : {}),
   },
   miniStackLeft1: {
     position: 'absolute',
     left: 6,
-    top: 22,
+    top: 8,
     width: 76,
     height: 100,
     borderRadius: 10,
@@ -4507,7 +4505,7 @@ const styles = StyleSheet.create({
   miniStackLeft2: {
     position: 'absolute',
     left: 0,
-    top: 26,
+    top: 12,
     width: 70,
     height: 92,
     borderRadius: 9,
@@ -4519,7 +4517,7 @@ const styles = StyleSheet.create({
   miniStackLeft3: {
     position: 'absolute',
     left: -5,
-    top: 30,
+    top: 17,
     width: 64,
     height: 82,
     borderRadius: 8,
@@ -4533,7 +4531,7 @@ const styles = StyleSheet.create({
   miniStackRight1: {
     position: 'absolute',
     right: 6,
-    top: 22,
+    top: 8,
     width: 76,
     height: 100,
     borderRadius: 10,
@@ -4545,7 +4543,7 @@ const styles = StyleSheet.create({
   miniStackRight2: {
     position: 'absolute',
     right: 0,
-    top: 26,
+    top: 12,
     width: 70,
     height: 92,
     borderRadius: 9,
@@ -4557,7 +4555,7 @@ const styles = StyleSheet.create({
   miniStackRight3: {
     position: 'absolute',
     right: -5,
-    top: 14,
+    top: 10,
     width: 94,
     height: 96,
     borderRadius: 15,
@@ -4573,7 +4571,7 @@ const styles = StyleSheet.create({
   },
   deckBadge: {
     position: 'absolute',
-    top: -3,
+    bottom: 0,
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
