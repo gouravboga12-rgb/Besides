@@ -62,6 +62,33 @@ router.post('/register-token', authenticateToken, async (req: AuthenticatedReque
   }
 });
 
+// Mark single notification as read
+router.patch('/:id/read', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.userId!;
+    const { id } = req.params;
+    await prisma.notification.updateMany({
+      where: { id, userId },
+      data: { isRead: true },
+    });
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: 'Failed to mark notification read' });
+  }
+});
+
+// Delete single notification
+router.delete('/:id', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.userId!;
+    const { id } = req.params;
+    await prisma.notification.deleteMany({ where: { id, userId } });
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: 'Failed to delete notification' });
+  }
+});
+
 // Clear all notifications
 router.delete('/', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {

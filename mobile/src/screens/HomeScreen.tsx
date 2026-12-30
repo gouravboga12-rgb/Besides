@@ -178,8 +178,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [refreshingFeed, setRefreshingFeed] = useState<boolean>(false);
   const [hasUnreadNotif, setHasUnreadNotif] = useState<boolean>(false);
   const [hasNewFeedBanner, setHasNewFeedBanner] = useState<boolean>(false);
-  const [popupNotif, setPopupNotif] = useState<{ title: string; body: string } | null>(null);
-  const popupNotifTimerRef = useRef<any>(null);
 
   const mapLiveVideos = (live: any[]) =>
     live
@@ -362,21 +360,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           .get('/notifications')
           .then((res) => {
             const list = res.data?.notifications;
-            if (Array.isArray(list) && list.some((n: any) => !n.isRead)) {
-              setHasUnreadNotif(true);
-            }
+            setHasUnreadNotif(Boolean(Array.isArray(list) && list.some((n: any) => !n.isRead)));
           })
           .catch(() => {});
       }
     }
-    const onNewNotif = (notif: any) => {
+    const onNewNotif = () => {
       setHasUnreadNotif(true);
-      setPopupNotif({
-        title: notif?.title || 'Notification',
-        body: notif?.body || 'You have a new update.',
-      });
-      if (popupNotifTimerRef.current) clearTimeout(popupNotifTimerRef.current);
-      popupNotifTimerRef.current = setTimeout(() => setPopupNotif(null), 5000);
     };
     const onFeedNew = (payload: any) => {
       if (payload?.userId && payload.userId === authUser?.id) {
@@ -3115,7 +3105,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               style={[styles.topCircleIconBtn, { position: 'relative' }]}
               onPress={() => {
                 setHasUnreadNotif(false);
-                setPopupNotif(null);
                 (onOpenNotifications || onOpenChat)();
               }}
               activeOpacity={0.8}
@@ -3141,7 +3130,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </View>
 
       {/* Live New Reels Available Pill (real-time Socket.IO feed:new) */}
-      {hasNewFeedBanner && !popupNotif && (
+      {hasNewFeedBanner && (
         <TouchableOpacity
           activeOpacity={0.88}
           onPress={() => {
@@ -3167,61 +3156,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>
             ↑ New Reels available • Tap to refresh
           </Text>
-        </TouchableOpacity>
-      )}
-
-      {/* Live In-App Pop-Up Notification Banner */}
-      {popupNotif && (
-        <TouchableOpacity
-          activeOpacity={0.9}
-          onPress={() => {
-            setHasUnreadNotif(false);
-            setPopupNotif(null);
-            (onOpenNotifications || onOpenChat)();
-          }}
-          style={{
-            position: 'absolute',
-            top: 64,
-            left: 16,
-            right: 16,
-            zIndex: 150,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-            backgroundColor: 'rgba(18, 13, 32, 0.96)',
-            paddingHorizontal: 14,
-            paddingVertical: 11,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: 'rgba(224, 40, 125, 0.55)',
-            shadowColor: '#000',
-            shadowOpacity: 0.45,
-            shadowRadius: 12,
-          }}
-        >
-          <View
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 16,
-              backgroundColor: 'rgba(224, 40, 125, 0.2)',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Bell size={16} color="#F472B6" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }} numberOfLines={1}>
-              {popupNotif.title}
-            </Text>
-            <Text style={{ color: '#CBD5E1', fontSize: 12, marginTop: 1 }} numberOfLines={2}>
-              {popupNotif.body}
-            </Text>
-          </View>
-          <TouchableOpacity onPress={() => setPopupNotif(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <X size={16} color="#94A3B8" />
-          </TouchableOpacity>
         </TouchableOpacity>
       )}
 

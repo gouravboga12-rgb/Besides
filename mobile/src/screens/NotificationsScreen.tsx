@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
+  Animated,
+  PanResponder,
   View,
   Text,
   StyleSheet,
@@ -10,10 +12,12 @@ import {
 } from 'react-native';
 import {
   acceptFollowRequestApi,
+  deleteNotification,
   fetchFollowRequests,
   fetchNotifications,
   getSyncSocket,
   markAllNotificationsRead,
+  markNotificationRead,
   rejectFollowRequestApi,
 } from '../services/api';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -26,6 +30,7 @@ import {
   UserPlus,
   Heart,
   CheckCircle2,
+  Trash2,
   X,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
@@ -47,6 +52,89 @@ const formatRelativeTime = (iso?: string) => {
   const days = Math.floor(hrs / 24);
   if (days < 7) return `${days}d ago`;
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+
+const SwipeableNotificationRow: React.FC<{
+  onDelete: () => void;
+  children: React.ReactNode;
+}> = ({ onDelete, children }) => {
+  const translateX = useRef(new Animated.Value(0)).current;
+  const currentOffset = useRef(0);
+
+  const resetRow = () => {
+    currentOffset.current = 0;
+    Animated.spring(translateX, {
+      toValue: 0,
+      useNativeDriver: true,
+      bounciness: 6,
+    }).start();
+  };
+
+  const triggerDelete = () => {
+    Animated.timing(translateX, {
+      toValue: -360,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => onDelete());
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_evt, gesture) =>
+        Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
+      onPanResponderMove: (_evt, gesture) => {
+        const next = Math.min(0, Math.max(-120, currentOffset.current + gesture.dx));
+        translateX.setValue(next);
+      },
+      onPanResponderRelease: (_evt, gesture) => {
+        const finalX = Math.min(0, Math.max(-120, currentOffset.current + gesture.dx));
+        if (finalX < -85) {
+          triggerDelete();
+        } else if (finalX < -35) {
+          currentOffset.current = -84;
+          Animated.spring(translateX, {
+            toValue: -84,
+            useNativeDriver: true,
+            bounciness: 4,
+          }).start();
+        } else {
+          resetRow();
+        }
+      },
+      onPanResponderTerminate: () => {
+        resetRow();
+      },
+    })
+  ).current;
+
+  return (
+    <View style={{ marginBottom: 8, borderRadius: 16, overflow: 'hidden', position: 'relative' }}>
+      <View
+        style={{
+          position: 'absolute',
+          top: 0,
+          bottom: 0,
+          right: 0,
+          width: 96,
+          backgroundColor: '#EF4444',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <TouchableOpacity
+          onPress={triggerDelete}
+          style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', gap: 2 }}
+          activeOpacity={0.8}
+        >
+          <Trash2 size={17} color="#FFFFFF" />
+          <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '800' }}>Delete</Text>
+        </TouchableOpacity>
+      </View>
+      <Animated.View style={{ transform: [{ translateX }] }} {...panResponder.panHandlers}>
+        {children}
+      </Animated.View>
+    </View>
+  );
 };
 
 export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
@@ -108,6 +196,27 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   const handleMarkAllRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     markAllNotificationsRead().catch(() => {});
+  };
+
+  const handleDeleteNotification = (id: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    deleteNotification(id).catch(() => {});
+  };
+
+  const handlePressNotification = (item: any) => {
+    if (!item.isRead) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
+      );
+      markNotificationRead(item.id).catch(() => {});
+    }
+    const isMessage = item.type === 'message';
+    if (isMessage && onOpenChat) {
+      onOpenChat();
+    } else if (item.actor?.id && onOpenProfile) {
+      onOpenProfile(item.actor.id);
+    }
+    // Admin announcements / warnings without an actor stay here cleanly marked as read
   };
 
   const filteredNotifications = notifications.filter((n) => {
@@ -288,107 +397,119 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
             const displayAction = isMessage ? `sent you a message: ${rawText}` : rawText;
 
             return (
-              <TouchableOpacity
+              <SwipeableNotificationRow
                 key={item.id}
-                onPress={() => {
-                  if (isMessage && onOpenChat) onOpenChat();
-                  else if (item.actor?.id && onOpenProfile) onOpenProfile(item.actor.id);
-                  else if (onOpenChat) onOpenChat();
-                }}
-                activeOpacity={0.8}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 12,
-                  paddingHorizontal: 12,
-                  paddingVertical: 12,
-                  marginBottom: 8,
-                  borderRadius: 16,
-                  backgroundColor: item.isRead
-                    ? isDark
-                      ? 'rgba(255,255,255,0.03)'
-                      : colors.card
-                    : isDark
-                    ? 'rgba(224, 40, 125, 0.09)'
-                    : 'rgba(224, 40, 125, 0.07)',
-                  borderWidth: 1,
-                  borderColor: item.isRead
-                    ? isDark
-                      ? 'rgba(255,255,255,0.06)'
-                      : colors.cardBorder
-                    : 'rgba(224, 40, 125, 0.28)',
-                }}
+                onDelete={() => handleDeleteNotification(item.id)}
               >
-                <View style={{ position: 'relative' }}>
-                  {actorAvatar ? (
-                    <Image
-                      source={{ uri: actorAvatar }}
-                      style={{ width: 46, height: 46, borderRadius: 23 }}
-                    />
-                  ) : (
+                <TouchableOpacity
+                  onPress={() => handlePressNotification(item)}
+                  activeOpacity={0.85}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 12,
+                    borderRadius: 16,
+                    backgroundColor: item.isRead
+                      ? isDark
+                        ? '#120D20'
+                        : colors.card
+                      : isDark
+                      ? '#24122D'
+                      : '#FCEEF5',
+                    borderWidth: 1,
+                    borderColor: item.isRead
+                      ? isDark
+                        ? 'rgba(255,255,255,0.06)'
+                        : colors.cardBorder
+                      : 'rgba(224, 40, 125, 0.35)',
+                  }}
+                >
+                  <View style={{ position: 'relative' }}>
+                    {actorAvatar ? (
+                      <Image
+                        source={{ uri: actorAvatar }}
+                        style={{ width: 46, height: 46, borderRadius: 23 }}
+                      />
+                    ) : (
+                      <View
+                        style={{
+                          width: 46,
+                          height: 46,
+                          borderRadius: 23,
+                          backgroundColor: isDark ? '#1E1836' : colors.background,
+                          borderWidth: 1.5,
+                          borderColor: badgeColor,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 16, fontWeight: '800' }}>
+                          {actorInitial}
+                        </Text>
+                      </View>
+                    )}
                     <View
                       style={{
-                        width: 46,
-                        height: 46,
-                        borderRadius: 23,
-                        backgroundColor: isDark ? '#1E1836' : colors.background,
-                        borderWidth: 1.5,
-                        borderColor: badgeColor,
+                        position: 'absolute',
+                        right: -2,
+                        bottom: -2,
+                        width: 20,
+                        height: 20,
+                        borderRadius: 10,
+                        backgroundColor: badgeColor,
+                        borderWidth: 2,
+                        borderColor: isDark ? '#07050E' : '#FFFFFF',
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                     >
-                      <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 16, fontWeight: '800' }}>
-                        {actorInitial}
-                      </Text>
+                      {isLike ? (
+                        <Heart size={10} color="#FFFFFF" fill="#FFFFFF" />
+                      ) : isFollow ? (
+                        <UserPlus size={10} color="#07050E" />
+                      ) : (
+                        <MessageSquare size={10} color="#FFFFFF" />
+                      )}
                     </View>
-                  )}
-                  <View
-                    style={{
-                      position: 'absolute',
-                      right: -2,
-                      bottom: -2,
-                      width: 20,
-                      height: 20,
-                      borderRadius: 10,
-                      backgroundColor: badgeColor,
-                      borderWidth: 2,
-                      borderColor: isDark ? '#07050E' : '#FFFFFF',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    {isLike ? (
-                      <Heart size={10} color="#FFFFFF" fill="#FFFFFF" />
-                    ) : isFollow ? (
-                      <UserPlus size={10} color="#07050E" />
-                    ) : (
-                      <MessageSquare size={10} color="#FFFFFF" />
+                  </View>
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: isDark ? '#F8FAFC' : colors.text, fontSize: 13.5, lineHeight: 18 }} numberOfLines={2}>
+                      <Text style={{ fontWeight: '800', color: isDark ? '#FFFFFF' : colors.text }}>@{actorName} </Text>
+                      <Text style={{ color: isDark ? '#CBD5E1' : colors.textSecondary, fontWeight: '500' }}>{displayAction}</Text>
+                    </Text>
+                    <Text style={{ color: isDark ? '#64748B' : colors.textMuted, fontSize: 11, fontWeight: '600', marginTop: 3 }}>
+                      {formatRelativeTime(item.createdAt)}
+                    </Text>
+                  </View>
+
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    {!item.isRead && (
+                      <View
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: 4,
+                          backgroundColor: '#E0287D',
+                        }}
+                      />
+                    )}
+                    {Platform.OS === 'web' && (
+                      <TouchableOpacity
+                        onPress={(e) => {
+                          e.stopPropagation?.();
+                          handleDeleteNotification(item.id);
+                        }}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Trash2 size={15} color={isDark ? '#64748B' : colors.textMuted} />
+                      </TouchableOpacity>
                     )}
                   </View>
-                </View>
-
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: isDark ? '#F8FAFC' : colors.text, fontSize: 13.5, lineHeight: 18 }} numberOfLines={2}>
-                    <Text style={{ fontWeight: '800', color: isDark ? '#FFFFFF' : colors.text }}>@{actorName} </Text>
-                    <Text style={{ color: isDark ? '#CBD5E1' : colors.textSecondary, fontWeight: '500' }}>{displayAction}</Text>
-                  </Text>
-                  <Text style={{ color: isDark ? '#64748B' : colors.textMuted, fontSize: 11, fontWeight: '600', marginTop: 3 }}>
-                    {formatRelativeTime(item.createdAt)}
-                  </Text>
-                </View>
-
-                {!item.isRead && (
-                  <View
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: 4,
-                      backgroundColor: '#E0287D',
-                    }}
-                  />
-                )}
-              </TouchableOpacity>
+                </TouchableOpacity>
+              </SwipeableNotificationRow>
             );
           })}
         </ScrollView>

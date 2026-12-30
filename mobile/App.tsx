@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Platform, Linking } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Platform, Linking, StatusBar } from 'react-native';
+import { Bell, X } from 'lucide-react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from './src/theme/ThemeContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
@@ -638,7 +639,7 @@ const MainNavigator: React.FC = () => {
       {renderActiveScreen()}
       {inAppToast && (
         <TouchableOpacity
-          activeOpacity={0.9}
+          activeOpacity={0.92}
           onPress={() => {
             if (toastTimerRef.current) {
               clearTimeout(toastTimerRef.current);
@@ -649,26 +650,62 @@ const MainNavigator: React.FC = () => {
           }}
           style={{
             position: 'absolute',
-            top: Platform.OS === 'ios' ? 54 : 18,
-            left: 14,
-            right: 14,
+            top: Platform.OS === 'ios' ? 56 : (StatusBar.currentHeight || 28) + 12,
+            left: 16,
+            right: 16,
+            maxWidth: 440,
+            alignSelf: 'center',
             zIndex: 9999,
             elevation: 20,
-            backgroundColor: 'rgba(22, 13, 42, 0.96)',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            backgroundColor: 'rgba(18, 13, 32, 0.96)',
+            paddingHorizontal: 14,
+            paddingVertical: 11,
+            borderRadius: 16,
             borderWidth: 1,
-            borderColor: '#FF2E93',
-            borderRadius: 14,
-            padding: 12,
+            borderColor: 'rgba(224, 40, 125, 0.55)',
+            shadowColor: '#000',
+            shadowOpacity: 0.45,
+            shadowRadius: 12,
           }}
         >
-          <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
-            {inAppToast.title}
-          </Text>
-          {inAppToast.body ? (
-            <Text style={{ color: '#CBD5E1', fontSize: 12, marginTop: 2 }} numberOfLines={2}>
-              {inAppToast.body}
+          <View
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 17,
+              backgroundColor: 'rgba(224, 40, 125, 0.2)',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Bell size={16} color="#F472B6" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
+              {inAppToast.title}
             </Text>
-          ) : null}
+            {inAppToast.body ? (
+              <Text style={{ color: '#CBD5E1', fontSize: 12, marginTop: 1 }} numberOfLines={2}>
+                {inAppToast.body}
+              </Text>
+            ) : null}
+          </View>
+          <TouchableOpacity
+            onPress={(e) => {
+              e.stopPropagation?.();
+              if (toastTimerRef.current) {
+                clearTimeout(toastTimerRef.current);
+                toastTimerRef.current = null;
+              }
+              setInAppToast(null);
+            }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <X size={16} color="#94A3B8" />
+          </TouchableOpacity>
         </TouchableOpacity>
       )}
     </View>

@@ -386,6 +386,16 @@ export const markAllNotificationsRead = async () => {
   return res.data;
 };
 
+export const markNotificationRead = async (id: string) => {
+  const res = await api.patch(`/notifications/${encodeURIComponent(id)}/read`);
+  return res.data;
+};
+
+export const deleteNotification = async (id: string) => {
+  const res = await api.delete(`/notifications/${encodeURIComponent(id)}`);
+  return res.data;
+};
+
 // ==================== ADMIN REAL-TIME SYNC API ====================
 const adminHeaders = () => ({
   'X-Admin-Key': storedAdminKey,
