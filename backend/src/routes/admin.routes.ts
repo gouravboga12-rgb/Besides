@@ -840,7 +840,9 @@ router.get('/maps-config', requireAdmin, async (_req: Request, res: Response) =>
   try {
     noStore(res);
     const config = await getCachedAppConfig();
-    const allOptions = await prisma.mapsRadiusOption.findMany({ orderBy: { sortOrder: 'asc' } });
+    const allOptions = await prisma.mapsRadiusOption.findMany({
+      orderBy: [{ radiusMeters: 'asc' }, { sortOrder: 'asc' }],
+    });
     return res.json({ success: true, maps: config.maps, allOptions });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });
@@ -867,6 +869,7 @@ router.put('/maps-config', requireAdmin, async (req: Request, res: Response) => 
       },
     });
     invalidateAppConfigCache();
+    req.app.locals.io?.emit('admin:maps_updated');
     await logAdminAction(req, 'MAPS_CONFIG_UPDATED', 'MapsConfig', 'default', `default=${updated.defaultRadiusMeters}m, enabled=${updated.isEnabled}`);
     return res.json({ success: true, maps: updated });
   } catch (error: any) {
@@ -876,20 +879,22 @@ router.put('/maps-config', requireAdmin, async (req: Request, res: Response) => 
 
 router.post('/maps-radius', requireAdmin, async (req: Request, res: Response) => {
   try {
-    const { label, radiusMeters, mapboxZoom = 14.0, sortOrder = 10, isActive = true } = req.body;
+    const { label, radiusMeters, mapboxZoom = 14.0, isActive = true } = req.body;
     if (!label || !radiusMeters) {
       return res.status(400).json({ success: false, message: 'label and radiusMeters are required' });
     }
+    const numericRadius = Number(radiusMeters);
     const created = await prisma.mapsRadiusOption.create({
       data: {
         label: String(label).trim(),
-        radiusMeters: Number(radiusMeters),
+        radiusMeters: numericRadius,
         mapboxZoom: Number(mapboxZoom),
-        sortOrder: Number(sortOrder),
+        sortOrder: numericRadius,
         isActive: Boolean(isActive),
       },
     });
     invalidateAppConfigCache();
+    req.app.locals.io?.emit('admin:maps_updated');
     await logAdminAction(req, 'MAPS_RADIUS_ADDED', 'MapsRadiusOption', created.id, `${created.label} (${created.radiusMeters}m)`);
     return res.status(201).json({ success: true, option: created });
   } catch (error: any) {
@@ -907,11 +912,31 @@ router.patch('/maps-radius/:id', requireAdmin, async (req: Request, res: Respons
         ...(label !== undefined ? { label: String(label).trim() } : {}),
         ...(radiusMeters !== undefined ? { radiusMeters: Number(radiusMeters) } : {}),
         ...(mapboxZoom !== undefined ? { mapboxZoom: Number(mapboxZoom) } : {}),
-        ...(sortOrder !== undefined ? { sortOrder: Number(sortOrder) } : {}),
+        ...(sortOrder !== undefined
+          ? { sortOrder: Number(sortOrder) }
+          : radiusMeters !== undefined
+            ? { sortOrder: Number(radiusMeters) }
+            : {}),
         ...(isActive !== undefined ? { isActive: Boolean(isActive) } : {}),
       },
     });
+    if (updated.isActive === false) {
+      const cfg = await prisma.mapsConfig.findUnique({ where: { id: 'default' } });
+      if (cfg && cfg.defaultRadiusMeters === updated.radiusMeters) {
+        const smallestActive = await prisma.mapsRadiusOption.findFirst({
+          where: { isActive: true },
+          orderBy: [{ radiusMeters: 'asc' }, { sortOrder: 'asc' }],
+        });
+        if (smallestActive) {
+          await prisma.mapsConfig.update({
+            where: { id: 'default' },
+            data: { defaultRadiusMeters: smallestActive.radiusMeters },
+          });
+        }
+      }
+    }
     invalidateAppConfigCache();
+    req.app.locals.io?.emit('admin:maps_updated');
     await logAdminAction(req, 'MAPS_RADIUS_UPDATED', 'MapsRadiusOption', id, `${updated.label} (${updated.radiusMeters}m)`);
     return res.json({ success: true, option: updated });
   } catch (error: any) {
@@ -922,8 +947,25 @@ router.patch('/maps-radius/:id', requireAdmin, async (req: Request, res: Respons
 router.delete('/maps-radius/:id', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    const existing = await prisma.mapsRadiusOption.findUnique({ where: { id } });
     await prisma.mapsRadiusOption.delete({ where: { id } });
+    if (existing) {
+      const cfg = await prisma.mapsConfig.findUnique({ where: { id: 'default' } });
+      if (cfg && cfg.defaultRadiusMeters === existing.radiusMeters) {
+        const smallestActive = await prisma.mapsRadiusOption.findFirst({
+          where: { isActive: true },
+          orderBy: [{ radiusMeters: 'asc' }, { sortOrder: 'asc' }],
+        });
+        if (smallestActive) {
+          await prisma.mapsConfig.update({
+            where: { id: 'default' },
+            data: { defaultRadiusMeters: smallestActive.radiusMeters },
+          });
+        }
+      }
+    }
     invalidateAppConfigCache();
+    req.app.locals.io?.emit('admin:maps_updated');
     await logAdminAction(req, 'MAPS_RADIUS_DELETED', 'MapsRadiusOption', id);
     return res.json({ success: true });
   } catch (error: any) {

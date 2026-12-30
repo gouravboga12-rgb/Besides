@@ -41,7 +41,7 @@ import {
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import api, { cancelFollowRequestApi, followUser, unfollowUser } from '../services/api';
+import api, { cancelFollowRequestApi, followUser, getSyncSocket, unfollowUser } from '../services/api';
 import {
   LocationAutocompleteField,
   SelectedLocationValue,
@@ -87,8 +87,11 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   // Location discovery permission state (ask permission first before showing map/nearby people)
   const [isLocationEnabled, setIsLocationEnabled] = useState(false);
 
-  // Filter distance (100m, 200m, 1km, 2km)
+  // Filter distance (synced dynamically from admin Maps Management config)
   const [distanceFilter, setDistanceFilter] = useState('Within 100 m');
+  const userPickedRadiusRef = useRef(false);
+  const distanceFilterRef = useRef(distanceFilter);
+  distanceFilterRef.current = distanceFilter;
   const [mapsGloballyEnabled, setMapsGloballyEnabled] = useState(true);
   const [radiusOptions, setRadiusOptions] = useState<
     Array<{ id: string; label: string; radiusMeters: number; mapboxZoom: number }>
@@ -189,27 +192,50 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   };
 
   useEffect(() => {
-    if (!isVisible) return;
-    api
-      .get('/app/config', { params: { _t: Date.now() } })
-      .then((res) => {
-        const mapsCfg = res.data?.maps;
-        if (mapsCfg) {
+    let mounted = true;
+    const syncMapsConfig = () => {
+      api
+        .get('/app/config', { params: { _t: Date.now() } })
+        .then((res) => {
+          if (!mounted) return;
+          const mapsCfg = res.data?.maps;
+          if (!mapsCfg) return;
           if (typeof mapsCfg.isEnabled === 'boolean') {
             setMapsGloballyEnabled(mapsCfg.isEnabled);
           }
           if (Array.isArray(mapsCfg.radiusOptions) && mapsCfg.radiusOptions.length > 0) {
-            setRadiusOptions(mapsCfg.radiusOptions);
-            const defMatch = mapsCfg.radiusOptions.find(
-              (o: any) => o.radiusMeters === mapsCfg.defaultRadiusMeters
+            const sorted = [...mapsCfg.radiusOptions].sort(
+              (a: any, b: any) => Number(a.radiusMeters) - Number(b.radiusMeters)
             );
-            if (defMatch && !mapsCfg.radiusOptions.some((o: any) => o.label === distanceFilter)) {
+            setRadiusOptions(sorted);
+            const defMatch =
+              sorted.find((o: any) => Number(o.radiusMeters) === Number(mapsCfg.defaultRadiusMeters)) ||
+              sorted[0];
+            const currentStillValid = sorted.some((o: any) => o.label === distanceFilterRef.current);
+            if (defMatch && (!userPickedRadiusRef.current || !currentStillValid)) {
               setDistanceFilter(defMatch.label);
+              initialMapConfigRef.current.radiusMeters = defMatch.radiusMeters;
+              if (defMatch.mapboxZoom) {
+                initialMapConfigRef.current.zoom = defMatch.mapboxZoom;
+              }
             }
           }
-        }
-      })
-      .catch(() => { });
+        })
+        .catch(() => { });
+    };
+
+    syncMapsConfig();
+    let sock: any;
+    try {
+      sock = getSyncSocket();
+      sock.on('admin:maps_updated', syncMapsConfig);
+    } catch { }
+    return () => {
+      mounted = false;
+      try {
+        sock?.off('admin:maps_updated', syncMapsConfig);
+      } catch { }
+    };
   }, [isVisible]);
 
   const postToMapboxIframe = (payload: any) => {
@@ -493,18 +519,11 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   // Dynamic radar radius and avatar spacing according to selected distance
   const getDistanceMetrics = () => {
-    switch (distanceFilter) {
-      case 'Within 100 m':
-        return { radarSize: 170, waveSize: 260, baseRadius: 85 };
-      case 'Within 500 m':
-        return { radarSize: 220, waveSize: 330, baseRadius: 110 };
-      case 'Within 2 km':
-        return { radarSize: 270, waveSize: 400, baseRadius: 135 };
-      case 'Within 25 km':
-        return { radarSize: 320, waveSize: 470, baseRadius: 160 };
-      default:
-        return { radarSize: 270, waveSize: 400, baseRadius: 135 };
-    }
+    const meters = parseRadiusMeters(distanceFilter);
+    if (meters <= 250) return { radarSize: 170, waveSize: 260, baseRadius: 85 };
+    if (meters <= 750) return { radarSize: 220, waveSize: 330, baseRadius: 110 };
+    if (meters <= 3000) return { radarSize: 270, waveSize: 400, baseRadius: 135 };
+    return { radarSize: 320, waveSize: 470, baseRadius: 160 };
   };
 
   const { radarSize, waveSize, baseRadius } = getDistanceMetrics();
@@ -721,9 +740,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     });
   };
 
-  // Cycle distance filter across admin-configured radius options (100m -> 12km)
+  // Cycle distance filter across admin-configured radius options (sorted ascending)
   const cycleDistance = () => {
     if (radiusOptions.length === 0) return;
+    userPickedRadiusRef.current = true;
     const idx = radiusOptions.findIndex((o) => o.label === distanceFilter);
     const nextIdx = idx >= 0 ? (idx + 1) % radiusOptions.length : 0;
     setDistanceFilter(radiusOptions[nextIdx].label);
@@ -2184,7 +2204,10 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                           !isDark && !isActive && { backgroundColor: colors.surface, borderColor: colors.cardBorder },
                           isActive && styles.distancePillBtnActive,
                         ]}
-                        onPress={() => setDistanceFilter(opt.label)}
+                        onPress={() => {
+                          userPickedRadiusRef.current = true;
+                          setDistanceFilter(opt.label);
+                        }}
                         activeOpacity={0.8}
                       >
                         <Text

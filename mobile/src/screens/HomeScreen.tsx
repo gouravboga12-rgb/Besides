@@ -1848,7 +1848,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             style={[
               styles.rightActionsColumn,
               hasMiniReplies
-                ? { right: miniRepliesCount === 1 ? 51 : 46 }
+                ? { right: 8, width: 114 }
                 : { bottom: 22, right: 14 },
               containerHeight < 620 && { gap: 8, bottom: hasMiniReplies ? 148 : 20 },
             ]}

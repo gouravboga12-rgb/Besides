@@ -351,7 +351,9 @@ export const MapsManagementView: React.FC = () => {
         setDefaultRadiusMeters(Number(res.maps.defaultRadiusMeters) || 100);
       }
       if (Array.isArray(res?.allOptions)) {
-        setRadiusOptions(res.allOptions);
+        setRadiusOptions(
+          [...res.allOptions].sort((a, b) => Number(a.radiusMeters) - Number(b.radiusMeters))
+        );
       }
     } catch {
       // Keep local defaults if backend unreachable
@@ -399,7 +401,7 @@ export const MapsManagementView: React.FC = () => {
         label: newLabel.trim(),
         radiusMeters: meters,
         mapboxZoom: zoom,
-        sortOrder: radiusOptions.length + 1,
+        sortOrder: meters,
         isActive: true,
       });
       setNewLabel('');
@@ -479,7 +481,7 @@ export const MapsManagementView: React.FC = () => {
         <View style={{ marginTop: 14 }}>
           <Text style={adminStyles.inputLabel}>Default Discovery Distance</Text>
           <View style={[adminStyles.actionRow, { flexWrap: 'wrap' }]}>
-            {radiusOptions.map((opt) => (
+            {radiusOptions.filter((o) => o.isActive).map((opt) => (
               <TouchableOpacity
                 key={opt.id}
                 onPress={() => handleSetDefaultRadius(opt.radiusMeters)}

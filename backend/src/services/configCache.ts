@@ -207,7 +207,7 @@ export async function getCachedAppConfig(): Promise<CachedAppConfig> {
     prisma.mapsConfig.findUnique({ where: { id: 'default' } }),
     prisma.mapsRadiusOption.findMany({
       where: { isActive: true },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ radiusMeters: 'asc' }, { sortOrder: 'asc' }],
       select: { id: true, label: true, radiusMeters: true, mapboxZoom: true, sortOrder: true },
     }),
     prisma.platformSetting.findUnique({ where: { id: 'default' } }),
@@ -223,7 +223,7 @@ export async function getCachedAppConfig(): Promise<CachedAppConfig> {
       prisma.mapsConfig.findUnique({ where: { id: 'default' } }),
       prisma.mapsRadiusOption.findMany({
         where: { isActive: true },
-        orderBy: { sortOrder: 'asc' },
+        orderBy: [{ radiusMeters: 'asc' }, { sortOrder: 'asc' }],
         select: { id: true, label: true, radiusMeters: true, mapboxZoom: true, sortOrder: true },
       }),
       prisma.platformSetting.findUnique({ where: { id: 'default' } }),
@@ -234,10 +234,16 @@ export async function getCachedAppConfig(): Promise<CachedAppConfig> {
     ]);
   }
 
+  const savedDefault = maps?.defaultRadiusMeters ?? 100;
+  const hasMatchingDefault = radiusOptions.some((o) => o.radiusMeters === savedDefault);
+  const effectiveDefaultRadius = hasMatchingDefault
+    ? savedDefault
+    : (radiusOptions[0]?.radiusMeters ?? savedDefault);
+
   appConfigCache = {
     maps: {
       isEnabled: maps?.isEnabled ?? true,
-      defaultRadiusMeters: maps?.defaultRadiusMeters ?? 100,
+      defaultRadiusMeters: effectiveDefaultRadius,
       minRadiusMeters: maps?.minRadiusMeters ?? 100,
       maxRadiusMeters: maps?.maxRadiusMeters ?? 12000,
       radiusOptions,
