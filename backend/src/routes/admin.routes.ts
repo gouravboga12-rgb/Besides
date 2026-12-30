@@ -5,7 +5,7 @@ import PDFDocument from 'pdfkit';
 import prisma from '../prisma';
 import { upload } from '../utils/upload';
 import { uploadFileToStorage, createPresignedUploadUrl, deleteFromS3ByUrl } from '../utils/s3';
-import { sendExpoPushToTokens } from '../utils/push';
+import { sendExpoPushToTokens, sendExpoPushToUsers } from '../utils/push';
 import jwt from 'jsonwebtoken';
 import {
   getCachedAppConfig,
@@ -260,6 +260,75 @@ router.post('/users/:id/revoke-sessions', requireAdmin, async (req: Request, res
   }
 });
 
+router.post('/users/:id/warn', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const reason =
+      String(req.body?.reason || '').trim() ||
+      'Official community guidelines warning from Besides Admin.';
+
+    const existing = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, username: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const updated = await prisma.user.update({
+      where: { id },
+      data: { warningCount: { increment: 1 } },
+      select: { id: true, username: true, warningCount: true },
+    });
+
+    await prisma.moderationAction.create({
+      data: {
+        actionType: 'WARN',
+        targetType: 'user',
+        targetId: id,
+        targetUserId: id,
+        notes: reason,
+      },
+    });
+
+    const notif = await prisma.notification
+      .create({
+        data: {
+          userId: id,
+          type: 'warning',
+          title: 'Account Warning',
+          body: reason,
+          referenceId: id,
+        },
+      })
+      .catch(() => null);
+
+    if (notif) {
+      try {
+        req.app.locals.io?.to(`user:${id}`)?.emit('notification:new', notif);
+      } catch {}
+    }
+
+    void sendExpoPushToUsers([id], {
+      title: 'Account Warning',
+      body: reason,
+      data: { type: 'warning' },
+    });
+
+    await logAdminAction(
+      req,
+      'USER_WARNED',
+      'User',
+      id,
+      `Warned @${existing.username}: ${reason.slice(0, 120)}`
+    );
+
+    return res.json({ success: true, warningCount: updated.warningCount });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 // ==================== USERS ACTIVITY LEDGER & IMPERSONATION ====================
 router.get('/users/:id/activity', requireAdmin, async (req: Request, res: Response) => {
   try {
@@ -336,11 +405,15 @@ router.get('/users/:id/activity', requireAdmin, async (req: Request, res: Respon
           comment: {
             select: {
               id: true,
+              content: true,
               videoId: true,
               video: {
                 select: {
                   id: true,
+                  title: true,
                   caption: true,
+                  thumbnailUrl: true,
+                  videoUrl: true,
                   user: { select: { username: true } },
                 },
               },
@@ -354,7 +427,16 @@ router.get('/users/:id/activity', requireAdmin, async (req: Request, res: Respon
         orderBy: { createdAt: 'desc' },
         take: 50,
         include: {
-          video: { select: { id: true, caption: true, user: { select: { username: true } } } },
+          video: {
+            select: {
+              id: true,
+              title: true,
+              caption: true,
+              thumbnailUrl: true,
+              videoUrl: true,
+              user: { select: { username: true } },
+            },
+          },
         },
       }),
       prisma.videoLike.findMany({
@@ -365,8 +447,10 @@ router.get('/users/:id/activity', requireAdmin, async (req: Request, res: Respon
           video: {
             select: {
               id: true,
+              title: true,
               caption: true,
               thumbnailUrl: true,
+              videoUrl: true,
               user: { select: { username: true } },
             },
           },
@@ -380,8 +464,10 @@ router.get('/users/:id/activity', requireAdmin, async (req: Request, res: Respon
           video: {
             select: {
               id: true,
+              title: true,
               caption: true,
               thumbnailUrl: true,
+              videoUrl: true,
               user: { select: { username: true } },
             },
           },
@@ -412,7 +498,7 @@ router.get('/users/:id/activity', requireAdmin, async (req: Request, res: Respon
       prisma.searchHistory.count({ where: { userId: id } }),
     ]);
 
-    // Build chronological isolated timeline
+    // Build chronological isolated timeline with real media metadata
     const timeline: Array<{
       id: string;
       type: string;
@@ -420,6 +506,10 @@ router.get('/users/:id/activity', requireAdmin, async (req: Request, res: Respon
       detail: string;
       createdAt: string;
       refId?: string;
+      thumbnailUrl?: string | null;
+      videoUrl?: string | null;
+      mediaKind?: 'reel' | 'video_reply' | 'liked_reel' | 'saved_reel';
+      ownerUsername?: string;
     }> = [];
 
     for (const r of reels) {
@@ -430,16 +520,28 @@ router.get('/users/:id/activity', requireAdmin, async (req: Request, res: Respon
         detail: r.caption?.trim() || r.title?.trim() || `${r.category || 'General'} Reel (${r.status})`,
         createdAt: r.createdAt.toISOString(),
         refId: r.id,
+        thumbnailUrl: r.thumbnailUrl || null,
+        videoUrl: r.videoUrl || null,
+        mediaKind: 'reel',
+        ownerUsername: targetUser.username,
       });
     }
     for (const vr of videoReplies) {
+      const replyCaption =
+        vr.comment?.content && vr.comment.content.trim() && vr.comment.content.trim() !== 'Video Reply'
+          ? `"${vr.comment.content.trim()}" • `
+          : '';
       timeline.push({
         id: `vreply_${vr.id}`,
         type: 'video_reply',
-        label: 'Posted a Video Reply',
-        detail: `On @${vr.comment?.video?.user?.username || 'creator'}'s Reel`,
+        label: `Posted a Video Reply (${Math.round(vr.duration || 10)}s)`,
+        detail: `${replyCaption}On @${vr.comment?.video?.user?.username || 'creator'}'s Reel`,
         createdAt: vr.createdAt.toISOString(),
         refId: vr.id,
+        thumbnailUrl: vr.thumbnailUrl || null,
+        videoUrl: vr.videoUrl || null,
+        mediaKind: 'video_reply',
+        ownerUsername: targetUser.username,
       });
     }
     for (const c of textComments) {
@@ -450,26 +552,42 @@ router.get('/users/:id/activity', requireAdmin, async (req: Request, res: Respon
         detail: c.content.slice(0, 140),
         createdAt: c.createdAt.toISOString(),
         refId: c.id,
+        thumbnailUrl: c.video?.thumbnailUrl || null,
+        videoUrl: c.video?.videoUrl || null,
+        mediaKind: 'reel',
+        ownerUsername: c.video?.user?.username || 'creator',
       });
     }
     for (const l of likes) {
+      const owner = l.video?.user?.username || 'creator';
+      const cap = (l.video?.caption || l.video?.title || '').trim();
       timeline.push({
         id: `like_${l.id}`,
         type: 'like',
         label: 'Liked a Reel',
-        detail: `@${l.video?.user?.username || 'creator'}'s Reel`,
+        detail: `@${owner}'s Reel${cap ? ` — "${cap.slice(0, 70)}"` : ''}`,
         createdAt: l.createdAt.toISOString(),
         refId: l.videoId,
+        thumbnailUrl: l.video?.thumbnailUrl || null,
+        videoUrl: l.video?.videoUrl || null,
+        mediaKind: 'liked_reel',
+        ownerUsername: owner,
       });
     }
     for (const s of saves) {
+      const owner = s.video?.user?.username || 'creator';
+      const cap = (s.video?.caption || s.video?.title || '').trim();
       timeline.push({
         id: `save_${s.id}`,
         type: 'save',
         label: 'Saved a Reel',
-        detail: `@${s.video?.user?.username || 'creator'}'s Reel`,
+        detail: `@${owner}'s Reel${cap ? ` — "${cap.slice(0, 70)}"` : ''}`,
         createdAt: s.createdAt.toISOString(),
         refId: s.videoId,
+        thumbnailUrl: s.video?.thumbnailUrl || null,
+        videoUrl: s.video?.videoUrl || null,
+        mediaKind: 'saved_reel',
+        ownerUsername: owner,
       });
     }
     for (const m of moderationActions) {
@@ -516,11 +634,15 @@ router.get('/users/:id/activity', requireAdmin, async (req: Request, res: Respon
         videoUrl: vr.videoUrl,
         thumbnailUrl: vr.thumbnailUrl,
         duration: vr.duration,
+        caption: vr.comment?.content || '',
         likeCount: vr._count.likes,
         createdAt: vr.createdAt,
         parentVideoId: vr.comment?.videoId || null,
         parentUsername: vr.comment?.video?.user?.username || 'creator',
+        parentTitle: vr.comment?.video?.title || '',
         parentCaption: vr.comment?.video?.caption || '',
+        parentThumbnailUrl: vr.comment?.video?.thumbnailUrl || null,
+        parentVideoUrl: vr.comment?.video?.videoUrl || null,
       })),
       textComments: textComments.map((c) => ({
         id: c.id,
@@ -529,22 +651,29 @@ router.get('/users/:id/activity', requireAdmin, async (req: Request, res: Respon
         createdAt: c.createdAt,
         parentVideoId: c.videoId,
         parentUsername: c.video?.user?.username || 'creator',
+        parentCaption: c.video?.caption || c.video?.title || '',
+        parentThumbnailUrl: c.video?.thumbnailUrl || null,
+        parentVideoUrl: c.video?.videoUrl || null,
       })),
       likesAndSaves: {
         likes: likes.map((l) => ({
           id: l.id,
           videoId: l.videoId,
           createdAt: l.createdAt,
+          title: l.video?.title || '',
           caption: l.video?.caption || '',
           thumbnailUrl: l.video?.thumbnailUrl || null,
+          videoUrl: l.video?.videoUrl || null,
           ownerUsername: l.video?.user?.username || 'creator',
         })),
         saves: saves.map((s) => ({
           id: s.id,
           videoId: s.videoId,
           createdAt: s.createdAt,
+          title: s.video?.title || '',
           caption: s.video?.caption || '',
           thumbnailUrl: s.video?.thumbnailUrl || null,
+          videoUrl: s.video?.videoUrl || null,
           ownerUsername: s.video?.user?.username || 'creator',
         })),
       },

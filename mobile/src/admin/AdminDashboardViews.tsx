@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
+  Alert,
+  Modal,
+  Platform,
   View,
   Text,
   TouchableOpacity,
@@ -7,7 +10,9 @@ import {
   Image,
   ScrollView,
   Switch,
+  useWindowDimensions,
 } from 'react-native';
+import { Video as ExpoVideo, ResizeMode } from 'expo-av';
 import {
   Users,
   Video,
@@ -269,6 +274,8 @@ export const UsersView: React.FC<{
   initialInspectUserId?: string | null;
   onConsumedInspectUser?: () => void;
 }> = ({ users, onUpdateStatus, initialInspectUserId, onConsumedInspectUser }) => {
+  const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
+  const isCompact = viewportWidth < 768;
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'active' | 'suspended' | 'blocked' | 'reported'>('all');
   const [inspectUser, setInspectUser] = useState<AdminUserRecord | null>(null);
@@ -276,8 +283,36 @@ export const UsersView: React.FC<{
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [ledgerTab, setLedgerTab] = useState<'timeline' | 'reels' | 'replies' | 'likes' | 'moderation'>('timeline');
   const [copiedId, setCopiedId] = useState(false);
-  const [impersonating, setImpersonating] = useState(false);
+  const [modBusyId, setModBusyId] = useState<string | null>(null);
+  const [previewMedia, setPreviewMedia] = useState<{
+    kind: 'reel' | 'video_reply' | 'liked_reel' | 'saved_reel';
+    id?: string;
+    title: string;
+    subtitle: string;
+    videoUrl: string;
+    thumbnailUrl?: string | null;
+    canDelete?: boolean;
+    deleteKind?: 'video' | 'reply';
+  } | null>(null);
   const [actionToast, setActionToast] = useState('');
+
+  const flashToast = (msg: string) => {
+    setActionToast(msg);
+    setTimeout(() => setActionToast(''), 2800);
+  };
+
+  const confirmAction = (msg: string, onConfirm: () => void) => {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(msg)) {
+        onConfirm();
+      }
+      return;
+    }
+    Alert.alert('Confirm Admin Action', msg, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Confirm', style: 'destructive', onPress: onConfirm },
+    ]);
+  };
 
   useEffect(() => {
     if (!initialInspectUserId || users.length === 0) return;
@@ -288,8 +323,16 @@ export const UsersView: React.FC<{
     }
   }, [initialInspectUserId, users]);
 
+  const refreshLedger = async (userId: string) => {
+    try {
+      const data = await adminApi.getUserActivity(userId);
+      if (data?.success) setLedger(data);
+    } catch {}
+  };
+
   const openUserDetails = async (u: AdminUserRecord) => {
     setInspectUser(u);
+    setPreviewMedia(null);
     setLedger(null);
     setLedgerTab('timeline');
     setLedgerLoading(true);
@@ -297,8 +340,7 @@ export const UsersView: React.FC<{
       const data = await adminApi.getUserActivity(u.id);
       if (data?.success) setLedger(data);
     } catch {
-      setActionToast('Could not load activity ledger for this user.');
-      setTimeout(() => setActionToast(''), 2500);
+      flashToast('Could not load activity ledger for this user.');
     } finally {
       setLedgerLoading(false);
     }
@@ -320,26 +362,165 @@ export const UsersView: React.FC<{
     }
   };
 
-  const handleOpenAccount = async (u: AdminUserRecord) => {
-    setImpersonating(true);
-    try {
-      const res = await adminApi.impersonateUser(u.id);
-      if (res?.impersonateToken && typeof window !== 'undefined') {
-        window.open(
-          `https://besides.co.in/?impersonateToken=${encodeURIComponent(res.impersonateToken)}`,
-          '_blank',
-          'noopener,noreferrer'
-        );
-        setActionToast(`Opened @${u.username}'s account (15m logged session).`);
-        setTimeout(() => setActionToast(''), 3000);
+  const handleWarnUser = (u: AdminUserRecord) => {
+    confirmAction(`Send an official warning to @${u.username}?`, async () => {
+      setModBusyId(`warn_${u.id}`);
+      try {
+        await adminApi.warnUser(u.id, 'Official community guidelines warning from Besides Admin.');
+        flashToast(`Warning sent to @${u.username}.`);
+        await refreshLedger(u.id);
+      } catch {
+        flashToast('Failed to send warning.');
+      } finally {
+        setModBusyId(null);
       }
-    } catch {
-      setActionToast('Failed to open user account.');
-      setTimeout(() => setActionToast(''), 2500);
-    } finally {
-      setImpersonating(false);
-    }
+    });
   };
+
+  const handleToggleSuspend = (u: AdminUserRecord) => {
+    const nextStatus: UserStatus = u.status === 'suspended' ? 'active' : 'suspended';
+    const label = nextStatus === 'suspended' ? 'Suspend' : 'Reactivate';
+    confirmAction(`${label} @${u.username}'s account?`, async () => {
+      setModBusyId(`suspend_${u.id}`);
+      try {
+        onUpdateStatus(u.id, nextStatus);
+        setInspectUser((prev) => (prev && prev.id === u.id ? { ...prev, status: nextStatus } : prev));
+        flashToast(`Account ${nextStatus === 'suspended' ? 'suspended' : 'reactivated'}.`);
+        setTimeout(() => void refreshLedger(u.id), 400);
+      } finally {
+        setModBusyId(null);
+      }
+    });
+  };
+
+  const handleToggleBlock = (u: AdminUserRecord) => {
+    const nextStatus: UserStatus = u.status === 'blocked' ? 'active' : 'blocked';
+    const label = nextStatus === 'blocked' ? 'Block' : 'Unblock';
+    confirmAction(`${label} @${u.username}'s account?`, async () => {
+      setModBusyId(`block_${u.id}`);
+      try {
+        onUpdateStatus(u.id, nextStatus);
+        setInspectUser((prev) => (prev && prev.id === u.id ? { ...prev, status: nextStatus } : prev));
+        flashToast(`Account ${nextStatus === 'blocked' ? 'blocked' : 'unblocked'}.`);
+        setTimeout(() => void refreshLedger(u.id), 400);
+      } finally {
+        setModBusyId(null);
+      }
+    });
+  };
+
+  const handleDeleteReel = (reelId: string) => {
+    if (!inspectUser) return;
+    confirmAction('Delete this posted Reel permanently?', async () => {
+      setModBusyId(`reel_${reelId}`);
+      try {
+        await adminApi.deleteVideo(reelId);
+        if (previewMedia?.deleteKind === 'video' && previewMedia?.id === reelId) {
+          setPreviewMedia(null);
+        }
+        flashToast('Reel deleted.');
+        await refreshLedger(inspectUser.id);
+      } catch {
+        flashToast('Failed to delete Reel.');
+      } finally {
+        setModBusyId(null);
+      }
+    });
+  };
+
+  const handleDeleteReply = (replyId: string) => {
+    if (!inspectUser) return;
+    confirmAction('Delete this video reply permanently?', async () => {
+      setModBusyId(`reply_${replyId}`);
+      try {
+        await adminApi.deleteAdminReply(replyId);
+        if (previewMedia?.deleteKind === 'reply' && previewMedia?.id === replyId) {
+          setPreviewMedia(null);
+        }
+        flashToast('Video reply deleted.');
+        await refreshLedger(inspectUser.id);
+      } catch {
+        flashToast('Failed to delete video reply.');
+      } finally {
+        setModBusyId(null);
+      }
+    });
+  };
+
+  const handleDeleteComment = (commentId: string) => {
+    if (!inspectUser) return;
+    confirmAction('Delete this comment permanently?', async () => {
+      setModBusyId(`comment_${commentId}`);
+      try {
+        await adminApi.deleteAdminComment(commentId);
+        flashToast('Comment deleted.');
+        await refreshLedger(inspectUser.id);
+      } catch {
+        flashToast('Failed to delete comment.');
+      } finally {
+        setModBusyId(null);
+      }
+    });
+  };
+
+  const renderThumb = (
+    thumbnailUrl?: string | null,
+    videoUrl?: string | null,
+    size: { w: number; h: number } = { w: 52, h: 72 },
+    onPress?: () => void
+  ) => (
+    <TouchableOpacity
+      activeOpacity={onPress ? 0.8 : 1}
+      disabled={!onPress}
+      onPress={onPress}
+      style={{
+        width: size.w,
+        height: size.h,
+        borderRadius: 10,
+        backgroundColor: '#1B1430',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.14)',
+        overflow: 'hidden',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+        position: 'relative',
+      }}
+    >
+      {thumbnailUrl ? (
+        <Image source={{ uri: thumbnailUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+      ) : videoUrl && Platform.OS === 'web' ? (
+        // @ts-ignore web video frame preview
+        <video
+          src={`${videoUrl}#t=0.5`}
+          muted
+          playsInline
+          preload="metadata"
+          style={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
+        />
+      ) : (
+        <Video size={18} color="#94A3B8" />
+      )}
+      {videoUrl ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            backgroundColor: 'rgba(11,8,20,0.72)',
+            borderWidth: 1,
+            borderColor: 'rgba(255,255,255,0.35)',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Play size={11} color="#FFFFFF" fill="#FFFFFF" />
+        </View>
+      ) : null}
+    </TouchableOpacity>
+  );
 
   const filtered = users.filter((u) => {
     const q = search.trim().toLowerCase();
@@ -463,218 +644,734 @@ export const UsersView: React.FC<{
         )}
       </View>
 
-      {/* Strictly Isolated User Profile & Activity Ledger Modal */}
-      {inspectUser && (
-        <View style={adminStyles.modalOverlay}>
-          <View style={[adminStyles.modalBox, { maxWidth: 820, maxHeight: '88%' }]}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <View>
-                <Text style={adminStyles.panelTitle}>User Profile & Activity Ledger</Text>
-                <Text style={{ color: darkPalette.accentCyan, fontSize: 11.5, marginTop: 2 }}>
-                  Isolated records strictly scoped to @{inspectUser.username} ({inspectUser.id.slice(0, 8)}…)
-                </Text>
+      {/* Strictly Isolated User Profile & Activity Ledger Viewport Portal Modal */}
+      <Modal
+        visible={Boolean(inspectUser)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setPreviewMedia(null);
+          setInspectUser(null);
+        }}
+      >
+        {inspectUser ? (
+          <View
+            style={{
+              flex: 1,
+              backgroundColor: 'rgba(6, 4, 15, 0.82)',
+              justifyContent: 'center',
+              alignItems: 'center',
+              padding: isCompact ? 10 : 24,
+            }}
+          >
+            <View
+              style={{
+                width: '100%',
+                maxWidth: 920,
+                maxHeight: isCompact ? viewportHeight * 0.92 : viewportHeight * 0.88,
+                backgroundColor: darkPalette.card,
+                borderRadius: 18,
+                borderWidth: 1,
+                borderColor: darkPalette.cardBorder,
+                padding: isCompact ? 14 : 22,
+                overflow: 'hidden',
+                flexShrink: 1,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                  <Text style={adminStyles.panelTitle}>User Profile & Activity Ledger</Text>
+                  <Text style={{ color: darkPalette.accentCyan, fontSize: 11.5, marginTop: 2 }}>
+                    Isolated records strictly scoped to @{inspectUser.username} ({inspectUser.id.slice(0, 8)}…)
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => {
+                    setPreviewMedia(null);
+                    setInspectUser(null);
+                  }}
+                  style={{ padding: 4 }}
+                >
+                  <X size={20} color="#FFFFFF" />
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity onPress={() => setInspectUser(null)}>
-                <X size={20} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
 
-            {actionToast ? (
-              <View style={{ backgroundColor: 'rgba(16,185,129,0.16)', borderRadius: 8, padding: 8, marginBottom: 10 }}>
-                <Text style={{ color: '#6EE7B7', fontSize: 12, fontWeight: '700' }}>{actionToast}</Text>
-              </View>
-            ) : null}
+              {actionToast ? (
+                <View style={{ backgroundColor: 'rgba(16,185,129,0.16)', borderRadius: 8, padding: 8, marginBottom: 10 }}>
+                  <Text style={{ color: '#6EE7B7', fontSize: 12, fontWeight: '700' }}>{actionToast}</Text>
+                </View>
+              ) : null}
 
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {/* Header + Actions */}
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <Image source={{ uri: ledger?.user?.profile?.avatarUrl || inspectUser.avatarUrl }} style={{ width: 56, height: 56, borderRadius: 28 }} />
-                  <View>
-                    <Text style={adminStyles.itemTitle}>{ledger?.user?.fullName || inspectUser.fullName}</Text>
-                    <Text style={adminStyles.itemSub}>@{inspectUser.username} • {inspectUser.email}</Text>
-                    <Text style={{ color: darkPalette.textMuted, fontSize: 11, marginTop: 2 }}>
-                      ID: {inspectUser.id}
-                    </Text>
+              <ScrollView showsVerticalScrollIndicator={true} style={{ flexShrink: 1 }}>
+                {/* Header + Safe Info Actions (Copy ID / Open Profile) */}
+                <View
+                  style={{
+                    flexDirection: isCompact ? 'column' : 'row',
+                    alignItems: isCompact ? 'flex-start' : 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    marginBottom: 12,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+                    <Image
+                      source={{ uri: ledger?.user?.profile?.avatarUrl || inspectUser.avatarUrl }}
+                      style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: '#1E1836' }}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={adminStyles.itemTitle}>{ledger?.user?.fullName || inspectUser.fullName}</Text>
+                      <Text style={adminStyles.itemSub} numberOfLines={1}>
+                        @{inspectUser.username} • {inspectUser.email}
+                      </Text>
+                      <Text style={{ color: darkPalette.textMuted, fontSize: 10.5, marginTop: 2 }} numberOfLines={1}>
+                        ID: {inspectUser.id}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={[adminStyles.actionRow, { flexWrap: 'wrap' }]}>
+                    <TouchableOpacity style={adminStyles.smallBtn} onPress={() => handleCopyUserId(inspectUser.id)}>
+                      <Text style={adminStyles.smallBtnText}>{copiedId ? 'Copied! ✓' : 'Copy ID'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={adminStyles.smallBtn} onPress={() => handleOpenProfile(inspectUser.username)}>
+                      <Text style={adminStyles.smallBtnText}>Open Profile ↗</Text>
+                    </TouchableOpacity>
                   </View>
                 </View>
 
-                <View style={adminStyles.actionRow}>
-                  <TouchableOpacity style={adminStyles.smallBtn} onPress={() => handleCopyUserId(inspectUser.id)}>
-                    <Text style={adminStyles.smallBtnText}>{copiedId ? 'Copied! ✓' : 'Copy ID'}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={adminStyles.smallBtn} onPress={() => handleOpenProfile(inspectUser.username)}>
-                    <Text style={adminStyles.smallBtnText}>Open Profile ↗</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[adminStyles.primarySmallBtn, impersonating && { opacity: 0.6 }]}
-                    disabled={impersonating}
-                    onPress={() => handleOpenAccount(inspectUser)}
-                  >
-                    <Text style={adminStyles.smallBtnText}>{impersonating ? 'Opening…' : 'Open Account'}</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* 5 Real Stat Cards */}
-              <View style={[adminStyles.statsGrid, { marginBottom: 12 }]}>
-                <View style={adminStyles.statCard}>
-                  <Text style={adminStyles.statLabel}>Followers / Following</Text>
-                  <Text style={[adminStyles.statValue, { fontSize: 20 }]}>
-                    {ledger?.user?.followerCount ?? inspectUser.audience} / {ledger?.user?.followingCount ?? inspectUser.interests}
-                  </Text>
-                </View>
-                <View style={adminStyles.statCard}>
-                  <Text style={adminStyles.statLabel}>Reels Uploaded</Text>
-                  <Text style={[adminStyles.statValue, { fontSize: 20 }]}>{ledger?.counts?.reels ?? inspectUser.moments}</Text>
-                </View>
-                <View style={adminStyles.statCard}>
-                  <Text style={adminStyles.statLabel}>Video Replies</Text>
-                  <Text style={[adminStyles.statValue, { fontSize: 20 }]}>{ledger?.counts?.videoReplies ?? 0}</Text>
-                </View>
-                <View style={adminStyles.statCard}>
-                  <Text style={adminStyles.statLabel}>Likes & Saves</Text>
-                  <Text style={[adminStyles.statValue, { fontSize: 20 }]}>
-                    {(ledger?.counts?.likes ?? 0) + (ledger?.counts?.saves ?? 0)}
-                  </Text>
-                </View>
-                <View style={adminStyles.statCard}>
-                  <Text style={adminStyles.statLabel}>Warnings / Messages</Text>
-                  <Text style={[adminStyles.statValue, { fontSize: 20 }]}>
-                    {ledger?.moderation?.warningCount ?? 0} / {ledger?.counts?.messagesSent ?? 0}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Isolated Ledger Tabs */}
-              <View style={[adminStyles.filterBar, { marginBottom: 10 }]}>
-                {([
-                  { id: 'timeline', label: `Timeline (${ledger?.timeline?.length ?? 0})` },
-                  { id: 'reels', label: `Reels (${ledger?.counts?.reels ?? 0})` },
-                  { id: 'replies', label: `Replies & Comments (${(ledger?.counts?.videoReplies ?? 0) + (ledger?.counts?.textComments ?? 0)})` },
-                  { id: 'likes', label: `Likes & Saves (${(ledger?.counts?.likes ?? 0) + (ledger?.counts?.saves ?? 0)})` },
-                  { id: 'moderation', label: `Warnings & Reports (${(ledger?.moderation?.actions?.length ?? 0) + (ledger?.counts?.reportsAgainst ?? 0)})` },
-                ] as const).map((t) => (
-                  <TouchableOpacity
-                    key={t.id}
-                    onPress={() => setLedgerTab(t.id)}
-                    style={[adminStyles.chipBtn, ledgerTab === t.id && adminStyles.chipBtnActive]}
-                  >
-                    <Text style={[adminStyles.chipText, ledgerTab === t.id && adminStyles.chipTextActive]}>{t.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              {ledgerLoading ? (
-                <Text style={[adminStyles.itemSub, { paddingVertical: 20, textAlign: 'center' }]}>
-                  Loading isolated activity ledger…
-                </Text>
-              ) : !ledger ? (
-                <Text style={[adminStyles.itemSub, { paddingVertical: 20, textAlign: 'center' }]}>
-                  No ledger data loaded yet.
-                </Text>
-              ) : ledgerTab === 'timeline' ? (
-                ledger.timeline?.length ? (
-                  ledger.timeline.map((item: any) => (
-                    <View key={item.id} style={adminStyles.rowItem}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={adminStyles.itemTitle}>{item.label}</Text>
-                        <Text style={adminStyles.itemSub}>{item.detail}</Text>
-                      </View>
-                      <Text style={{ color: darkPalette.textMuted, fontSize: 11 }}>
-                        {new Date(item.createdAt).toLocaleString()}
+                {/* Admin Authority Moderation Bar (Warn / Suspend / Block) */}
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    backgroundColor: 'rgba(255,255,255,0.03)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(255,255,255,0.08)',
+                    borderRadius: 12,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    marginBottom: 14,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={{ color: darkPalette.textMuted, fontSize: 11.5, fontWeight: '700' }}>Status:</Text>
+                    <View
+                      style={{
+                        paddingHorizontal: 9,
+                        paddingVertical: 3,
+                        borderRadius: 999,
+                        backgroundColor:
+                          inspectUser.status === 'blocked'
+                            ? 'rgba(239,68,68,0.22)'
+                            : inspectUser.status === 'suspended'
+                              ? 'rgba(245,158,11,0.22)'
+                              : 'rgba(16,185,129,0.22)',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '800',
+                          color:
+                            inspectUser.status === 'blocked'
+                              ? '#FCA5A5'
+                              : inspectUser.status === 'suspended'
+                                ? '#FCD34D'
+                                : '#6EE7B7',
+                        }}
+                      >
+                        {inspectUser.status.toUpperCase()}
                       </Text>
                     </View>
-                  ))
+                  </View>
+
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    <TouchableOpacity
+                      disabled={Boolean(modBusyId)}
+                      onPress={() => handleWarnUser(inspectUser)}
+                      style={[
+                        adminStyles.smallBtn,
+                        { backgroundColor: 'rgba(245,158,11,0.16)', borderColor: 'rgba(245,158,11,0.45)', flexDirection: 'row', alignItems: 'center', gap: 5 },
+                      ]}
+                    >
+                      <ShieldAlert size={13} color="#FBBF24" />
+                      <Text style={[adminStyles.smallBtnText, { color: '#FDE68A' }]}>
+                        {modBusyId === `warn_${inspectUser.id}` ? 'Warning…' : 'Warn'}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      disabled={Boolean(modBusyId)}
+                      onPress={() => handleToggleSuspend(inspectUser)}
+                      style={[
+                        adminStyles.smallBtn,
+                        {
+                          backgroundColor:
+                            inspectUser.status === 'suspended'
+                              ? 'rgba(16,185,129,0.16)'
+                              : 'rgba(249,115,22,0.16)',
+                          borderColor:
+                            inspectUser.status === 'suspended'
+                              ? 'rgba(16,185,129,0.45)'
+                              : 'rgba(249,115,22,0.45)',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                        },
+                      ]}
+                    >
+                      <AlertTriangle size={13} color={inspectUser.status === 'suspended' ? '#34D399' : '#FB923C'} />
+                      <Text
+                        style={[
+                          adminStyles.smallBtnText,
+                          { color: inspectUser.status === 'suspended' ? '#6EE7B7' : '#FDBA74' },
+                        ]}
+                      >
+                        {inspectUser.status === 'suspended' ? 'Reactivate' : 'Suspend'}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      disabled={Boolean(modBusyId)}
+                      onPress={() => handleToggleBlock(inspectUser)}
+                      style={[
+                        adminStyles.smallBtn,
+                        {
+                          backgroundColor:
+                            inspectUser.status === 'blocked'
+                              ? 'rgba(16,185,129,0.16)'
+                              : 'rgba(239,68,68,0.18)',
+                          borderColor:
+                            inspectUser.status === 'blocked'
+                              ? 'rgba(16,185,129,0.45)'
+                              : 'rgba(239,68,68,0.5)',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                        },
+                      ]}
+                    >
+                      <Ban size={13} color={inspectUser.status === 'blocked' ? '#34D399' : '#F87171'} />
+                      <Text
+                        style={[
+                          adminStyles.smallBtnText,
+                          { color: inspectUser.status === 'blocked' ? '#6EE7B7' : '#FCA5A5' },
+                        ]}
+                      >
+                        {inspectUser.status === 'blocked' ? 'Unblock' : 'Block'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {/* Built-In In-Panel Video Preview Player */}
+                {previewMedia ? (
+                  <View
+                    style={{
+                      backgroundColor: '#0A0714',
+                      borderWidth: 1,
+                      borderColor: 'rgba(224,40,125,0.4)',
+                      borderRadius: 14,
+                      padding: 12,
+                      marginBottom: 14,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 10 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={adminStyles.itemTitle} numberOfLines={1}>{previewMedia.title}</Text>
+                        <Text style={adminStyles.itemSub} numberOfLines={1}>{previewMedia.subtitle}</Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        {previewMedia.canDelete && previewMedia.id && previewMedia.deleteKind ? (
+                          <TouchableOpacity
+                            style={[
+                              adminStyles.smallBtn,
+                              { backgroundColor: 'rgba(239,68,68,0.2)', borderColor: 'rgba(239,68,68,0.5)', flexDirection: 'row', alignItems: 'center', gap: 4 },
+                            ]}
+                            onPress={() =>
+                              previewMedia.deleteKind === 'video'
+                                ? handleDeleteReel(previewMedia.id!)
+                                : handleDeleteReply(previewMedia.id!)
+                            }
+                          >
+                            <Trash2 size={13} color="#FCA5A5" />
+                            <Text style={[adminStyles.smallBtnText, { color: '#FCA5A5' }]}>Delete</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                        <TouchableOpacity onPress={() => setPreviewMedia(null)} style={{ padding: 4 }}>
+                          <X size={18} color="#FFFFFF" />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                    {Platform.OS === 'web' ? (
+                      // @ts-ignore web HTML5 video player inside Admin Panel
+                      <video
+                        key={previewMedia.videoUrl}
+                        src={previewMedia.videoUrl}
+                        poster={previewMedia.thumbnailUrl || undefined}
+                        controls
+                        autoPlay
+                        playsInline
+                        style={{
+                          width: '100%',
+                          maxHeight: isCompact ? 260 : 340,
+                          borderRadius: 10,
+                          backgroundColor: '#000000',
+                        }}
+                      />
+                    ) : (
+                      <ExpoVideo
+                        source={{ uri: previewMedia.videoUrl }}
+                        useNativeControls
+                        shouldPlay
+                        resizeMode={ResizeMode.CONTAIN}
+                        style={{ width: '100%', height: 240, borderRadius: 10, backgroundColor: '#000000' }}
+                      />
+                    )}
+                  </View>
+                ) : null}
+
+                {/* 5 Real Stat Cards (responsive grid) */}
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                  {[
+                    {
+                      label: 'Followers / Following',
+                      val: `${ledger?.user?.followerCount ?? inspectUser.audience} / ${ledger?.user?.followingCount ?? inspectUser.interests}`,
+                    },
+                    { label: 'Reels Uploaded', val: `${ledger?.counts?.reels ?? inspectUser.moments}` },
+                    { label: 'Video Replies', val: `${ledger?.counts?.videoReplies ?? 0}` },
+                    { label: 'Likes & Saves', val: `${(ledger?.counts?.likes ?? 0) + (ledger?.counts?.saves ?? 0)}` },
+                    { label: 'Warnings / Messages', val: `${ledger?.moderation?.warningCount ?? 0} / ${ledger?.counts?.messagesSent ?? 0}` },
+                  ].map((s) => (
+                    <View
+                      key={s.label}
+                      style={[
+                        adminStyles.statCard,
+                        {
+                          minWidth: isCompact ? '47%' : 150,
+                          flex: 1,
+                          padding: 12,
+                        },
+                      ]}
+                    >
+                      <Text style={adminStyles.statLabel}>{s.label}</Text>
+                      <Text style={[adminStyles.statValue, { fontSize: 19 }]}>{s.val}</Text>
+                    </View>
+                  ))}
+                </View>
+
+                {/* Scrollable Isolated Ledger Tabs */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={{ marginBottom: 12 }}
+                  contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+                >
+                  {([
+                    { id: 'timeline', label: `Timeline (${ledger?.timeline?.length ?? 0})` },
+                    { id: 'reels', label: `Reels (${ledger?.counts?.reels ?? 0})` },
+                    { id: 'replies', label: `Replies & Comments (${(ledger?.counts?.videoReplies ?? 0) + (ledger?.counts?.textComments ?? 0)})` },
+                    { id: 'likes', label: `Likes & Saves (${(ledger?.counts?.likes ?? 0) + (ledger?.counts?.saves ?? 0)})` },
+                    { id: 'moderation', label: `Warnings & Reports (${(ledger?.moderation?.actions?.length ?? 0) + (ledger?.moderation?.reportsAgainst?.length ?? 0)})` },
+                  ] as const).map((t) => (
+                    <TouchableOpacity
+                      key={t.id}
+                      onPress={() => setLedgerTab(t.id)}
+                      style={[adminStyles.chipBtn, ledgerTab === t.id && adminStyles.chipBtnActive]}
+                    >
+                      <Text style={[adminStyles.chipText, ledgerTab === t.id && adminStyles.chipTextActive]}>{t.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+
+                {ledgerLoading ? (
+                  <Text style={[adminStyles.itemSub, { paddingVertical: 24, textAlign: 'center' }]}>
+                    Loading isolated activity ledger…
+                  </Text>
+                ) : !ledger ? (
+                  <Text style={[adminStyles.itemSub, { paddingVertical: 24, textAlign: 'center' }]}>
+                    No ledger data loaded yet.
+                  </Text>
+                ) : ledgerTab === 'timeline' ? (
+                  ledger.timeline?.length ? (
+                    ledger.timeline.map((item: any) => (
+                      <View key={item.id} style={[adminStyles.rowItem, { gap: 12, alignItems: 'center' }]}>
+                        {item.videoUrl || item.thumbnailUrl
+                          ? renderThumb(
+                              item.thumbnailUrl,
+                              item.videoUrl,
+                              { w: 44, h: 60 },
+                              item.videoUrl
+                                ? () =>
+                                    setPreviewMedia({
+                                      kind: item.mediaKind || 'reel',
+                                      id: item.refId,
+                                      title: item.label,
+                                      subtitle: item.detail,
+                                      videoUrl: item.videoUrl,
+                                      thumbnailUrl: item.thumbnailUrl,
+                                      canDelete: item.type === 'reel' || item.type === 'video_reply',
+                                      deleteKind: item.type === 'video_reply' ? 'reply' : item.type === 'reel' ? 'video' : undefined,
+                                    })
+                                : undefined
+                            )
+                          : null}
+                        <View style={{ flex: 1 }}>
+                          <Text style={adminStyles.itemTitle}>{item.label}</Text>
+                          <Text style={adminStyles.itemSub}>{item.detail}</Text>
+                          <Text style={{ color: darkPalette.textMuted, fontSize: 10.5, marginTop: 3 }}>
+                            {new Date(item.createdAt).toLocaleString()}
+                          </Text>
+                        </View>
+                        {item.videoUrl ? (
+                          <TouchableOpacity
+                            style={[adminStyles.smallBtn, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                            onPress={() =>
+                              setPreviewMedia({
+                                kind: item.mediaKind || 'reel',
+                                id: item.refId,
+                                title: item.label,
+                                subtitle: item.detail,
+                                videoUrl: item.videoUrl,
+                                thumbnailUrl: item.thumbnailUrl,
+                                canDelete: item.type === 'reel' || item.type === 'video_reply',
+                                deleteKind: item.type === 'video_reply' ? 'reply' : item.type === 'reel' ? 'video' : undefined,
+                              })
+                            }
+                          >
+                            <Play size={12} color="#FFFFFF" />
+                            <Text style={adminStyles.smallBtnText}>Watch</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
+                    ))
+                  ) : (
+                    <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>
+                      No activities recorded for this user yet.
+                    </Text>
+                  )
+                ) : ledgerTab === 'reels' ? (
+                  ledger.reels?.length ? (
+                    ledger.reels.map((r: any) => {
+                      const title = r.caption?.trim() || r.title?.trim() || `${r.category || 'General'} Reel`;
+                      return (
+                        <View key={r.id} style={[adminStyles.rowItem, { gap: 12, alignItems: 'center', flexWrap: isCompact ? 'wrap' : 'nowrap' }]}>
+                          {renderThumb(r.thumbnailUrl, r.videoUrl, { w: 54, h: 74 }, () =>
+                            r.videoUrl
+                              ? setPreviewMedia({
+                                  kind: 'reel',
+                                  id: r.id,
+                                  title,
+                                  subtitle: `${r.status} • ${r.viewCount} views • ${r.likeCount} likes • ${new Date(r.createdAt).toLocaleDateString()}`,
+                                  videoUrl: r.videoUrl,
+                                  thumbnailUrl: r.thumbnailUrl,
+                                  canDelete: true,
+                                  deleteKind: 'video',
+                                })
+                              : undefined
+                          )}
+                          <View style={{ flex: 1, minWidth: 160 }}>
+                            <Text style={adminStyles.itemTitle}>{title}</Text>
+                            <Text style={adminStyles.itemSub}>
+                              {r.status} • {r.viewCount} views • {r.likeCount} likes • {r.commentCount} comments
+                            </Text>
+                            <Text style={{ color: darkPalette.textMuted, fontSize: 10.5, marginTop: 2 }}>
+                              Uploaded {new Date(r.createdAt).toLocaleString()}
+                            </Text>
+                          </View>
+                          <View style={{ flexDirection: 'row', gap: 6 }}>
+                            {r.videoUrl ? (
+                              <TouchableOpacity
+                                style={[adminStyles.smallBtn, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                                onPress={() =>
+                                  setPreviewMedia({
+                                    kind: 'reel',
+                                    id: r.id,
+                                    title,
+                                    subtitle: `${r.status} • ${r.viewCount} views • ${r.likeCount} likes`,
+                                    videoUrl: r.videoUrl,
+                                    thumbnailUrl: r.thumbnailUrl,
+                                    canDelete: true,
+                                    deleteKind: 'video',
+                                  })
+                                }
+                              >
+                                <Play size={12} color="#FFFFFF" />
+                                <Text style={adminStyles.smallBtnText}>Watch</Text>
+                              </TouchableOpacity>
+                            ) : null}
+                            <TouchableOpacity
+                              disabled={modBusyId === `reel_${r.id}`}
+                              style={[adminStyles.smallBtn, { borderColor: 'rgba(239,68,68,0.5)', backgroundColor: 'rgba(239,68,68,0.16)', flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                              onPress={() => handleDeleteReel(r.id)}
+                            >
+                              <Trash2 size={12} color="#FCA5A5" />
+                              <Text style={[adminStyles.smallBtnText, { color: '#FCA5A5' }]}>Delete</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      );
+                    })
+                  ) : (
+                    <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>
+                      No Reels uploaded by this user.
+                    </Text>
+                  )
+                ) : ledgerTab === 'replies' ? (
+                  <>
+                    {ledger.videoReplies?.map((vr: any) => {
+                      const replyTitle =
+                        vr.caption && vr.caption.trim() && vr.caption.trim() !== 'Video Reply'
+                          ? vr.caption.trim()
+                          : `Video Reply (${Math.round(vr.duration || 10)}s)`;
+                      return (
+                        <View key={vr.id} style={[adminStyles.rowItem, { gap: 12, alignItems: 'center', flexWrap: isCompact ? 'wrap' : 'nowrap' }]}>
+                          {renderThumb(vr.thumbnailUrl, vr.videoUrl, { w: 54, h: 74 }, () =>
+                            vr.videoUrl
+                              ? setPreviewMedia({
+                                  kind: 'video_reply',
+                                  id: vr.id,
+                                  title: replyTitle,
+                                  subtitle: `On @${vr.parentUsername}'s Reel • ${Math.round(vr.duration || 10)}s • ${vr.likeCount} likes`,
+                                  videoUrl: vr.videoUrl,
+                                  thumbnailUrl: vr.thumbnailUrl,
+                                  canDelete: true,
+                                  deleteKind: 'reply',
+                                })
+                              : undefined
+                          )}
+                          <View style={{ flex: 1, minWidth: 160 }}>
+                            <Text style={adminStyles.itemTitle}>{replyTitle}</Text>
+                            <Text style={adminStyles.itemSub}>
+                              On @{vr.parentUsername}'s Reel • {Math.round(vr.duration || 10)}s • {vr.likeCount} likes
+                            </Text>
+                            <Text style={{ color: darkPalette.textMuted, fontSize: 10.5, marginTop: 2 }}>
+                              {new Date(vr.createdAt).toLocaleString()}
+                            </Text>
+                          </View>
+                          <View style={{ flexDirection: 'row', gap: 6 }}>
+                            {vr.videoUrl ? (
+                              <TouchableOpacity
+                                style={[adminStyles.smallBtn, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                                onPress={() =>
+                                  setPreviewMedia({
+                                    kind: 'video_reply',
+                                    id: vr.id,
+                                    title: replyTitle,
+                                    subtitle: `On @${vr.parentUsername}'s Reel • ${Math.round(vr.duration || 10)}s`,
+                                    videoUrl: vr.videoUrl,
+                                    thumbnailUrl: vr.thumbnailUrl,
+                                    canDelete: true,
+                                    deleteKind: 'reply',
+                                  })
+                                }
+                              >
+                                <Play size={12} color="#FFFFFF" />
+                                <Text style={adminStyles.smallBtnText}>Watch</Text>
+                              </TouchableOpacity>
+                            ) : null}
+                            <TouchableOpacity
+                              disabled={modBusyId === `reply_${vr.id}`}
+                              style={[adminStyles.smallBtn, { borderColor: 'rgba(239,68,68,0.5)', backgroundColor: 'rgba(239,68,68,0.16)', flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                              onPress={() => handleDeleteReply(vr.id)}
+                            >
+                              <Trash2 size={12} color="#FCA5A5" />
+                              <Text style={[adminStyles.smallBtnText, { color: '#FCA5A5' }]}>Delete</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      );
+                    })}
+                    {ledger.textComments?.map((c: any) => (
+                      <View key={c.id} style={[adminStyles.rowItem, { gap: 12, alignItems: 'center', flexWrap: isCompact ? 'wrap' : 'nowrap' }]}>
+                        {renderThumb(c.parentThumbnailUrl, c.parentVideoUrl, { w: 44, h: 60 }, () =>
+                          c.parentVideoUrl
+                            ? setPreviewMedia({
+                                kind: 'reel',
+                                title: `Parent Reel (@${c.parentUsername})`,
+                                subtitle: `Comment: "${c.content}"`,
+                                videoUrl: c.parentVideoUrl,
+                                thumbnailUrl: c.parentThumbnailUrl,
+                              })
+                            : undefined
+                        )}
+                        <View style={{ flex: 1, minWidth: 160 }}>
+                          <Text style={adminStyles.itemTitle}>{c.content}</Text>
+                          <Text style={adminStyles.itemSub}>
+                            Text comment on @{c.parentUsername}'s Reel • {c.likeCount} likes
+                          </Text>
+                          <Text style={{ color: darkPalette.textMuted, fontSize: 10.5, marginTop: 2 }}>
+                            {new Date(c.createdAt).toLocaleString()}
+                          </Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', gap: 6 }}>
+                          {c.parentVideoUrl ? (
+                            <TouchableOpacity
+                              style={[adminStyles.smallBtn, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                              onPress={() =>
+                                setPreviewMedia({
+                                  kind: 'reel',
+                                  title: `Parent Reel (@${c.parentUsername})`,
+                                  subtitle: `Comment: "${c.content}"`,
+                                  videoUrl: c.parentVideoUrl,
+                                  thumbnailUrl: c.parentThumbnailUrl,
+                                })
+                              }
+                            >
+                              <Play size={12} color="#FFFFFF" />
+                              <Text style={adminStyles.smallBtnText}>View Reel</Text>
+                            </TouchableOpacity>
+                          ) : null}
+                          <TouchableOpacity
+                            disabled={modBusyId === `comment_${c.id}`}
+                            style={[adminStyles.smallBtn, { borderColor: 'rgba(239,68,68,0.5)', backgroundColor: 'rgba(239,68,68,0.16)', flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                            onPress={() => handleDeleteComment(c.id)}
+                          >
+                            <Trash2 size={12} color="#FCA5A5" />
+                            <Text style={[adminStyles.smallBtnText, { color: '#FCA5A5' }]}>Delete</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ))}
+                    {!ledger.videoReplies?.length && !ledger.textComments?.length && (
+                      <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>
+                        No replies or comments by this user.
+                      </Text>
+                    )}
+                  </>
+                ) : ledgerTab === 'likes' ? (
+                  <>
+                    {ledger.likesAndSaves?.likes?.map((l: any) => {
+                      const title = l.caption?.trim() || l.title?.trim() || `@${l.ownerUsername}'s Reel`;
+                      return (
+                        <View key={l.id} style={[adminStyles.rowItem, { gap: 12, alignItems: 'center' }]}>
+                          {renderThumb(l.thumbnailUrl, l.videoUrl, { w: 48, h: 66 }, () =>
+                            l.videoUrl
+                              ? setPreviewMedia({
+                                  kind: 'liked_reel',
+                                  title,
+                                  subtitle: `Liked • By @${l.ownerUsername}`,
+                                  videoUrl: l.videoUrl,
+                                  thumbnailUrl: l.thumbnailUrl,
+                                })
+                              : undefined
+                          )}
+                          <View style={{ flex: 1 }}>
+                            <Text style={[adminStyles.itemTitle, { color: '#FDA4AF' }]} numberOfLines={1}>
+                              ♥ Liked: {title}
+                            </Text>
+                            <Text style={adminStyles.itemSub}>
+                              By @{l.ownerUsername} • {new Date(l.createdAt).toLocaleString()}
+                            </Text>
+                          </View>
+                          {l.videoUrl ? (
+                            <TouchableOpacity
+                              style={[adminStyles.smallBtn, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                              onPress={() =>
+                                setPreviewMedia({
+                                  kind: 'liked_reel',
+                                  title,
+                                  subtitle: `Liked • By @${l.ownerUsername}`,
+                                  videoUrl: l.videoUrl,
+                                  thumbnailUrl: l.thumbnailUrl,
+                                })
+                              }
+                            >
+                              <Play size={12} color="#FFFFFF" />
+                              <Text style={adminStyles.smallBtnText}>Watch</Text>
+                            </TouchableOpacity>
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                    {ledger.likesAndSaves?.saves?.map((s: any) => {
+                      const title = s.caption?.trim() || s.title?.trim() || `@${s.ownerUsername}'s Reel`;
+                      return (
+                        <View key={s.id} style={[adminStyles.rowItem, { gap: 12, alignItems: 'center' }]}>
+                          {renderThumb(s.thumbnailUrl, s.videoUrl, { w: 48, h: 66 }, () =>
+                            s.videoUrl
+                              ? setPreviewMedia({
+                                  kind: 'saved_reel',
+                                  title,
+                                  subtitle: `Saved • By @${s.ownerUsername}`,
+                                  videoUrl: s.videoUrl,
+                                  thumbnailUrl: s.thumbnailUrl,
+                                })
+                              : undefined
+                          )}
+                          <View style={{ flex: 1 }}>
+                            <Text style={[adminStyles.itemTitle, { color: '#7DD3FC' }]} numberOfLines={1}>
+                              ★ Saved: {title}
+                            </Text>
+                            <Text style={adminStyles.itemSub}>
+                              By @{s.ownerUsername} • {new Date(s.createdAt).toLocaleString()}
+                            </Text>
+                          </View>
+                          {s.videoUrl ? (
+                            <TouchableOpacity
+                              style={[adminStyles.smallBtn, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                              onPress={() =>
+                                setPreviewMedia({
+                                  kind: 'saved_reel',
+                                  title,
+                                  subtitle: `Saved • By @${s.ownerUsername}`,
+                                  videoUrl: s.videoUrl,
+                                  thumbnailUrl: s.thumbnailUrl,
+                                })
+                              }
+                            >
+                              <Play size={12} color="#FFFFFF" />
+                              <Text style={adminStyles.smallBtnText}>Watch</Text>
+                            </TouchableOpacity>
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                    {!ledger.likesAndSaves?.likes?.length && !ledger.likesAndSaves?.saves?.length && (
+                      <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>
+                        No likes or saves yet.
+                      </Text>
+                    )}
+                  </>
                 ) : (
-                  <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>No activities recorded for this user yet.</Text>
-                )
-              ) : ledgerTab === 'reels' ? (
-                ledger.reels?.length ? (
-                  ledger.reels.map((r: any) => (
-                    <View key={r.id} style={adminStyles.rowItem}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={adminStyles.itemTitle}>{r.caption?.trim() || r.title?.trim() || `${r.category || 'General'} Reel`}</Text>
-                        <Text style={adminStyles.itemSub}>
-                          {r.status} • {r.viewCount} views • {r.likeCount} likes • {r.commentCount} comments • {new Date(r.createdAt).toLocaleDateString()}
-                        </Text>
+                  <>
+                    {ledger.moderation?.actions?.map((a: any) => (
+                      <View key={a.id} style={adminStyles.rowItem}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[adminStyles.itemTitle, { color: '#FBBF24' }]}>{a.actionType}</Text>
+                          <Text style={adminStyles.itemSub}>
+                            {a.notes || a.targetType} • {new Date(a.createdAt).toLocaleString()}
+                          </Text>
+                        </View>
                       </View>
-                    </View>
-                  ))
-                ) : (
-                  <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>No Reels uploaded by this user.</Text>
-                )
-              ) : ledgerTab === 'replies' ? (
-                <>
-                  {ledger.videoReplies?.map((vr: any) => (
-                    <View key={vr.id} style={adminStyles.rowItem}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={adminStyles.itemTitle}>Video Reply ({Math.round(vr.duration || 10)}s)</Text>
-                        <Text style={adminStyles.itemSub}>
-                          On @{vr.parentUsername}'s Reel • {vr.likeCount} likes • {new Date(vr.createdAt).toLocaleDateString()}
-                        </Text>
+                    ))}
+                    {ledger.moderation?.reportsAgainst?.map((rep: any) => (
+                      <View key={rep.id} style={adminStyles.rowItem}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[adminStyles.itemTitle, { color: '#F87171' }]}>
+                            Report Against Account ({rep.targetType}): {rep.reason}
+                          </Text>
+                          <Text style={adminStyles.itemSub}>
+                            Status: {rep.status} • {new Date(rep.createdAt).toLocaleString()}
+                          </Text>
+                        </View>
                       </View>
-                    </View>
-                  ))}
-                  {ledger.textComments?.map((c: any) => (
-                    <View key={c.id} style={adminStyles.rowItem}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={adminStyles.itemTitle}>Comment: {c.content}</Text>
-                        <Text style={adminStyles.itemSub}>
-                          On @{c.parentUsername}'s Reel • {c.likeCount} likes • {new Date(c.createdAt).toLocaleDateString()}
-                        </Text>
-                      </View>
-                    </View>
-                  ))}
-                  {!ledger.videoReplies?.length && !ledger.textComments?.length && (
-                    <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>No replies or comments by this user.</Text>
-                  )}
-                </>
-              ) : ledgerTab === 'likes' ? (
-                <>
-                  {ledger.likesAndSaves?.likes?.map((l: any) => (
-                    <View key={l.id} style={adminStyles.rowItem}>
-                      <Text style={adminStyles.itemTitle}>Liked @{l.ownerUsername}'s Reel</Text>
-                      <Text style={{ color: darkPalette.textMuted, fontSize: 11 }}>{new Date(l.createdAt).toLocaleDateString()}</Text>
-                    </View>
-                  ))}
-                  {ledger.likesAndSaves?.saves?.map((s: any) => (
-                    <View key={s.id} style={adminStyles.rowItem}>
-                      <Text style={adminStyles.itemTitle}>Saved @{s.ownerUsername}'s Reel</Text>
-                      <Text style={{ color: darkPalette.textMuted, fontSize: 11 }}>{new Date(s.createdAt).toLocaleDateString()}</Text>
-                    </View>
-                  ))}
-                  {!ledger.likesAndSaves?.likes?.length && !ledger.likesAndSaves?.saves?.length && (
-                    <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>No likes or saves yet.</Text>
-                  )}
-                </>
-              ) : (
-                <>
-                  {ledger.moderation?.actions?.map((a: any) => (
-                    <View key={a.id} style={adminStyles.rowItem}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[adminStyles.itemTitle, { color: '#FBBF24' }]}>{a.actionType}</Text>
-                        <Text style={adminStyles.itemSub}>{a.notes || a.targetType} • {new Date(a.createdAt).toLocaleString()}</Text>
-                      </View>
-                    </View>
-                  ))}
-                  {ledger.moderation?.reportsAgainst?.map((rep: any) => (
-                    <View key={rep.id} style={adminStyles.rowItem}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[adminStyles.itemTitle, { color: '#F87171' }]}>Report Against Account: {rep.reason}</Text>
-                        <Text style={adminStyles.itemSub}>Status: {rep.status} • {new Date(rep.createdAt).toLocaleDateString()}</Text>
-                      </View>
-                    </View>
-                  ))}
-                  {!ledger.moderation?.actions?.length && !ledger.moderation?.reportsAgainst?.length && (
-                    <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>Clean moderation record — no warnings or reports.</Text>
-                  )}
-                </>
-              )}
-            </ScrollView>
+                    ))}
+                    {!ledger.moderation?.actions?.length && !ledger.moderation?.reportsAgainst?.length && (
+                      <Text style={[adminStyles.itemSub, { paddingVertical: 18, textAlign: 'center' }]}>
+                        Clean moderation record — no warnings or reports.
+                      </Text>
+                    )}
+                  </>
+                )}
+              </ScrollView>
+            </View>
           </View>
-        </View>
-      )}
+        ) : null}
+      </Modal>
     </View>
   );
 };

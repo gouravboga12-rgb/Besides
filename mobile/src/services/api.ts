@@ -533,6 +533,10 @@ export const adminApi = {
     const res = await api.post(`/admin/users/${id}/revoke-sessions`, {}, { headers: adminHeaders() });
     return res.data;
   },
+  warnUser: async (id: string, reason?: string) => {
+    const res = await api.post(`/admin/users/${id}/warn`, { reason }, { headers: adminHeaders() });
+    return res.data;
+  },
   getUserActivity: async (id: string) => {
     const res = await api.get(`/admin/users/${id}/activity`, { headers: adminHeaders(), params: { _t: Date.now() } });
     return res.data;
