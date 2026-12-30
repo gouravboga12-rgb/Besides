@@ -1,14 +1,29 @@
+import { NativeModules } from 'react-native';
+
+const hasNativeCompressorRuntime = (): boolean => {
+  try {
+    return Boolean(
+      (global as any)?.NitroModulesProxy ||
+        NativeModules?.NitroModules ||
+        NativeModules?.Compressor
+    );
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Native implementation (Android & iOS): compresses videos to 1080p Full HD using
  * hardware-accelerated H.264 ('auto' mode) before uploading.
+ * Guards against calling NitroModules/Compressor on older APKs without the native module.
  */
 export async function compressVideoForUpload(
   uri: string,
   onProgress?: (fraction: number) => void
 ): Promise<string> {
-  if (!uri) return uri;
+  if (!uri || !hasNativeCompressorRuntime()) return uri;
   try {
-    // Dynamic require so older APKs without the native compressor still run OTA updates safely
+    // Dynamic require only after confirming the native NitroModules/Compressor runtime exists
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const compressor = require('react-native-compressor');
     const VideoCompressor = compressor?.Video;
