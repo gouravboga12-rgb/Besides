@@ -16,7 +16,7 @@ import {
   completeMultipartUpload,
   abortMultipartUpload,
 } from '../utils/s3';
-import { getBatchRelationshipMap, getBlockedUserIds } from '../services/follow.service';
+import { getBatchRelationshipMap, getBlockedUserIds, isBlockedPair } from '../services/follow.service';
 import { getCachedAppConfig } from '../services/configCache';
 import { mixVideoWithMusic } from '../utils/mediaMixer';
 import { enqueueVideoOptimization } from '../utils/videoOptimizer';
@@ -1252,6 +1252,9 @@ router.post(
       });
       if (!targetVideo) {
         return res.status(404).json({ success: false, message: 'Parent reel not found' });
+      }
+      if (await isBlockedPair(userId, targetVideo.userId)) {
+        return res.status(403).json({ success: false, message: 'You cannot reply to this content' });
       }
 
       const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;

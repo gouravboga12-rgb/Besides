@@ -448,6 +448,11 @@ export const unfollowUser = async (userId: string) => {
   return res.data;
 };
 
+export const removeFollowerApi = async (followerId: string) => {
+  const res = await api.delete(`/users/me/followers/${encodeURIComponent(followerId)}`);
+  return res.data;
+};
+
 export const getFollowStatus = async (userId: string) => {
   const res = await api.get(`/users/${encodeURIComponent(userId)}/follow-status`, {
     params: { _t: Date.now() },

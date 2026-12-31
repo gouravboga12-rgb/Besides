@@ -2742,7 +2742,9 @@ const styles = StyleSheet.create({
   },
   distancePillBtn: {
     flex: 1,
+    minWidth: 70,
     paddingVertical: 10,
+    paddingHorizontal: 6,
     borderRadius: 12,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderWidth: 1,
@@ -2763,6 +2765,8 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontSize: 13,
     fontWeight: '700',
+    textAlign: 'center',
+    lineHeight: 16,
   },
   distancePillTextActive: {
     color: '#FFFFFF',

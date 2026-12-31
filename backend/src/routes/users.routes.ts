@@ -17,6 +17,7 @@ import {
   getBatchRelationshipMap,
   getBlockedUserIds,
   getRelationshipStatus,
+  removeFollower,
   resolveUserByIdentifier,
   unfollowOrCancelRequest,
 } from '../services/follow.service';
@@ -388,6 +389,26 @@ router.delete('/voice-bio', authenticateToken, async (req: AuthenticatedRequest,
   }
 });
 
+// Remove a follower from the current user's Audience list
+router.delete(
+  '/me/followers/:followerId',
+  authenticateToken,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const result = await removeFollower(
+        req.userId!,
+        req.params.followerId,
+        req.app.locals.io
+      );
+      return res.json(result);
+    } catch (error: any) {
+      return res
+        .status(error?.statusCode || 500)
+        .json({ success: false, message: error?.message || 'Failed to remove follower' });
+    }
+  }
+);
+
 // Get user profile by username or id (with server relationship state & privacy awareness)
 router.get(
   '/:identifier',
@@ -739,6 +760,10 @@ router.get(
       }
 
       const viewerId = req.userId || null;
+      const blockedSet = await getBlockedUserIds(viewerId);
+      if (blockedSet.has(targetUser.id)) {
+        return res.json({ success: true, isBlocked: true, videos: [] });
+      }
       const canView = await canViewerAccessPrivateAccount(
         viewerId,
         targetUser.id,
@@ -785,6 +810,10 @@ router.get(
       }
 
       const viewerId = req.userId || null;
+      const blockedSet = await getBlockedUserIds(viewerId);
+      if (blockedSet.has(targetUser.id)) {
+        return res.json({ success: true, isBlocked: true, videos: [] });
+      }
       const canView = await canViewerAccessPrivateAccount(
         viewerId,
         targetUser.id,
@@ -818,6 +847,7 @@ router.get(
       const visible: any[] = [];
       for (const l of likes) {
         if (!l.video || l.video.status !== 'published') continue;
+        if (blockedSet.has(l.video.userId)) continue;
         if (
           l.video.user?.accountType === 'private' &&
           !(await canViewerAccessPrivateAccount(viewerId, l.video.userId, 'private'))
@@ -972,6 +1002,16 @@ router.delete('/:id/block', authenticateToken, async (req: AuthenticatedRequest,
     }
     await prisma.blockedUser.deleteMany({
       where: { blockerId, blockedId: target.id },
+    });
+    req.app.locals.io?.to(`user:${blockerId}`).emit('relationship:updated', {
+      type: 'unblocked',
+      blockerId,
+      blockedId: target.id,
+    });
+    req.app.locals.io?.to(`user:${target.id}`).emit('relationship:updated', {
+      type: 'unblocked',
+      blockerId,
+      blockedId: target.id,
     });
     return res.json({ success: true, message: `@${target.username} unblocked` });
   } catch {

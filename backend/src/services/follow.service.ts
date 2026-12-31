@@ -724,6 +724,70 @@ export const blockUserAndCleanupFollows = async (
     io?.to(`user:${blockerId}`).emit('follow:removed', { followerId: blockerId, followingId: blockedId });
     io?.to(`user:${blockedId}`).emit('follow:removed', { followerId: blockedId, followingId: blockerId });
   }
+  io?.to(`user:${blockerId}`).emit('relationship:updated', { type: 'blocked', blockerId, blockedId });
+  io?.to(`user:${blockedId}`).emit('relationship:updated', { type: 'blocked', blockerId, blockedId });
+};
+
+export const removeFollower = async (
+  ownerUserId: string,
+  followerIdentifier: string,
+  io?: Server
+) => {
+  const target = await resolveUserByIdentifier(followerIdentifier);
+  if (!target) {
+    throw Object.assign(new Error('User not found'), { statusCode: 404 });
+  }
+  if (target.id === ownerUserId) {
+    throw Object.assign(new Error('Cannot remove yourself'), { statusCode: 400 });
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const deleted = await tx.follow.deleteMany({
+      where: { followerId: target.id, followingId: ownerUserId },
+    });
+
+    if (deleted.count > 0) {
+      const [ownerUser, followerUser] = await Promise.all([
+        tx.user.findUnique({ where: { id: ownerUserId }, select: { followerCount: true } }),
+        tx.user.findUnique({ where: { id: target.id }, select: { followingCount: true } }),
+      ]);
+      const nextFollowerCount = Math.max(0, (ownerUser?.followerCount ?? 1) - deleted.count);
+      const nextFollowingCount = Math.max(0, (followerUser?.followingCount ?? 1) - deleted.count);
+      await tx.user.update({
+        where: { id: ownerUserId },
+        data: { followerCount: nextFollowerCount },
+      });
+      await tx.user.update({
+        where: { id: target.id },
+        data: { followingCount: nextFollowingCount },
+      });
+      return { removed: true, followerCount: nextFollowerCount, followingCount: nextFollowingCount };
+    }
+
+    const ownerUser = await tx.user.findUnique({
+      where: { id: ownerUserId },
+      select: { followerCount: true },
+    });
+    return {
+      removed: false,
+      followerCount: ownerUser?.followerCount ?? 0,
+      followingCount: target.followingCount ?? 0,
+    };
+  });
+
+  if (result.removed) {
+    const payload = {
+      followerId: target.id,
+      followingId: ownerUserId,
+      followerCount: result.followerCount,
+      followingCount: result.followingCount,
+      removedByOwner: true,
+    };
+    io?.to(`user:${ownerUserId}`).emit('follow:removed', payload);
+    io?.to(`user:${target.id}`).emit('follow:removed', payload);
+  }
+
+  return { success: true, ...result };
 };
 
 /**

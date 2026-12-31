@@ -232,6 +232,16 @@ router.delete('/block/:targetUserId', authenticateToken, async (req: Authenticat
     await prisma.blockedUser.deleteMany({
       where: { blockerId: userId, blockedId: targetUserId },
     });
+    req.app.locals.io?.to(`user:${userId}`).emit('relationship:updated', {
+      type: 'unblocked',
+      blockerId: userId,
+      blockedId: targetUserId,
+    });
+    req.app.locals.io?.to(`user:${targetUserId}`).emit('relationship:updated', {
+      type: 'unblocked',
+      blockerId: userId,
+      blockedId: targetUserId,
+    });
     return res.json({ success: true, blocked: false, message: 'User unblocked' });
   } catch {
     return res.status(500).json({ success: false, message: 'Failed to unblock user' });

@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import prisma from '../prisma';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
+import { getBlockedUserIds } from '../services/follow.service';
 
 const router = Router();
 
@@ -8,8 +9,14 @@ const router = Router();
 router.get('/', authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.userId!;
+    const blockedList = Array.from(await getBlockedUserIds(userId));
     const notifications = await prisma.notification.findMany({
-      where: { userId },
+      where: {
+        userId,
+        ...(blockedList.length > 0
+          ? { OR: [{ actorId: null }, { actorId: { notIn: blockedList } }] }
+          : {}),
+      },
       orderBy: { createdAt: 'desc' },
       take: 50,
       include: {

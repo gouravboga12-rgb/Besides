@@ -30,6 +30,7 @@ import {
   followUser,
   getSyncSocket,
   rejectFollowRequestApi,
+  removeFollowerApi,
   unfollowUser,
 } from '../services/api';
 import { chatApi } from '../services/chatApi';
@@ -69,7 +70,7 @@ export const FollowersListModal: React.FC<FollowersListModalProps> = ({
   onMessageUser,
   onCountsChanged,
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const [tab, setTab] = useState<FollowersModalTab>(initialTab);
   const [search, setSearch] = useState('');
   const [items, setItems] = useState<any[]>([]);
@@ -81,12 +82,14 @@ export const FollowersListModal: React.FC<FollowersListModalProps> = ({
   const [isPrivateLocked, setIsPrivateLocked] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmUnfollow, setConfirmUnfollow] = useState<any | null>(null);
+  const [confirmRemoveFollower, setConfirmRemoveFollower] = useState<any | null>(null);
 
   useEffect(() => {
     if (visible) {
       setTab(initialTab);
       setSearch('');
       setConfirmUnfollow(null);
+      setConfirmRemoveFollower(null);
     }
   }, [visible, initialTab]);
 
@@ -155,12 +158,14 @@ export const FollowersListModal: React.FC<FollowersListModalProps> = ({
       socket.on('follow_request:new', refresh);
       socket.on('follow_request:accepted', refresh);
       socket.on('follow_request:rejected', refresh);
+      socket.on('relationship:updated', refresh);
       return () => {
         socket.off('follow:new', refresh);
         socket.off('follow:removed', refresh);
         socket.off('follow_request:new', refresh);
         socket.off('follow_request:accepted', refresh);
         socket.off('follow_request:rejected', refresh);
+        socket.off('relationship:updated', refresh);
       };
     } catch {
       return;
@@ -226,6 +231,19 @@ export const FollowersListModal: React.FC<FollowersListModalProps> = ({
     }
   };
 
+  const handleConfirmRemoveFollower = async () => {
+    if (!confirmRemoveFollower) return;
+    const target = confirmRemoveFollower;
+    setConfirmRemoveFollower(null);
+    try {
+      await removeFollowerApi(target.id);
+      setItems((prev) => prev.filter((it) => it.id !== target.id));
+      onCountsChanged?.();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.message || 'Could not remove follower');
+    }
+  };
+
   const handleAcceptReq = async (reqId: string) => {
     try {
       await acceptFollowRequestApi(reqId);
@@ -275,18 +293,36 @@ export const FollowersListModal: React.FC<FollowersListModalProps> = ({
           styles.relBtn,
           {
             backgroundColor: isActiveFollow
-              ? 'rgba(255,255,255,0.1)'
+              ? isDark
+                ? 'rgba(255,255,255,0.12)'
+                : '#F1F5F9'
               : isRequested
-                ? 'rgba(245,158,11,0.16)'
+                ? isDark
+                  ? 'rgba(245,158,11,0.16)'
+                  : 'rgba(245,158,11,0.12)'
                 : colors.primary,
-            borderColor: isRequested ? '#F59E0B' : 'transparent',
-            borderWidth: isRequested ? 1 : 0,
+            borderColor: isActiveFollow
+              ? isDark
+                ? 'rgba(255,255,255,0.16)'
+                : colors.cardBorder
+              : isRequested
+                ? '#F59E0B'
+                : 'transparent',
+            borderWidth: isActiveFollow || isRequested ? 1 : 0,
           },
         ]}
       >
         <Text
           style={{
-            color: isRequested ? '#FDE68A' : '#FFFFFF',
+            color: isActiveFollow
+              ? isDark
+                ? '#FFFFFF'
+                : colors.text
+              : isRequested
+                ? isDark
+                  ? '#FDE68A'
+                  : '#B45309'
+                : '#FFFFFF',
             fontSize: 11.5,
             fontWeight: '700',
           }}
@@ -371,15 +407,40 @@ export const FollowersListModal: React.FC<FollowersListModalProps> = ({
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <TouchableOpacity
                   onPress={() => setConfirmUnfollow(null)}
-                  style={[styles.confirmBtn, { backgroundColor: 'rgba(255,255,255,0.08)' }]}
+                  style={[styles.confirmBtn, { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0' }]}
                 >
-                  <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700' }}>Cancel</Text>
+                  <Text style={{ color: isDark ? colors.textSecondary : colors.text, fontSize: 12, fontWeight: '700' }}>Cancel</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={handleConfirmUnfollow}
                   style={[styles.confirmBtn, { backgroundColor: '#EF4444' }]}
                 >
                   <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Unfollow</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          {confirmRemoveFollower && (
+            <View style={[styles.confirmBox, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
+              <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700', marginBottom: 4 }}>
+                Remove @{confirmRemoveFollower.username} from your Audience?
+              </Text>
+              <Text style={{ color: colors.textSecondary, fontSize: 11.5, marginBottom: 8 }}>
+                They will no longer follow you.
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <TouchableOpacity
+                  onPress={() => setConfirmRemoveFollower(null)}
+                  style={[styles.confirmBtn, { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0' }]}
+                >
+                  <Text style={{ color: isDark ? colors.textSecondary : colors.text, fontSize: 12, fontWeight: '700' }}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={handleConfirmRemoveFollower}
+                  style={[styles.confirmBtn, { backgroundColor: '#EF4444' }]}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Remove</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -512,13 +573,30 @@ export const FollowersListModal: React.FC<FollowersListModalProps> = ({
                     </TouchableOpacity>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       {renderRelButton(u)}
+                      {isSelf && tab === 'followers' && (
+                        <TouchableOpacity
+                          onPress={() => {
+                            setConfirmUnfollow(null);
+                            setConfirmRemoveFollower(u);
+                          }}
+                          style={[
+                            styles.removeBtn,
+                            {
+                              backgroundColor: isDark ? 'rgba(239,68,68,0.14)' : 'rgba(239,68,68,0.09)',
+                              borderColor: 'rgba(239,68,68,0.35)',
+                            },
+                          ]}
+                        >
+                          <Text style={{ color: '#EF4444', fontSize: 11.5, fontWeight: '700' }}>Remove</Text>
+                        </TouchableOpacity>
+                      )}
                       {tab === 'followers' && u.canMessage && onMessageUser ? (
                         <TouchableOpacity
                           onPress={() => {
                             onClose();
                             onMessageUser(u.id);
                           }}
-                          style={[styles.msgBtn, { backgroundColor: 'rgba(255,255,255,0.08)' }]}
+                          style={[styles.msgBtn, { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9' }]}
                         >
                           <MessageCircle size={14} color={colors.text} />
                         </TouchableOpacity>
@@ -584,7 +662,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
   avatar: { width: 40, height: 40, borderRadius: 20, marginRight: 10 },
   name: { fontSize: 13.5, fontWeight: '700' },
-  relBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
+  relBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14 },
+  removeBtn: { paddingHorizontal: 9, paddingVertical: 6, borderRadius: 14, borderWidth: 1 },
   msgBtn: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   reqIconBtn: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   loadMoreBtn: { alignItems: 'center', paddingVertical: 12 },

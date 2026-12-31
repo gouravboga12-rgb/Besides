@@ -23,12 +23,13 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   const inactiveColor = isDark ? '#94A3B8' : '#475569';
 
   const isDockedHome = currentTab === 'home';
+  const isLightHomeNav = !isDark && currentTab === 'home';
 
   return (
     <View
       style={[
         isDockedHome ? styles.dockedWrapper : styles.floatingWrapper,
-        isDockedHome && { backgroundColor: isDark ? '#000000' : colors.tabBar },
+        isDockedHome && { backgroundColor: isDark ? '#000000' : isLightHomeNav ? '#FFFFFF' : colors.tabBar },
       ]}
       pointerEvents="box-none"
     >
@@ -37,8 +38,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           isDockedHome ? styles.dockedContainer : styles.container,
           isDockedHome
             ? {
-                backgroundColor: isDark ? '#000000' : colors.tabBar,
-                borderTopColor: isDark ? 'rgba(255, 255, 255, 0.1)' : colors.tabBarBorder,
+                backgroundColor: isDark ? '#000000' : isLightHomeNav ? '#FFFFFF' : colors.tabBar,
+                borderTopColor: isDark ? 'rgba(255, 255, 255, 0.1)' : isLightHomeNav ? '#EBEBEB' : colors.tabBarBorder,
+                ...(isLightHomeNav ? { height: 58, paddingBottom: 0 } : {}),
               }
             : {
                 backgroundColor: isDark ? 'rgba(20, 16, 32, 0.72)' : 'rgba(255, 255, 255, 0.92)',
@@ -52,20 +54,26 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           onPress={() => onSelectTab('home')}
           activeOpacity={0.8}
         >
-          <Home
-            size={22}
-            color={currentTab === 'home' ? colors.primary : inactiveColor}
-            strokeWidth={currentTab === 'home' ? 2.6 : 2}
-          />
-          <Text
-            style={[
-              styles.tabLabel,
-              { color: currentTab === 'home' ? colors.primary : inactiveColor, fontWeight: currentTab === 'home' ? '800' : '600' },
-            ]}
-          >
-            Home
-          </Text>
-          {currentTab === 'home' && <View style={[styles.activeUnderline, { backgroundColor: colors.primary }]} />}
+          {isLightHomeNav ? (
+            <Home size={25} color="#000000" fill="#000000" strokeWidth={2.0} />
+          ) : (
+            <>
+              <Home
+                size={22}
+                color={currentTab === 'home' ? colors.primary : inactiveColor}
+                strokeWidth={currentTab === 'home' ? 2.6 : 2}
+              />
+              <Text
+                style={[
+                  styles.tabLabel,
+                  { color: currentTab === 'home' ? colors.primary : inactiveColor, fontWeight: currentTab === 'home' ? '800' : '600' },
+                ]}
+              >
+                Home
+              </Text>
+              {currentTab === 'home' && <View style={[styles.activeUnderline, { backgroundColor: colors.primary }]} />}
+            </>
+          )}
         </TouchableOpacity>
 
         {/* 2. Explore Tab (Compass) */}
@@ -74,20 +82,26 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           onPress={() => onSelectTab('explore')}
           activeOpacity={0.8}
         >
-          <Compass
-            size={22}
-            color={currentTab === 'explore' ? colors.primary : inactiveColor}
-            strokeWidth={currentTab === 'explore' ? 2.6 : 2}
-          />
-          <Text
-            style={[
-              styles.tabLabel,
-              { color: currentTab === 'explore' ? colors.primary : inactiveColor, fontWeight: currentTab === 'explore' ? '800' : '600' },
-            ]}
-          >
-            Explore
-          </Text>
-          {currentTab === 'explore' && <View style={[styles.activeUnderline, { backgroundColor: colors.primary }]} />}
+          {isLightHomeNav ? (
+            <Compass size={25} color="#9CA3AF" strokeWidth={1.9} />
+          ) : (
+            <>
+              <Compass
+                size={22}
+                color={currentTab === 'explore' ? colors.primary : inactiveColor}
+                strokeWidth={currentTab === 'explore' ? 2.6 : 2}
+              />
+              <Text
+                style={[
+                  styles.tabLabel,
+                  { color: currentTab === 'explore' ? colors.primary : inactiveColor, fontWeight: currentTab === 'explore' ? '800' : '600' },
+                ]}
+              >
+                Explore
+              </Text>
+              {currentTab === 'explore' && <View style={[styles.activeUnderline, { backgroundColor: colors.primary }]} />}
+            </>
+          )}
         </TouchableOpacity>
 
         {/* 3. Center Elevated Create (+) Button */}
@@ -96,14 +110,20 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           onPress={() => onSelectTab('create')}
           activeOpacity={0.85}
         >
-          <LinearGradient
-            colors={[colors.gradientStart, colors.gradientEnd]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.createGradientPill}
-          >
-            <Plus size={24} color="#FFFFFF" strokeWidth={3} />
-          </LinearGradient>
+          {isLightHomeNav ? (
+            <View style={styles.createLightHomePill}>
+              <Plus size={24} color="#737373" strokeWidth={2.2} />
+            </View>
+          ) : (
+            <LinearGradient
+              colors={[colors.gradientStart, colors.gradientEnd]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.createGradientPill}
+            >
+              <Plus size={24} color="#FFFFFF" strokeWidth={3} />
+            </LinearGradient>
+          )}
         </TouchableOpacity>
 
         {/* 4. Chats Tab (Message Bubble) */}
@@ -114,21 +134,32 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         >
           <View style={styles.iconBadgeWrapper}>
             <MessageCircle
-              size={22}
-              color={currentTab === 'chat' ? colors.primary : inactiveColor}
-              strokeWidth={currentTab === 'chat' ? 2.6 : 2}
+              size={isLightHomeNav ? 25 : 22}
+              color={isLightHomeNav ? '#9CA3AF' : currentTab === 'chat' ? colors.primary : inactiveColor}
+              strokeWidth={isLightHomeNav ? 1.9 : currentTab === 'chat' ? 2.6 : 2}
             />
-            {unreadCount > 0 && <View style={styles.unreadDot} />}
+            {unreadCount > 0 && (
+              <View
+                style={[
+                  styles.unreadDot,
+                  isLightHomeNav && { borderColor: '#FFFFFF' },
+                ]}
+              />
+            )}
           </View>
-          <Text
-            style={[
-              styles.tabLabel,
-              { color: currentTab === 'chat' ? colors.primary : inactiveColor, fontWeight: currentTab === 'chat' ? '800' : '600' },
-            ]}
-          >
-            Chats
-          </Text>
-          {currentTab === 'chat' && <View style={[styles.activeUnderline, { backgroundColor: colors.primary }]} />}
+          {!isLightHomeNav && (
+            <>
+              <Text
+                style={[
+                  styles.tabLabel,
+                  { color: currentTab === 'chat' ? colors.primary : inactiveColor, fontWeight: currentTab === 'chat' ? '800' : '600' },
+                ]}
+              >
+                Chats
+              </Text>
+              {currentTab === 'chat' && <View style={[styles.activeUnderline, { backgroundColor: colors.primary }]} />}
+            </>
+          )}
         </TouchableOpacity>
 
         {/* 5. Me Tab (Avatar) */}
@@ -140,22 +171,28 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           <View
             style={[
               styles.avatarRing,
-              currentTab === 'me'
-                ? { borderColor: colors.primary, borderWidth: 2 }
-                : { borderColor: '#64748B', borderWidth: 1 },
+              isLightHomeNav
+                ? { width: 25, height: 25, borderRadius: 12.5, borderColor: '#D1D5DB', borderWidth: 1.25 }
+                : currentTab === 'me'
+                  ? { borderColor: colors.primary, borderWidth: 2 }
+                  : { borderColor: '#64748B', borderWidth: 1 },
             ]}
           >
             <Image source={{ uri: userAvatarUrl }} style={styles.avatarImage} />
           </View>
-          <Text
-            style={[
-              styles.tabLabel,
-              { color: currentTab === 'me' ? colors.primary : inactiveColor, fontWeight: currentTab === 'me' ? '800' : '600' },
-            ]}
-          >
-            Me
-          </Text>
-          {currentTab === 'me' && <View style={[styles.activeUnderline, { backgroundColor: colors.primary }]} />}
+          {!isLightHomeNav && (
+            <>
+              <Text
+                style={[
+                  styles.tabLabel,
+                  { color: currentTab === 'me' ? colors.primary : inactiveColor, fontWeight: currentTab === 'me' ? '800' : '600' },
+                ]}
+              >
+                Me
+              </Text>
+              {currentTab === 'me' && <View style={[styles.activeUnderline, { backgroundColor: colors.primary }]} />}
+            </>
+          )}
         </TouchableOpacity>
       </View>
     </View>
@@ -243,6 +280,14 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.5,
     shadowRadius: 8,
     elevation: 6,
+  },
+  createLightHomePill: {
+    width: 50,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: '#F2F2F2',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   iconBadgeWrapper: {
     position: 'relative',

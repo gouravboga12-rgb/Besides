@@ -1,20 +1,23 @@
 import { Router, Response } from 'express';
 import prisma from '../prisma';
-import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
+import { authenticateToken, AuthenticatedRequest, optionalAuthenticateToken } from '../middleware/auth';
 import { upload } from '../utils/upload';
 import { uploadFileToStorage, deleteFromS3ByUrl } from '../utils/s3';
+import { getBlockedUserIds } from '../services/follow.service';
 
 const router = Router();
 
 // Get active (non-expired) stories
-router.get('/', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/', optionalAuthenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const now = new Date();
+    const blockedList = Array.from(await getBlockedUserIds(req.userId || null));
 
     const stories = await prisma.story.findMany({
       where: {
         expiresAt: { gt: now },
+        ...(blockedList.length > 0 ? { userId: { notIn: blockedList } } : {}),
       },
       orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
       include: {

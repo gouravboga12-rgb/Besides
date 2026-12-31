@@ -1862,7 +1862,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   size={28}
                   color={item.isLiked ? '#EF4444' : '#FFFFFF'}
                   fill={item.isLiked ? '#EF4444' : 'none'}
-                  strokeWidth={2.15}
+                  strokeWidth={1.6}
                 />
               </View>
               <Text style={styles.actionText}>
@@ -1889,7 +1889,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               activeOpacity={0.85}
             >
               <View style={styles.cameraCircleBtn}>
-                <VideoRepliesStackIcon size={27} color="#FFFFFF" strokeWidth={2.0} />
+                <VideoRepliesStackIcon size={27} color="#FFFFFF" strokeWidth={1.5} />
               </View>
               <Text style={styles.actionText}>{item.commentCount ?? 0}</Text>
             </TouchableOpacity>
@@ -1910,7 +1910,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <Send
                   size={26}
                   color="#FFFFFF"
-                  strokeWidth={2.15}
+                  strokeWidth={1.6}
                 />
               </View>
               <Text style={styles.actionText}>
@@ -1927,7 +1927,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               activeOpacity={0.8}
             >
               <View style={styles.threeDotsBtn}>
-                <MoreVertical size={26} color="#FFFFFF" strokeWidth={2.2} />
+                <MoreVertical size={26} color="#FFFFFF" strokeWidth={1.65} />
               </View>
             </TouchableOpacity>
           </View>
@@ -4225,17 +4225,17 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   logoCircleWrapper: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   headerLogoImg: {
-    width: 28,
-    height: 28,
+    width: 36,
+    height: 36,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.55,
@@ -4263,14 +4263,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 0,
     width: 22,
-    height: 2,
+    height: 1.5,
     borderRadius: 2,
     backgroundColor: '#FFFFFF',
   },
   activeTabText: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '600',
     textShadowColor: 'rgba(0, 0, 0, 0.75)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,
@@ -4278,7 +4278,7 @@ const styles = StyleSheet.create({
   inactiveTabText: {
     color: 'rgba(255, 255, 255, 0.62)',
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '400',
     textShadowColor: 'rgba(0, 0, 0, 0.75)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,
@@ -4315,7 +4315,7 @@ const styles = StyleSheet.create({
   actionText: {
     color: '#FFFFFF',
     fontSize: 12.5,
-    fontWeight: '700',
+    fontWeight: '500',
     marginTop: 1,
     textShadowColor: 'rgba(0, 0, 0, 0.8)',
     textShadowOffset: { width: 0, height: 1 },

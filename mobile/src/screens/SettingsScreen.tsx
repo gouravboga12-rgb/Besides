@@ -64,6 +64,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
   // Blocked Users Modal
   const [showBlockedModal, setShowBlockedModal] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState<any[]>([]);
+  const [loadingBlocked, setLoadingBlocked] = useState(false);
+  const [confirmUnblockUser, setConfirmUnblockUser] = useState<any | null>(null);
+  const [unblocking, setUnblocking] = useState(false);
 
   // Account & Delete Account Modal
   const [showAccountModal, setShowAccountModal] = useState(false);
@@ -104,6 +107,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
         setFollowNotificationsEnabled(s.followNotificationsEnabled ?? true);
       })
       .catch(() => {});
+    chatApi.getBlockedUsers().then(setBlockedUsers).catch(() => {});
   }, []);
 
   const updateChatPref = (patch: any) => {
@@ -111,8 +115,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
   };
 
   const openBlockedUsers = () => {
+    setConfirmUnblockUser(null);
     setShowBlockedModal(true);
-    chatApi.getBlockedUsers().then(setBlockedUsers).catch(() => {});
+    setLoadingBlocked(true);
+    chatApi
+      .getBlockedUsers()
+      .then(setBlockedUsers)
+      .catch(() => {})
+      .finally(() => setLoadingBlocked(false));
   };
 
   const openInterestsModal = () => {
@@ -142,10 +152,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
   };
 
   const handleUnblock = async (targetId: string) => {
+    setUnblocking(true);
     try {
       await chatApi.unblockUser(targetId);
       setBlockedUsers((prev) => prev.filter((u) => u.id !== targetId));
-    } catch {}
+      setConfirmUnblockUser(null);
+    } catch {} finally {
+      setUnblocking(false);
+    }
   };
 
   const handleToggleAccountPrivacy = async (val: boolean) => {
@@ -412,7 +426,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
         >
           <View style={styles.iconLabelRow}>
             <Ban size={18} color="#EF4444" style={styles.rowIcon} />
-            <Text style={[styles.rowLabel, { color: colors.text }]}>Blocked Accounts</Text>
+            <Text style={[styles.rowLabel, { color: colors.text }]}>
+              {blockedUsers.length > 0 ? `Blocked Accounts (${blockedUsers.length})` : 'Blocked Accounts'}
+            </Text>
           </View>
           <ChevronRight size={18} color={colors.textSecondary} />
         </TouchableOpacity>
@@ -765,17 +781,81 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
         visible={showBlockedModal}
         transparent
         animationType="slide"
-        onRequestClose={() => setShowBlockedModal(false)}
+        onRequestClose={() => {
+          setConfirmUnblockUser(null);
+          setShowBlockedModal(false);
+        }}
       >
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalSheet, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>Blocked Accounts</Text>
-              <TouchableOpacity onPress={() => setShowBlockedModal(false)}>
+              <TouchableOpacity
+                onPress={() => {
+                  setConfirmUnblockUser(null);
+                  setShowBlockedModal(false);
+                }}
+              >
                 <X size={20} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
-            {blockedUsers.length === 0 ? (
+            <Text style={{ color: colors.textSecondary, fontSize: 12, lineHeight: 17, marginBottom: 10 }}>
+              Blocked users cannot see your profile, Reels, replies, or message you until you unblock them.
+            </Text>
+            {confirmUnblockUser ? (
+              <View
+                style={{
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F8FAFC',
+                  borderColor: colors.cardBorder,
+                  borderWidth: 1,
+                  borderRadius: 12,
+                  padding: 12,
+                  marginBottom: 12,
+                }}
+              >
+                <Text style={{ color: colors.text, fontSize: 13.5, fontWeight: '700', marginBottom: 4 }}>
+                  Unblock @{confirmUnblockUser.username}?
+                </Text>
+                <Text style={{ color: colors.textSecondary, fontSize: 12, lineHeight: 17, marginBottom: 10 }}>
+                  They will be able to find your profile and see your public content again.
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <TouchableOpacity
+                    onPress={() => setConfirmUnblockUser(null)}
+                    disabled={unblocking}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 9,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0',
+                    }}
+                  >
+                    <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '700' }}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => void handleUnblock(confirmUnblockUser.id)}
+                    disabled={unblocking}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 9,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      backgroundColor: colors.primary,
+                    }}
+                  >
+                    {unblocking ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>Unblock</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : null}
+            {loadingBlocked ? (
+              <ActivityIndicator color={colors.primary} style={{ paddingVertical: 20 }} />
+            ) : blockedUsers.length === 0 ? (
               <Text style={{ color: colors.textMuted, fontSize: 13, paddingVertical: 18, textAlign: 'center' }}>
                 You haven't blocked anyone.
               </Text>
@@ -791,13 +871,24 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
                       }}
                       style={styles.blockedAvatar}
                     />
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13.5 }}>{b.fullName}</Text>
-                      <Text style={{ color: colors.textSecondary, fontSize: 12 }}>@{b.username}</Text>
+                    <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
+                      <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13.5 }} numberOfLines={1}>
+                        {b.fullName}
+                      </Text>
+                      <Text style={{ color: colors.textSecondary, fontSize: 12 }} numberOfLines={1}>
+                        @{b.username}
+                        {b.blockedAt ? ` • ${new Date(b.blockedAt).toLocaleDateString()}` : ''}
+                      </Text>
                     </View>
                     <TouchableOpacity
-                      onPress={() => handleUnblock(b.id)}
-                      style={[styles.unblockBtn, { borderColor: colors.cardBorder }]}
+                      onPress={() => setConfirmUnblockUser(b)}
+                      style={[
+                        styles.unblockBtn,
+                        {
+                          borderColor: colors.cardBorder,
+                          backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F8FAFC',
+                        },
+                      ]}
                     >
                       <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Unblock</Text>
                     </TouchableOpacity>

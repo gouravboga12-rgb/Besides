@@ -1,18 +1,36 @@
 import { Router, Response } from 'express';
 import prisma from '../prisma';
-import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
+import { authenticateToken, AuthenticatedRequest, optionalAuthenticateToken } from '../middleware/auth';
 import { upload } from '../utils/upload';
 import { uploadFileToStorage } from '../utils/s3';
+import { getBlockedUserIds, isBlockedPair } from '../services/follow.service';
 
 const router = Router();
 
 // Get comments for a video (including nested replies & video replies)
-router.get('/video/:videoId', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/video/:videoId', optionalAuthenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { videoId } = req.params;
+    const viewerId = req.userId || null;
+    const blockedSet = await getBlockedUserIds(viewerId);
+    const blockedList = Array.from(blockedSet);
+
+    if (viewerId) {
+      const parentVideo = await prisma.video.findUnique({
+        where: { id: videoId },
+        select: { userId: true },
+      });
+      if (parentVideo && blockedSet.has(parentVideo.userId)) {
+        return res.json({ success: true, comments: [] });
+      }
+    }
 
     const comments = await prisma.comment.findMany({
-      where: { videoId, parentCommentId: null },
+      where: {
+        videoId,
+        parentCommentId: null,
+        ...(blockedList.length > 0 ? { userId: { notIn: blockedList } } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       include: {
         user: {
@@ -24,6 +42,7 @@ router.get('/video/:videoId', async (req: AuthenticatedRequest, res: Response) =
           },
         },
         replies: {
+          where: blockedList.length > 0 ? { userId: { notIn: blockedList } } : undefined,
           include: {
             user: {
               select: {
@@ -36,6 +55,7 @@ router.get('/video/:videoId', async (req: AuthenticatedRequest, res: Response) =
           },
         },
         videoReplies: {
+          where: blockedList.length > 0 ? { userId: { notIn: blockedList } } : undefined,
           include: {
             user: {
               select: {
@@ -65,6 +85,17 @@ router.post('/video/:videoId', authenticateToken, async (req: AuthenticatedReque
 
     if (!content || !content.trim()) {
       return res.status(400).json({ success: false, message: 'Comment content cannot be empty' });
+    }
+
+    const parentVideo = await prisma.video.findUnique({
+      where: { id: videoId },
+      select: { id: true, userId: true },
+    });
+    if (!parentVideo) {
+      return res.status(404).json({ success: false, message: 'Video not found' });
+    }
+    if (await isBlockedPair(userId, parentVideo.userId)) {
+      return res.status(403).json({ success: false, message: 'You cannot comment on this content' });
     }
 
     const comment = await prisma.comment.create({

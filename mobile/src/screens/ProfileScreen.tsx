@@ -38,6 +38,8 @@ import {
   Mic,
   Square,
   Pause,
+  MoreVertical,
+  Ban,
 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Audio, Video, ResizeMode } from 'expo-av';
@@ -45,6 +47,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useAuth, UserLocationPayload } from '../context/AuthContext';
 import api, {
   API_BASE_URL,
+  blockUser,
   cancelFollowRequestApi,
   deleteMyVideo,
   deleteVideoReply,
@@ -169,6 +172,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [followError, setFollowError] = useState('');
   const [followModalTab, setFollowModalTab] = useState<FollowersModalTab | null>(null);
   const [loadingProfile, setLoadingProfile] = useState<boolean>(isOtherUser);
+  const [profileBlockedUnavailable, setProfileBlockedUnavailable] = useState(false);
+  const [showOtherMenu, setShowOtherMenu] = useState(false);
+  const [showBlockConfirm, setShowBlockConfirm] = useState(false);
+  const [blockingUser, setBlockingUser] = useState(false);
   const [profileData, setProfileData] = useState<any>(() => resolveProfileData(userId || '', authUser));
 
   const fetchProfileMeta = async () => {
@@ -185,6 +192,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       });
       const u = res.data?.user;
       if (u) {
+        setProfileBlockedUnavailable(false);
         setIsFollowing(Boolean(u.isFollowing));
         setRelationshipStatus(u.relationshipStatus || (u.isFollowing ? 'FOLLOWING' : 'NOT_FOLLOWING'));
         setRequestId(u.requestId || null);
@@ -205,7 +213,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           },
         });
       }
-    } catch {}
+    } catch (err: any) {
+      if (err?.response?.status === 403) {
+        setProfileBlockedUnavailable(true);
+        void stopAllProfileVoiceAudio();
+        setIsPlayingVoice(false);
+      }
+    }
     setLoadingProfile(false);
     if (!isOtherUser && authUser?.id) {
       fetchFollowRequests(1, 5)
@@ -215,6 +229,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   useEffect(() => {
+    setProfileBlockedUnavailable(false);
     if (isOtherUser) {
       setLoadingProfile(true);
     } else {
@@ -926,7 +941,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   // Automatically speak greeting only when this profile is actively visible; stop immediately on leave
   useEffect(() => {
-    if (!isVisible) {
+    if (!isVisible || profileBlockedUnavailable || (isOtherUser && loadingProfile)) {
       void stopAllProfileVoiceAudio();
       setIsPlayingVoice(false);
       return;
@@ -943,7 +958,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       clearTimeout(timer);
       void stopAllProfileVoiceAudio();
     };
-  }, [isVisible, userId, profileData.id, profileData.fullName, profileData.username, profileData.voiceBio?.audioUrl]);
+  }, [isVisible, profileBlockedUnavailable, isOtherUser, loadingProfile, userId, profileData.id, profileData.fullName, profileData.username, profileData.voiceBio?.audioUrl]);
 
   // Edit Profile Modal
   const [showEditModal, setShowEditModal] = useState(false);
@@ -1161,26 +1176,82 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </TouchableOpacity>
           ) : null}
 
-          <TouchableOpacity
-            style={[
-              styles.settingsButton,
-              !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
-            ]}
-            onPress={() => {
-              void stopAllProfileVoiceAudio();
-              setIsPlayingVoice(false);
-              onOpenSettings();
-            }}
-            activeOpacity={0.8}
-          >
-            <Settings size={18} color={colors.text} strokeWidth={2.2} />
-          </TouchableOpacity>
+          {isOtherUser ? (
+            <TouchableOpacity
+              style={[
+                styles.settingsButton,
+                !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+              ]}
+              onPress={() => {
+                if (profileBlockedUnavailable) return;
+                setShowOtherMenu(true);
+              }}
+              activeOpacity={0.8}
+              accessibilityLabel="Profile options"
+            >
+              <MoreVertical size={18} color={colors.text} strokeWidth={2.2} />
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={[
+                styles.settingsButton,
+                !isDark && { backgroundColor: colors.card, borderColor: colors.cardBorder },
+              ]}
+              onPress={() => {
+                void stopAllProfileVoiceAudio();
+                setIsPlayingVoice(false);
+                onOpenSettings();
+              }}
+              activeOpacity={0.8}
+            >
+              <Settings size={18} color={colors.text} strokeWidth={2.2} />
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
       {isOtherUser && loadingProfile ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      ) : profileBlockedUnavailable ? (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 }}>
+          <View
+            style={{
+              width: 68,
+              height: 68,
+              borderRadius: 34,
+              backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 14,
+            }}
+          >
+            <Ban size={30} color={colors.textMuted} />
+          </View>
+          <Text style={{ color: colors.text, fontSize: 17, fontWeight: '800', marginBottom: 6 }}>
+            Profile unavailable
+          </Text>
+          <Text style={{ color: colors.textSecondary, fontSize: 13, textAlign: 'center', lineHeight: 19, marginBottom: 20 }}>
+            This account cannot be viewed. If you blocked this user, you can manage blocked accounts in Settings.
+          </Text>
+          {onBack ? (
+            <TouchableOpacity
+              onPress={() => {
+                void stopAllProfileVoiceAudio();
+                setIsPlayingVoice(false);
+                onBack();
+              }}
+              style={{
+                paddingHorizontal: 22,
+                paddingVertical: 11,
+                borderRadius: 12,
+                backgroundColor: colors.primary,
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' }}>Go Back</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       ) : (
       <ScrollView
@@ -2258,6 +2329,151 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 style={{ flex: 1, paddingVertical: 11, borderRadius: 12, backgroundColor: '#EF4444', alignItems: 'center' }}
               >
                 <Text style={{ color: '#FFFFFF', fontWeight: '800' }}>Unfollow</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </MobileModal>
+
+      {/* Other User Options Menu (Share / Block) */}
+      <MobileModal
+        visible={showOtherMenu}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowOtherMenu(false)}
+      >
+        <TouchableOpacity
+          style={[styles.modalBackdrop, { justifyContent: 'flex-end' }]}
+          activeOpacity={1}
+          onPress={() => setShowOtherMenu(false)}
+        >
+          <View
+            style={{
+              backgroundColor: isDark ? '#181226' : '#FFFFFF',
+              borderTopLeftRadius: 20,
+              borderTopRightRadius: 20,
+              borderWidth: 1,
+              borderColor: isDark ? 'rgba(255,255,255,0.1)' : colors.cardBorder,
+              padding: 18,
+              paddingBottom: 28,
+            }}
+          >
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <Text style={{ color: colors.text, fontSize: 16, fontWeight: '800' }}>
+                @{profileData.username}
+              </Text>
+              <TouchableOpacity onPress={() => setShowOtherMenu(false)}>
+                <X size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              onPress={() => {
+                setShowOtherMenu(false);
+                void handleShareProfile();
+              }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                paddingVertical: 14,
+                borderBottomWidth: 0.5,
+                borderBottomColor: colors.cardBorder,
+              }}
+            >
+              <Share2 size={18} color={colors.text} style={{ marginRight: 12 }} />
+              <Text style={{ color: colors.text, fontSize: 14.5, fontWeight: '600' }}>Share Profile</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => {
+                setShowOtherMenu(false);
+                setShowBlockConfirm(true);
+              }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                paddingVertical: 14,
+              }}
+            >
+              <Ban size={18} color="#EF4444" style={{ marginRight: 12 }} />
+              <Text style={{ color: '#EF4444', fontSize: 14.5, fontWeight: '700' }}>
+                Block @{profileData.username}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </MobileModal>
+
+      {/* Block User Confirmation Modal */}
+      <MobileModal
+        visible={showBlockConfirm}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !blockingUser && setShowBlockConfirm(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.modalCard,
+              !isDark && { backgroundColor: '#FFFFFF', borderColor: colors.cardBorder },
+            ]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <Ban size={18} color="#EF4444" />
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                Block @{profileData.username}?
+              </Text>
+            </View>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 16 }}>
+              They won&apos;t be able to find your profile, view your Reels or replies, or message you on Besides. Any follows between you will be removed. You can unblock them anytime in Settings → Blocked Accounts.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setShowBlockConfirm(false)}
+                disabled={blockingUser}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 12,
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: isDark ? '#E2E8F0' : colors.text, fontWeight: '700' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={blockingUser}
+                onPress={async () => {
+                  const targetKey = profileData.id || userId || profileData.username;
+                  if (!targetKey) return;
+                  setBlockingUser(true);
+                  try {
+                    await blockUser(targetKey);
+                    void stopAllProfileVoiceAudio();
+                    setIsPlayingVoice(false);
+                    setShowBlockConfirm(false);
+                    setShowOtherMenu(false);
+                    onBack?.();
+                  } catch (err: any) {
+                    setFollowError(err?.response?.data?.message || 'Failed to block user.');
+                    setShowBlockConfirm(false);
+                  } finally {
+                    setBlockingUser(false);
+                  }
+                }}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 12,
+                  backgroundColor: '#EF4444',
+                  alignItems: 'center',
+                }}
+              >
+                {blockingUser ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800' }}>Block</Text>
+                )}
               </TouchableOpacity>
             </View>
           </View>
