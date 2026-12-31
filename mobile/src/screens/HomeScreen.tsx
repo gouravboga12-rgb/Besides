@@ -3183,7 +3183,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           ) : (
             <TouchableOpacity style={styles.logoCircleWrapper} activeOpacity={0.8}>
               <Image
-                source={require('../../assets/logo.png')}
+                source={require('../../assets/home-header-logo.png')}
                 style={styles.headerLogoImg}
                 resizeMode="contain"
               />
@@ -4236,6 +4236,10 @@ const styles = StyleSheet.create({
   headerLogoImg: {
     width: 28,
     height: 28,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.55,
+    shadowRadius: 3,
   },
   segmentedSwitcher: {
     flexDirection: 'row',
