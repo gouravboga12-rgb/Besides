@@ -283,7 +283,7 @@
   const heroSoundIconOn = document.getElementById('heroSoundIconOn');
   const heroSoundLabel = document.getElementById('heroSoundLabel');
   if (heroVideo && heroSoundToggle) {
-    let userSoundOn = true;
+    let userSoundOn = false;
     let heroInView = true;
 
     const syncSoundUi = () => {
@@ -297,41 +297,17 @@
 
     const applySoundState = () => {
       const shouldUnmute = userSoundOn && heroInView && !document.hidden;
+      heroVideo.muted = !shouldUnmute;
       if (shouldUnmute) {
-        heroVideo.muted = false;
-        const p = heroVideo.play();
-        if (p && typeof p.catch === 'function') {
-          p.catch(() => {
-            // Browser blocked unmuted autoplay before first gesture — fall back to muted play
-            // while keeping userSoundOn = true so sound unlocks on first interaction.
-            heroVideo.muted = true;
-            heroVideo.play().catch(() => {});
-            syncSoundUi();
-          });
-        }
-      } else {
-        heroVideo.muted = true;
+        heroVideo.play().catch(() => {});
       }
       syncSoundUi();
     };
 
-    applySoundState();
-
-    // Unlock audio automatically on first user interaction anywhere on the page
-    const unlockEvents = ['pointerdown', 'touchstart', 'keydown'];
-    const handleFirstInteraction = (e) => {
-      if (e && e.target && heroSoundToggle.contains(e.target)) return;
-      unlockEvents.forEach((ev) => window.removeEventListener(ev, handleFirstInteraction));
-      if (userSoundOn && heroInView && !document.hidden && heroVideo.muted) {
-        applySoundState();
-      }
-    };
-    unlockEvents.forEach((ev) =>
-      window.addEventListener(ev, handleFirstInteraction, { passive: true })
-    );
+    syncSoundUi();
 
     heroSoundToggle.addEventListener('click', () => {
-      userSoundOn = heroVideo.muted;
+      userSoundOn = !userSoundOn;
       applySoundState();
     });
 
