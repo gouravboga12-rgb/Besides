@@ -276,13 +276,16 @@
     });
   }
 
-  // Hero video sound toggle
+  // Hero video sound toggle + auto-mute when scrolled away or tab hidden
   const heroVideo = document.getElementById('heroVideo');
   const heroSoundToggle = document.getElementById('heroSoundToggle');
   const heroSoundIconMuted = document.getElementById('heroSoundIconMuted');
   const heroSoundIconOn = document.getElementById('heroSoundIconOn');
   const heroSoundLabel = document.getElementById('heroSoundLabel');
   if (heroVideo && heroSoundToggle) {
+    let userSoundOn = false;
+    let heroInView = true;
+
     const syncSoundUi = () => {
       const muted = heroVideo.muted;
       heroSoundToggle.setAttribute('aria-pressed', muted ? 'false' : 'true');
@@ -291,13 +294,48 @@
       if (heroSoundIconOn) heroSoundIconOn.style.display = muted ? 'none' : '';
       if (heroSoundLabel) heroSoundLabel.textContent = muted ? 'Sound Off' : 'Sound On';
     };
-    syncSoundUi();
-    heroSoundToggle.addEventListener('click', () => {
-      heroVideo.muted = !heroVideo.muted;
-      if (!heroVideo.muted) {
+
+    const applySoundState = () => {
+      const shouldUnmute = userSoundOn && heroInView && !document.hidden;
+      heroVideo.muted = !shouldUnmute;
+      if (shouldUnmute) {
         heroVideo.play().catch(() => {});
       }
       syncSoundUi();
+    };
+
+    syncSoundUi();
+
+    heroSoundToggle.addEventListener('click', () => {
+      userSoundOn = !userSoundOn;
+      applySoundState();
+    });
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          heroInView = entry.isIntersecting && entry.intersectionRatio >= 0.25;
+          applySoundState();
+        },
+        { threshold: [0, 0.25, 0.5] }
+      );
+      observer.observe(heroVideo);
+    } else {
+      const checkVisible = () => {
+        const rect = heroVideo.getBoundingClientRect();
+        const vh = window.innerHeight || document.documentElement.clientHeight;
+        const visibleHeight = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
+        heroInView = rect.height > 0 && visibleHeight / rect.height >= 0.25;
+        applySoundState();
+      };
+      window.addEventListener('scroll', checkVisible, { passive: true });
+      window.addEventListener('resize', checkVisible, { passive: true });
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      applySoundState();
     });
   }
 
