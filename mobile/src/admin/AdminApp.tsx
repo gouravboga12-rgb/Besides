@@ -606,7 +606,14 @@ export const AdminApp: React.FC<{ onExitToApp?: () => void }> = ({ onExitToApp }
             />
           )}
 
-          {activeNav === 'analytics' && <AnalyticsView />}
+          {activeNav === 'analytics' && (
+            <AnalyticsView
+              onInspectUser={(userId: string) => {
+                setPendingInspectUserId(userId);
+                setActiveNav('users');
+              }}
+            />
+          )}
 
           {activeNav === 'website' && <WebsiteManagementView />}
 

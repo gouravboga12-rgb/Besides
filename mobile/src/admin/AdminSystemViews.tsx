@@ -8,6 +8,8 @@ import {
   Platform,
   Linking,
   ActivityIndicator,
+  Image,
+  ScrollView,
 } from 'react-native';
 import {
   Download,
@@ -33,6 +35,9 @@ import {
   ArrowDown,
   Eye,
   Edit3,
+  Play,
+  X,
+  User,
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { adminStyles, statusColors } from './adminStyles';
@@ -42,7 +47,9 @@ import { AdminStaffMember, AdminAuditLog } from './adminData';
 // ============================================================================
 // 11. REPORTS & ANALYTICS (Plain-English, Date-Wise Filters, Bar Chart & Exports)
 // ============================================================================
-export const AnalyticsView: React.FC = () => {
+export const AnalyticsView: React.FC<{ onInspectUser?: (userId: string) => void }> = ({
+  onInspectUser,
+}) => {
   const [range, setRange] = useState<'today' | '7d' | '30d' | '90d' | 'all'>('30d');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -53,6 +60,9 @@ export const AnalyticsView: React.FC = () => {
   const [topCreators, setTopCreators] = useState<any[]>([]);
   const [exportNotice, setExportNotice] = useState('');
   const [loading, setLoading] = useState(false);
+  const [selectedReel, setSelectedReel] = useState<any | null>(null);
+  const [confirmDeleteReel, setConfirmDeleteReel] = useState(false);
+  const [deletingReel, setDeletingReel] = useState(false);
 
   const fetchAnalytics = async (
     nextRange: 'today' | '7d' | '30d' | '90d' | 'all' = range,
@@ -320,27 +330,132 @@ export const AnalyticsView: React.FC = () => {
           </View>
         </View>
 
-        <View style={[adminStyles.panelCard, { flex: 1, minWidth: 240 }]}>
+        <View style={[adminStyles.panelCard, { flex: 1.25, minWidth: 290 }]}>
           <Text style={adminStyles.panelTitle}>Most Watched Videos</Text>
-          <Text style={adminStyles.panelSubtitle}>Top Reels in {activeRangeLabel}</Text>
+          <Text style={adminStyles.panelSubtitle}>
+            Top Reels in {activeRangeLabel} — tap any Reel to watch &amp; inspect full details inside Admin
+          </Text>
           {topReels.length === 0 ? (
             <Text style={adminStyles.itemSub}>No videos uploaded during this period.</Text>
           ) : (
-            topReels.map((r, i) => (
-              <View key={r.id} style={adminStyles.rowItem}>
-                <View style={{ flex: 1, minWidth: 140 }}>
-                  <Text style={adminStyles.itemTitle} numberOfLines={1}>
-                    {i + 1}. {r.caption?.trim() || `@${r.user?.username || 'creator'}'s Reel`}
-                  </Text>
-                  <Text style={adminStyles.itemSub}>
-                    @{r.user?.username || 'creator'} • {r.likeCount ?? 0} likes • {r.commentCount ?? 0} comments
-                  </Text>
+            topReels.map((r, i) => {
+              const displayTitle =
+                r.title?.trim() || r.caption?.trim() || 'Untitled Moment';
+              const creatorName = r.user?.fullName || r.user?.username || 'Creator';
+              const creatorHandle = r.user?.username || 'creator';
+              const replyTotal = r.replyCount ?? r.commentCount ?? 0;
+              const statusStyle = statusColors[r.status] || statusColors.active;
+              const dateLabel = r.createdAt
+                ? new Date(r.createdAt).toLocaleDateString()
+                : '';
+              return (
+                <View key={r.id} style={adminStyles.rowItem}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      setConfirmDeleteReel(false);
+                      setSelectedReel(r);
+                    }}
+                    style={{
+                      width: 54,
+                      height: 74,
+                      borderRadius: 10,
+                      overflow: 'hidden',
+                      backgroundColor: '#0E0A1D',
+                      borderWidth: 1,
+                      borderColor: darkPalette.cardBorder,
+                      position: 'relative',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {r.thumbnailUrl ? (
+                      <Image
+                        source={{ uri: r.thumbnailUrl }}
+                        style={{ width: '100%', height: '100%' }}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <Play size={18} color={darkPalette.textSecondary} />
+                    )}
+                    <View
+                      style={{
+                        position: 'absolute',
+                        width: 24,
+                        height: 24,
+                        borderRadius: 12,
+                        backgroundColor: 'rgba(11, 7, 24, 0.7)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Play size={11} color="#FFFFFF" fill="#FFFFFF" />
+                    </View>
+                  </TouchableOpacity>
+
+                  <View style={{ flex: 1, minWidth: 160 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                      <Text style={[adminStyles.itemTitle, { flexShrink: 1 }]} numberOfLines={2}>
+                        {i + 1}. {displayTitle}
+                      </Text>
+                      {r.status ? (
+                        <View style={[adminStyles.badge, { backgroundColor: statusStyle.bg }]}>
+                          <Text style={[adminStyles.badgeText, { color: statusStyle.text, fontSize: 9.5 }]}>
+                            {r.status}
+                          </Text>
+                        </View>
+                      ) : null}
+                      {r.category ? (
+                        <View style={[adminStyles.badge, { backgroundColor: 'rgba(124, 58, 237, 0.16)' }]}>
+                          <Text style={[adminStyles.badgeText, { color: '#C4B5FD', fontSize: 9.5 }]}>
+                            {r.category}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    <Text style={adminStyles.itemSub}>
+                      By {creatorName} (@{creatorHandle})
+                      {dateLabel ? ` • ${dateLabel}` : ''}
+                      {r.duration ? ` • ${Math.round(Number(r.duration))}s` : ''}
+                    </Text>
+
+                    <Text
+                      style={{
+                        color: '#CBD5E1',
+                        fontSize: 12,
+                        fontWeight: '600',
+                        marginTop: 4,
+                      }}
+                    >
+                      {r.viewCount ?? 0} views • {r.likeCount ?? 0} likes • {replyTotal} replies • {r.shareCount ?? 0} shares
+                    </Text>
+
+                    <View style={[adminStyles.actionRow, { marginTop: 8 }]}>
+                      <TouchableOpacity
+                        style={adminStyles.primarySmallBtn}
+                        onPress={() => {
+                          setConfirmDeleteReel(false);
+                          setSelectedReel(r);
+                        }}
+                      >
+                        <Play size={12} color="#FFFFFF" />
+                        <Text style={adminStyles.smallBtnText}>Open &amp; Check</Text>
+                      </TouchableOpacity>
+                      {onInspectUser && r.user?.id ? (
+                        <TouchableOpacity
+                          style={adminStyles.smallBtn}
+                          onPress={() => onInspectUser(r.user.id)}
+                        >
+                          <User size={12} color={darkPalette.accentCyan} />
+                          <Text style={adminStyles.smallBtnText}>Creator</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                  </View>
                 </View>
-                <Text style={{ color: darkPalette.accentCyan, fontWeight: '800', fontSize: 13 }}>
-                  {r.viewCount ?? 0} views
-                </Text>
-              </View>
-            ))
+              );
+            })
           )}
         </View>
       </View>
@@ -361,18 +476,374 @@ export const AnalyticsView: React.FC = () => {
       <View style={adminStyles.panelCard}>
         <Text style={adminStyles.panelTitle}>{reportType} Breakdown</Text>
         <Text style={adminStyles.panelSubtitle}>Filtered by: {activeRangeLabel}</Text>
-        {rowsByType.map((row) => (
-          <View key={row.metric} style={adminStyles.rowItem}>
-            <Text style={[adminStyles.itemTitle, { flex: 1 }]}>{row.metric}</Text>
-            <View style={adminStyles.actionRow}>
-              <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>{row.value}</Text>
-              <View style={[adminStyles.badge, { backgroundColor: 'rgba(0, 242, 254, 0.14)' }]}>
-                <Text style={[adminStyles.badgeText, { color: darkPalette.accentCyan }]}>{row.badge}</Text>
+        {reportType === 'Top Creators' ? (
+          topCreators.length === 0 ? (
+            <Text style={adminStyles.itemSub}>No creators found in this date range.</Text>
+          ) : (
+            topCreators.map((c, idx) => {
+              const stColor = statusColors[c.status] || statusColors.active;
+              return (
+                <View key={c.id || idx} style={adminStyles.rowItem}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 210 }}>
+                    {c.avatarUrl ? (
+                      <Image source={{ uri: c.avatarUrl }} style={adminStyles.avatar} />
+                    ) : (
+                      <View
+                        style={[
+                          adminStyles.avatar,
+                          { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(224,40,125,0.18)' },
+                        ]}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 15 }}>
+                          {(c.fullName || c.username || '?').charAt(0).toUpperCase()}
+                        </Text>
+                      </View>
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                        <Text style={adminStyles.itemTitle}>
+                          {idx + 1}. {c.fullName || c.username} (@{c.username})
+                        </Text>
+                        {c.status ? (
+                          <View style={[adminStyles.badge, { backgroundColor: stColor.bg }]}>
+                            <Text style={[adminStyles.badgeText, { color: stColor.text, fontSize: 9.5 }]}>
+                              {c.status}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      {c.email ? (
+                        <Text style={adminStyles.itemSub}>{c.email}</Text>
+                      ) : null}
+                      <Text style={{ color: '#CBD5E1', fontSize: 12, fontWeight: '600', marginTop: 4 }}>
+                        {c.viewsInPeriod ?? 0} views • {c.likesInPeriod ?? 0} likes • {c.reelsInPeriod ?? 0} Reels • {c.followerCount ?? 0} followers
+                      </Text>
+                    </View>
+                  </View>
+                  {onInspectUser && c.id ? (
+                    <TouchableOpacity
+                      style={adminStyles.primarySmallBtn}
+                      onPress={() => onInspectUser(c.id)}
+                    >
+                      <User size={13} color="#FFFFFF" />
+                      <Text style={adminStyles.smallBtnText}>Open User Details</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              );
+            })
+          )
+        ) : (
+          rowsByType.map((row) => (
+            <View key={row.metric} style={adminStyles.rowItem}>
+              <Text style={[adminStyles.itemTitle, { flex: 1 }]}>{row.metric}</Text>
+              <View style={adminStyles.actionRow}>
+                <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>{row.value}</Text>
+                <View style={[adminStyles.badge, { backgroundColor: 'rgba(0, 242, 254, 0.14)' }]}>
+                  <Text style={[adminStyles.badgeText, { color: darkPalette.accentCyan }]}>{row.badge}</Text>
+                </View>
               </View>
             </View>
-          </View>
-        ))}
+          ))
+        )}
       </View>
+
+      {/* In-Panel Reel Inspector & Video Preview Modal */}
+      {selectedReel ? (
+        <View style={adminStyles.modalOverlay}>
+          <View style={[adminStyles.modalBox, { maxWidth: 640 }]}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 12,
+                gap: 10,
+              }}
+            >
+              <Text style={[adminStyles.panelTitle, { marginBottom: 0, flex: 1 }]}>
+                Reel Details &amp; Preview
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setConfirmDeleteReel(false);
+                  setSelectedReel(null);
+                }}
+                style={adminStyles.smallBtn}
+              >
+                <X size={15} color="#FFFFFF" />
+                <Text style={adminStyles.smallBtnText}>Close</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={{ maxHeight: 520 }} showsVerticalScrollIndicator>
+              {/* Playable Video or Image Preview */}
+              <View
+                style={{
+                  borderRadius: 14,
+                  overflow: 'hidden',
+                  backgroundColor: '#050508',
+                  borderWidth: 1,
+                  borderColor: darkPalette.cardBorder,
+                  marginBottom: 14,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {selectedReel.mediaType === 'image' ? (
+                  <Image
+                    source={{ uri: selectedReel.videoUrl || selectedReel.thumbnailUrl }}
+                    style={{ width: '100%', height: 320 }}
+                    resizeMode="contain"
+                  />
+                ) : Platform.OS === 'web' ? (
+                  // @ts-ignore web HTML5 video player inside Admin Panel
+                  <video
+                    src={selectedReel.videoUrl}
+                    poster={selectedReel.thumbnailUrl || undefined}
+                    controls
+                    playsInline
+                    style={{
+                      width: '100%',
+                      maxHeight: 340,
+                      backgroundColor: '#050508',
+                      display: 'block',
+                    }}
+                  />
+                ) : (
+                  <View style={{ width: '100%', alignItems: 'center', paddingVertical: 14 }}>
+                    {selectedReel.thumbnailUrl ? (
+                      <Image
+                        source={{ uri: selectedReel.thumbnailUrl }}
+                        style={{ width: '100%', height: 220, marginBottom: 10 }}
+                        resizeMode="contain"
+                      />
+                    ) : null}
+                    <TouchableOpacity
+                      style={adminStyles.primarySmallBtn}
+                      onPress={() => selectedReel.videoUrl && void Linking.openURL(selectedReel.videoUrl)}
+                    >
+                      <Play size={13} color="#FFFFFF" />
+                      <Text style={adminStyles.smallBtnText}>Play Video</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+
+              {/* Title & Full Caption */}
+              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginBottom: 4 }}>
+                {selectedReel.title?.trim() || selectedReel.caption?.trim() || 'Untitled Moment'}
+              </Text>
+              {selectedReel.caption?.trim() ? (
+                <Text style={{ color: '#CBD5E1', fontSize: 13.5, lineHeight: 20, marginBottom: 10 }}>
+                  {selectedReel.caption}
+                </Text>
+              ) : (
+                <Text style={{ color: darkPalette.textMuted, fontSize: 12.5, marginBottom: 10 }}>
+                  No caption provided.
+                </Text>
+              )}
+
+              {/* Metrics Chips */}
+              <View style={[adminStyles.statsGrid, { marginBottom: 12 }]}>
+                <View style={adminStyles.statCard}>
+                  <Text style={adminStyles.statLabel}>Views</Text>
+                  <Text style={adminStyles.statValue}>{selectedReel.viewCount ?? 0}</Text>
+                </View>
+                <View style={adminStyles.statCard}>
+                  <Text style={adminStyles.statLabel}>Likes</Text>
+                  <Text style={adminStyles.statValue}>{selectedReel.likeCount ?? 0}</Text>
+                </View>
+                <View style={adminStyles.statCard}>
+                  <Text style={adminStyles.statLabel}>Video Replies</Text>
+                  <Text style={adminStyles.statValue}>{selectedReel.replyCount ?? 0}</Text>
+                </View>
+                <View style={adminStyles.statCard}>
+                  <Text style={adminStyles.statLabel}>Shares</Text>
+                  <Text style={adminStyles.statValue}>{selectedReel.shareCount ?? 0}</Text>
+                </View>
+              </View>
+
+              {/* Metadata */}
+              <View
+                style={{
+                  backgroundColor: 'rgba(255,255,255,0.04)',
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: darkPalette.cardBorder,
+                  padding: 12,
+                  marginBottom: 14,
+                  gap: 6,
+                }}
+              >
+                <Text style={adminStyles.itemSub}>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Reel ID: </Text>
+                  {selectedReel.id}
+                </Text>
+                <Text style={adminStyles.itemSub}>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Posted: </Text>
+                  {selectedReel.createdAt ? new Date(selectedReel.createdAt).toLocaleString() : '—'}
+                </Text>
+                <Text style={adminStyles.itemSub}>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Status: </Text>
+                  {selectedReel.status || 'published'} •{' '}
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Audience: </Text>
+                  {selectedReel.audience || 'public'}
+                </Text>
+                <Text style={adminStyles.itemSub}>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Category: </Text>
+                  {selectedReel.category || 'General'} •{' '}
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Duration: </Text>
+                  {selectedReel.duration ? `${Math.round(Number(selectedReel.duration))}s` : '—'}
+                  {selectedReel.locationName ? ` • ${selectedReel.locationName}` : ''}
+                </Text>
+                <Text style={adminStyles.itemSub}>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Comments: </Text>
+                  {selectedReel._count?.comments ?? selectedReel.commentCount ?? 0} •{' '}
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Saves: </Text>
+                  {selectedReel._count?.saves ?? 0}
+                </Text>
+              </View>
+
+              {/* Creator Identity Card */}
+              <View
+                style={{
+                  backgroundColor: 'rgba(255,255,255,0.04)',
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: darkPalette.cardBorder,
+                  padding: 12,
+                  marginBottom: 14,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 180 }}>
+                  {selectedReel.user?.profile?.avatarUrl ? (
+                    <Image
+                      source={{ uri: selectedReel.user.profile.avatarUrl }}
+                      style={adminStyles.avatar}
+                    />
+                  ) : (
+                    <View
+                      style={[
+                        adminStyles.avatar,
+                        { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(224,40,125,0.18)' },
+                      ]}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontWeight: '800' }}>
+                        {(selectedReel.user?.fullName || selectedReel.user?.username || '?')
+                          .charAt(0)
+                          .toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={adminStyles.itemTitle}>
+                      {selectedReel.user?.fullName || selectedReel.user?.username || 'Creator'}
+                    </Text>
+                    <Text style={adminStyles.itemSub}>
+                      @{selectedReel.user?.username || 'creator'}
+                      {selectedReel.user?.email ? ` • ${selectedReel.user.email}` : ''}
+                    </Text>
+                    <Text style={adminStyles.itemSub}>
+                      Account status: {selectedReel.user?.status || 'active'}
+                    </Text>
+                  </View>
+                </View>
+
+                {onInspectUser && selectedReel.user?.id ? (
+                  <TouchableOpacity
+                    style={adminStyles.primarySmallBtn}
+                    onPress={() => {
+                      const uid = selectedReel.user.id;
+                      setSelectedReel(null);
+                      setConfirmDeleteReel(false);
+                      onInspectUser(uid);
+                    }}
+                  >
+                    <User size={13} color="#FFFFFF" />
+                    <Text style={adminStyles.smallBtnText}>Open User Ledger</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+
+              {/* Delete Reel Controls */}
+              {confirmDeleteReel ? (
+                <View
+                  style={{
+                    backgroundColor: 'rgba(239,68,68,0.14)',
+                    borderColor: 'rgba(239,68,68,0.4)',
+                    borderWidth: 1,
+                    borderRadius: 12,
+                    padding: 12,
+                  }}
+                >
+                  <Text style={{ color: '#FCA5A5', fontSize: 13, fontWeight: '700', marginBottom: 10 }}>
+                    Permanently delete this Reel and its video file from storage?
+                  </Text>
+                  <View style={adminStyles.actionRow}>
+                    <TouchableOpacity
+                      disabled={deletingReel}
+                      style={adminStyles.smallBtn}
+                      onPress={() => setConfirmDeleteReel(false)}
+                    >
+                      <Text style={adminStyles.smallBtnText}>Cancel</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      disabled={deletingReel}
+                      style={[adminStyles.primarySmallBtn, { backgroundColor: '#EF4444' }]}
+                      onPress={async () => {
+                        setDeletingReel(true);
+                        try {
+                          await adminApi.deleteVideo(selectedReel.id);
+                          setTopReels((prev) => prev.filter((item) => item.id !== selectedReel.id));
+                          setSelectedReel(null);
+                          setConfirmDeleteReel(false);
+                          setExportNotice('Reel deleted permanently from database and storage.');
+                          setTimeout(() => setExportNotice(''), 3500);
+                        } catch {
+                          setExportNotice('Failed to delete Reel.');
+                        } finally {
+                          setDeletingReel(false);
+                        }
+                      }}
+                    >
+                      {deletingReel ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Trash2 size={13} color="#FFFFFF" />
+                      )}
+                      <Text style={adminStyles.smallBtnText}>
+                        {deletingReel ? 'Deleting...' : 'Confirm Delete'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+                  <TouchableOpacity
+                    style={[
+                      adminStyles.smallBtn,
+                      {
+                        backgroundColor: 'rgba(239,68,68,0.14)',
+                        borderColor: 'rgba(239,68,68,0.38)',
+                      },
+                    ]}
+                    onPress={() => setConfirmDeleteReel(true)}
+                  >
+                    <Trash2 size={13} color="#F87171" />
+                    <Text style={[adminStyles.smallBtnText, { color: '#F87171' }]}>Delete Reel</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 };

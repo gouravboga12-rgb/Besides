@@ -2213,14 +2213,32 @@ router.get('/analytics', requireAdmin, async (req: Request, res: Response) => {
         take: 5,
         select: {
           id: true,
+          title: true,
           caption: true,
+          videoUrl: true,
           thumbnailUrl: true,
+          mediaType: true,
+          duration: true,
+          category: true,
+          status: true,
+          audience: true,
+          locationName: true,
           viewCount: true,
           likeCount: true,
           commentCount: true,
           shareCount: true,
           createdAt: true,
-          user: { select: { username: true, fullName: true } },
+          user: {
+            select: {
+              id: true,
+              username: true,
+              fullName: true,
+              email: true,
+              status: true,
+              profile: { select: { avatarUrl: true } },
+            },
+          },
+          _count: { select: { comments: true, likes: true, saves: true } },
         },
       }),
       prisma.user.findMany({
@@ -2230,7 +2248,10 @@ router.get('/analytics', requireAdmin, async (req: Request, res: Response) => {
           id: true,
           username: true,
           fullName: true,
+          email: true,
+          status: true,
           followerCount: true,
+          profile: { select: { avatarUrl: true } },
           videos: {
             where: { status: { not: 'removed' }, ...(createdFilter ? { createdAt: createdFilter } : {}) },
             select: { viewCount: true, likeCount: true },
@@ -2289,6 +2310,9 @@ router.get('/analytics', requireAdmin, async (req: Request, res: Response) => {
         id: c.id,
         username: c.username,
         fullName: c.fullName,
+        email: c.email,
+        status: c.status,
+        avatarUrl: c.profile?.avatarUrl || null,
         followerCount: c.followerCount,
         reelsInPeriod: c.videos.length,
         viewsInPeriod: c.videos.reduce((s, v) => s + (v.viewCount || 0), 0),
@@ -2296,6 +2320,25 @@ router.get('/analytics', requireAdmin, async (req: Request, res: Response) => {
       }))
       .sort((a, b) => b.viewsInPeriod - a.viewsInPeriod || b.followerCount - a.followerCount)
       .slice(0, 5);
+
+    const topReelIds = topReels.map((r) => r.id);
+    const replyCountsByVideo = new Map<string, number>();
+    if (topReelIds.length > 0) {
+      const commentReplyCounts = await prisma.comment.findMany({
+        where: { videoId: { in: topReelIds } },
+        select: { videoId: true, _count: { select: { videoReplies: true } } },
+      });
+      for (const row of commentReplyCounts) {
+        replyCountsByVideo.set(
+          row.videoId,
+          (replyCountsByVideo.get(row.videoId) || 0) + (row._count.videoReplies || 0)
+        );
+      }
+    }
+    const enrichedTopReels = topReels.map((r) => ({
+      ...r,
+      replyCount: replyCountsByVideo.get(r.id) || 0,
+    }));
 
     const completionRate = impressions > 0 ? Math.round((completions / impressions) * 1000) / 10 : 0;
     const skipRate = impressions > 0 ? Math.round((skips / impressions) * 1000) / 10 : 0;
@@ -2328,7 +2371,7 @@ router.get('/analytics', requireAdmin, async (req: Request, res: Response) => {
         skipRate,
       },
       dailySeries,
-      topReels,
+      topReels: enrichedTopReels,
       modelRuns,
       topCreators,
     });
