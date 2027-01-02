@@ -29,6 +29,7 @@ import { initRecommendationIndexes } from './services/recommendation.service';
 import { syncAllFollowCounters } from './services/follow.service';
 import { ensureDefaultPlatformConfigs, getCachedAppConfig } from './services/configCache';
 import { rewriteS3UrlsDeep } from './utils/s3';
+import { parseLegalSections, resolveLegalContent } from './utils/defaultLegalContent';
 
 dotenv.config();
 
@@ -89,42 +90,155 @@ const escapeHtml = (input: string) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const renderLegalPage = (title: string, content: string, updatedAt: string | null) => {
+const renderLegalBodyHtml = (body: string) => {
+  const blocks = String(body || '')
+    .replace(/\r\n/g, '\n')
+    .split(/\n{2,}/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+
+  return blocks
+    .map((block) => {
+      const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+      const bulletLines = lines.filter((l) => /^[-•]\s+/.test(l));
+      if (bulletLines.length === lines.length && bulletLines.length > 0) {
+        const items = bulletLines
+          .map((l) => `<li>${escapeHtml(l.replace(/^[-•]\s+/, ''))}</li>`)
+          .join('');
+        return `<ul class="legal-list">${items}</ul>`;
+      }
+      // Mixed paragraph + bullets inside a single block
+      const out: string[] = [];
+      let listBuf: string[] = [];
+      const flushList = () => {
+        if (listBuf.length > 0) {
+          out.push(`<ul class="legal-list">${listBuf.map((li) => `<li>${escapeHtml(li)}</li>`).join('')}</ul>`);
+          listBuf = [];
+        }
+      };
+      for (const line of lines) {
+        if (/^[-•]\s+/.test(line)) {
+          listBuf.push(line.replace(/^[-•]\s+/, ''));
+        } else {
+          flushList();
+          out.push(`<p>${escapeHtml(line)}</p>`);
+        }
+      }
+      flushList();
+      return out.join('');
+    })
+    .join('');
+};
+
+const renderLegalPage = (
+  activeKey: 'terms' | 'privacy',
+  title: string,
+  subtitle: string,
+  content: string,
+  updatedAt: string | null
+) => {
   const safeTitle = escapeHtml(title);
-  const safeBody = escapeHtml(content).replace(/\n/g, '<br/>');
+  const safeSubtitle = escapeHtml(subtitle);
+  const sections = parseLegalSections(content);
+  const sectionsHtml = sections
+    .map(
+      (sec, idx) => `
+      <section class="legal-section">
+        <h2><span class="sec-num">${idx + 1}</span><span>${escapeHtml(sec.heading)}</span></h2>
+        ${renderLegalBodyHtml(sec.body)}
+      </section>`
+    )
+    .join('');
+
   const updatedText = updatedAt
     ? `Last updated: ${new Date(updatedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}`
     : 'Published by Besides';
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${safeTitle} — Besides</title>
+  <link rel="icon" type="image/png" href="/site/assets/logo.png" />
   <style>
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0B0616; color: #F1F5F9; line-height: 1.7; }
-    .wrap { max-width: 820px; margin: 0 auto; padding: 48px 24px 80px; }
-    .brand { display: inline-flex; align-items: center; gap: 10px; color: #FF2E93; font-weight: 800; font-size: 18px; letter-spacing: 0.5px; text-decoration: none; margin-bottom: 24px; }
-    .card { background: #160D2A; border: 1px solid #2D1F4D; border-radius: 18px; padding: 32px; }
-    h1 { margin: 0 0 8px; font-size: 28px; color: #FFFFFF; }
-    .meta { font-size: 13px; color: #94A3B8; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #2D1F4D; }
-    .content { font-size: 15px; color: #E2E8F0; white-space: pre-wrap; word-break: break-word; }
-    .footer { margin-top: 28px; font-size: 13px; color: #64748B; text-align: center; }
-    a { color: #00F0FF; }
+    :root { --pink: #E0287D; --violet: #7C3AED; --dark: #0B0718; --bg: #F8FAFC; --text: #0F172A; --muted: #475569; --border: #E2E8F0; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; -webkit-font-smoothing: antialiased; }
+    a { color: inherit; text-decoration: none; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    .navbar { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,0.92); backdrop-filter: blur(12px); border-bottom: 1px solid rgba(226,232,240,0.85); }
+    .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 68px; gap: 16px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 900; font-size: 19px; color: var(--text); }
+    .brand img { width: 32px; height: 32px; border-radius: 9px; object-fit: cover; }
+    .nav-links { display: flex; align-items: center; gap: 6px; }
+    .nav-link { padding: 7px 13px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--muted); }
+    .nav-link:hover { background: #F1F5F9; color: var(--text); }
+    .btn-cta { padding: 9px 16px; border-radius: 11px; background: linear-gradient(135deg, var(--pink), var(--violet)); color: #fff; font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+    .hero { background: linear-gradient(180deg, rgba(11,7,24,0.82), rgba(11,7,24,0.9)), url('/site/assets/hero-bg.jpg') center/cover no-repeat, var(--dark); color: #fff; padding: 54px 0 58px; text-align: center; }
+    .hero h1 { margin: 0 auto 10px; font-size: clamp(28px, 4vw, 40px); font-weight: 900; letter-spacing: -0.7px; }
+    .hero p { margin: 0 auto 18px; max-width: 600px; color: #CBD5E1; font-size: 15.5px; }
+    .updated-pill { display: inline-block; padding: 5px 13px; border-radius: 999px; background: rgba(124,58,237,0.22); border: 1px solid rgba(167,139,250,0.35); color: #E9D5FF; font-size: 12.5px; font-weight: 700; margin-bottom: 18px; }
+    .switcher { display: inline-flex; gap: 6px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); padding: 5px; border-radius: 999px; }
+    .switch-tab { padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #CBD5E1; }
+    .switch-tab.active { background: linear-gradient(135deg, var(--pink), var(--violet)); color: #fff; }
+    .doc-wrap { max-width: 860px; margin: -28px auto 72px; padding: 0 20px; position: relative; z-index: 2; }
+    .doc-card { background: #fff; border: 1px solid var(--border); border-radius: 22px; padding: 36px 38px; box-shadow: 0 18px 46px rgba(15,23,42,0.07); }
+    .legal-section { padding: 20px 0; border-bottom: 1px solid #F1F5F9; }
+    .legal-section:first-child { padding-top: 0; }
+    .legal-section:last-child { border-bottom: none; padding-bottom: 0; }
+    .legal-section h2 { display: flex; align-items: center; gap: 11px; margin: 0 0 10px; font-size: 19px; font-weight: 800; color: var(--text); }
+    .sec-num { width: 26px; height: 26px; border-radius: 8px; background: rgba(224,40,125,0.1); color: var(--pink); font-size: 12.5px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .legal-section p { margin: 0 0 10px; color: #334155; font-size: 15px; }
+    .legal-section p:last-child { margin-bottom: 0; }
+    .legal-list { margin: 8px 0 10px; padding-left: 20px; color: #334155; font-size: 14.8px; }
+    .legal-list li { margin-bottom: 6px; }
+    .footer { background: var(--dark); color: #94A3B8; padding: 34px 0; font-size: 13.5px; }
+    .footer-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
+    .footer a:hover { color: #fff; }
+    @media (max-width: 720px) { .nav-links { display: none; } .doc-card { padding: 24px 20px; } }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <a href="https://besides.co.in" class="brand">BESIDES</a>
-    <div class="card">
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="/site/"><img src="/site/assets/logo.png" alt="Besides" /><span>Besides</span></a>
+      <nav class="nav-links">
+        <a class="nav-link" href="/site/">Home</a>
+        <a class="nav-link" href="/site/features">Features</a>
+        <a class="nav-link" href="/site/screenshots">Screenshots</a>
+        <a class="nav-link" href="/site/about">About</a>
+        <a class="nav-link" href="/site/contact">Contact</a>
+      </nav>
+      <a class="btn-cta" href="https://besides.co.in">Open Web App</a>
+    </div>
+  </header>
+  <section class="hero">
+    <div class="container">
+      <div class="updated-pill">${escapeHtml(updatedText)}</div>
       <h1>${safeTitle}</h1>
-      <div class="meta">${escapeHtml(updatedText)}</div>
-      <div class="content">${safeBody}</div>
+      <p>${safeSubtitle}</p>
+      <div class="switcher">
+        <a class="switch-tab ${activeKey === 'terms' ? 'active' : ''}" href="/terms">Terms &amp; Conditions</a>
+        <a class="switch-tab ${activeKey === 'privacy' ? 'active' : ''}" href="/privacy">Privacy Policy</a>
+      </div>
     </div>
-    <div class="footer">
-      <a href="/terms">Terms of Service</a> &nbsp;•&nbsp; <a href="/privacy">Privacy Policy</a> &nbsp;•&nbsp; <a href="https://besides.co.in">Back to Besides</a>
+  </section>
+  <main class="doc-wrap">
+    <div class="doc-card">${sectionsHtml}</div>
+  </main>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>&copy; ${new Date().getFullYear()} Besides. All rights reserved.</span>
+      <div class="footer-links">
+        <a href="/site/">Home</a>
+        <a href="/terms">Terms &amp; Conditions</a>
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/site/contact">Contact</a>
+      </div>
     </div>
-  </div>
+  </footer>
 </body>
 </html>`;
 };
@@ -132,26 +246,38 @@ const renderLegalPage = (title: string, content: string, updatedAt: string | nul
 app.get('/terms', async (_req, res) => {
   try {
     const cfg = await getCachedAppConfig();
-    const content =
-      cfg.platform.termsOfServiceContent?.trim() ||
-      'Welcome to Besides. By using our mobile application or website (https://besides.co.in), you agree to follow our community guidelines, respect intellectual property, and refrain from posting harmful, abusive, or unlawful content.\n\nWe reserve the right to moderate content, restrict messaging, or suspend accounts that violate these terms. For support or enquiries, contact us through the Besides app.';
+    const { terms } = resolveLegalContent(cfg.platform);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
-    return res.send(renderLegalPage('Terms of Service', content, cfg.platform.updatedAt));
+    return res.send(
+      renderLegalPage(
+        'terms',
+        'Terms & Conditions',
+        'Clear rules and guidelines for using the Besides app and website.',
+        terms,
+        cfg.platform.updatedAt
+      )
+    );
   } catch {
-    return res.status(500).send('Unable to load Terms of Service.');
+    return res.status(500).send('Unable to load Terms & Conditions.');
   }
 });
 
 app.get('/privacy', async (_req, res) => {
   try {
     const cfg = await getCachedAppConfig();
-    const content =
-      cfg.platform.privacyPolicyContent?.trim() ||
-      'Besides values your privacy. We collect only the information required to operate your account, deliver Reels, video replies, direct messages, and optional location-based discovery.\n\nPrivate messages and uploaded media are protected using encrypted transport and access controls. You may request account or data deletion at any time in your Settings screen inside the Besides app.';
+    const { privacy } = resolveLegalContent(cfg.platform);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
-    return res.send(renderLegalPage('Privacy Policy', content, cfg.platform.updatedAt));
+    return res.send(
+      renderLegalPage(
+        'privacy',
+        'Privacy Policy',
+        'How Besides collects, protects, and lets you control your personal information.',
+        privacy,
+        cfg.platform.updatedAt
+      )
+    );
   } catch {
     return res.status(500).send('Unable to load Privacy Policy.');
   }

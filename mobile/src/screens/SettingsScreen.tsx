@@ -31,10 +31,19 @@ import {
   Moon,
   Trash2,
   X,
+  FileText,
+  BookOpen,
+  ExternalLink,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import api, { fetchMyInterests, updateAccountPrivacy, updateMyInterests } from '../services/api';
+import api, {
+  fetchMyInterests,
+  fetchPublicLegal,
+  PublicLegalPayload,
+  updateAccountPrivacy,
+  updateMyInterests,
+} from '../services/api';
 import { chatApi } from '../services/chatApi';
 
 interface SettingsScreenProps {
@@ -83,6 +92,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
 
   // About Besides Modal
   const [showAboutModal, setShowAboutModal] = useState(false);
+
+  // In-app Legal Reader Modal (Terms & Conditions, Privacy Policy, Community Guidelines)
+  const [legalDocKey, setLegalDocKey] = useState<'terms' | 'privacy' | 'guidelines' | null>(null);
+  const [legalPayload, setLegalPayload] = useState<PublicLegalPayload | null>(null);
+  const [loadingLegal, setLoadingLegal] = useState(false);
+
+  const openLegalDoc = async (key: 'terms' | 'privacy' | 'guidelines') => {
+    setLegalDocKey(key);
+    setLoadingLegal(true);
+    const data = await fetchPublicLegal();
+    if (data) setLegalPayload(data);
+    setLoadingLegal(false);
+  };
 
   // Interests & Categories Modal
   const INTEREST_OPTIONS = [
@@ -447,6 +469,42 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
           <ChevronRight size={18} color={colors.textSecondary} />
         </TouchableOpacity>
 
+        {/* Legal & Policies Section */}
+        <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>Legal &amp; Policies</Text>
+
+        <TouchableOpacity
+          style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}
+          onPress={() => void openLegalDoc('terms')}
+        >
+          <View style={styles.iconLabelRow}>
+            <FileText size={18} color={colors.text} style={styles.rowIcon} />
+            <Text style={[styles.rowLabel, { color: colors.text }]}>Terms &amp; Conditions</Text>
+          </View>
+          <ChevronRight size={18} color={colors.textSecondary} />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}
+          onPress={() => void openLegalDoc('privacy')}
+        >
+          <View style={styles.iconLabelRow}>
+            <Shield size={18} color={colors.text} style={styles.rowIcon} />
+            <Text style={[styles.rowLabel, { color: colors.text }]}>Privacy Policy</Text>
+          </View>
+          <ChevronRight size={18} color={colors.textSecondary} />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}
+          onPress={() => void openLegalDoc('guidelines')}
+        >
+          <View style={styles.iconLabelRow}>
+            <BookOpen size={18} color={colors.text} style={styles.rowIcon} />
+            <Text style={[styles.rowLabel, { color: colors.text }]}>Community Guidelines</Text>
+          </View>
+          <ChevronRight size={18} color={colors.textSecondary} />
+        </TouchableOpacity>
+
         <TouchableOpacity
           style={[styles.settingRow, { borderBottomColor: colors.cardBorder }]}
           onPress={() => setShowAboutModal(true)}
@@ -456,7 +514,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
             <Text style={[styles.rowLabel, { color: colors.text }]}>About Besides</Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={[styles.versionText, { color: colors.textMuted, marginRight: 4 }]}>v1.0.0</Text>
+            <Text style={[styles.versionText, { color: colors.textMuted, marginRight: 4 }]}>v1.1.0</Text>
             <ChevronRight size={18} color={colors.textSecondary} />
           </View>
         </TouchableOpacity>
@@ -741,10 +799,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
               Besides — Social Video &amp; Nearby Discovery
             </Text>
             <Text style={{ color: colors.textMuted, fontSize: 12.5, marginBottom: 12 }}>
-              Version 1.0.0
+              Version 1.1.0
             </Text>
             <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 10 }}>
-              Share Moments, react with 60-second Video Replies, connect via real-time Chat, and discover creators nearby with privacy-first randomized locations.
+              Share Moments, react with Video Replies, connect via real-time Chat, and discover creators nearby with privacy-first randomized locations.
             </Text>
             <Text style={{ color: colors.textSecondary, fontSize: 12.5, lineHeight: 18, marginBottom: 14 }}>
               • Privacy: Your exact GPS is only shown to you; others see a randomized nearby offset when Location Visibility is enabled.{'\n'}
@@ -753,25 +811,190 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onLogout
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <TouchableOpacity
                 onPress={() => {
-                  const url = 'https://besides.co.in/terms';
-                  if (typeof window !== 'undefined' && window.open) window.open(url, '_blank', 'noopener,noreferrer');
-                  else void Linking.openURL(url);
+                  setShowAboutModal(false);
+                  void openLegalDoc('terms');
                 }}
                 style={{ flex: 1, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.cardBorder, alignItems: 'center' }}
               >
-                <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '700' }}>Terms of Service</Text>
+                <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '700' }}>Terms &amp; Conditions</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => {
-                  const url = 'https://besides.co.in/privacy';
-                  if (typeof window !== 'undefined' && window.open) window.open(url, '_blank', 'noopener,noreferrer');
-                  else void Linking.openURL(url);
+                  setShowAboutModal(false);
+                  void openLegalDoc('privacy');
                 }}
                 style={{ flex: 1, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.cardBorder, alignItems: 'center' }}
               >
                 <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '700' }}>Privacy Policy</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </MobileModal>
+
+      {/* In-App Dynamic Legal Reader Modal */}
+      <MobileModal
+        visible={Boolean(legalDocKey)}
+        transparent
+        statusBarTranslucent
+        animationType="slide"
+        onRequestClose={() => setLegalDocKey(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.modalSheet,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.cardBorder,
+                maxHeight: '86%',
+              },
+            ]}
+          >
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text, flex: 1, marginRight: 8 }]}>
+                {legalDocKey === 'terms'
+                  ? 'Terms & Conditions'
+                  : legalDocKey === 'privacy'
+                    ? 'Privacy Policy'
+                    : 'Community Guidelines'}
+              </Text>
+              <TouchableOpacity onPress={() => setLegalDocKey(null)}>
+                <X size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            {legalPayload?.updatedAt ? (
+              <Text style={{ color: colors.textMuted, fontSize: 11.5, marginBottom: 10 }}>
+                Last updated:{' '}
+                {new Date(legalPayload.updatedAt).toLocaleDateString('en-US', {
+                  year: 'numeric',
+                  month: 'long',
+                  day: 'numeric',
+                })}
+              </Text>
+            ) : null}
+
+            {loadingLegal && !legalPayload ? (
+              <View style={{ paddingVertical: 40, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color={colors.primary} />
+                <Text style={{ color: colors.textSecondary, fontSize: 12.5, marginTop: 10 }}>
+                  Loading latest policy...
+                </Text>
+              </View>
+            ) : (
+              <ScrollView
+                style={{ maxHeight: 420 }}
+                contentContainerStyle={{ paddingBottom: 14 }}
+                showsVerticalScrollIndicator
+              >
+                {(() => {
+                  const raw =
+                    legalDocKey === 'terms'
+                      ? legalPayload?.terms || ''
+                      : legalDocKey === 'privacy'
+                        ? legalPayload?.privacy || ''
+                        : legalPayload?.guidelines || '';
+                  if (!raw.trim()) {
+                    return (
+                      <Text style={{ color: colors.textSecondary, fontSize: 13.5, lineHeight: 20 }}>
+                        Unable to load policy right now. Please check your connection or visit besides.co.in.
+                      </Text>
+                    );
+                  }
+                  const parts = raw.replace(/\r\n/g, '\n').trim().split(/\n(?=##\s+)/);
+                  return parts.map((part, idx) => {
+                    const trimmed = part.trim();
+                    const hasHeading = trimmed.startsWith('## ');
+                    const nl = trimmed.indexOf('\n');
+                    const heading = hasHeading
+                      ? nl === -1
+                        ? trimmed.slice(3).trim()
+                        : trimmed.slice(3, nl).trim()
+                      : 'Overview';
+                    const body = hasHeading
+                      ? nl === -1
+                        ? ''
+                        : trimmed.slice(nl + 1).trim()
+                      : trimmed;
+                    return (
+                      <View
+                        key={idx}
+                        style={{
+                          paddingVertical: 10,
+                          borderBottomWidth: idx === parts.length - 1 ? 0 : 0.5,
+                          borderBottomColor: colors.cardBorder,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: colors.text,
+                            fontSize: 14.5,
+                            fontWeight: '800',
+                            marginBottom: 6,
+                          }}
+                        >
+                          {idx + 1}. {heading}
+                        </Text>
+                        {body
+                          .split('\n')
+                          .map((l) => l.trim())
+                          .filter(Boolean)
+                          .map((line, li) => {
+                            const isBullet = /^[-•]\s+/.test(line);
+                            return (
+                              <Text
+                                key={li}
+                                style={{
+                                  color: colors.textSecondary,
+                                  fontSize: 13,
+                                  lineHeight: 19.5,
+                                  marginBottom: 4,
+                                  paddingLeft: isBullet ? 10 : 0,
+                                }}
+                              >
+                                {isBullet ? `•  ${line.replace(/^[-•]\s+/, '')}` : line}
+                              </Text>
+                            );
+                          })}
+                      </View>
+                    );
+                  });
+                })()}
+              </ScrollView>
+            )}
+
+            {legalDocKey === 'terms' || legalDocKey === 'privacy' ? (
+              <TouchableOpacity
+                onPress={() => {
+                  const url =
+                    legalDocKey === 'terms'
+                      ? 'https://besides.co.in/terms'
+                      : 'https://besides.co.in/privacy';
+                  if (typeof window !== 'undefined' && window.open) {
+                    window.open(url, '_blank', 'noopener,noreferrer');
+                  } else {
+                    void Linking.openURL(url);
+                  }
+                }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  marginTop: 10,
+                  paddingVertical: 11,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: colors.cardBorder,
+                }}
+              >
+                <ExternalLink size={14} color={colors.primary} />
+                <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700' }}>
+                  Open on Web
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
       </MobileModal>

@@ -12,6 +12,11 @@ import {
   invalidateAppConfigCache,
   invalidateUserAuthCache,
 } from '../services/configCache';
+import {
+  DEFAULT_TERMS_AND_CONDITIONS,
+  DEFAULT_PRIVACY_POLICY,
+  DEFAULT_COMMUNITY_GUIDELINES,
+} from '../utils/defaultLegalContent';
 
 const router = Router();
 
@@ -1239,6 +1244,11 @@ router.get('/settings', requireAdmin, async (_req: Request, res: Response) => {
     return res.json({
       success: true,
       settings: config.platform,
+      defaults: {
+        termsOfServiceContent: DEFAULT_TERMS_AND_CONDITIONS,
+        privacyPolicyContent: DEFAULT_PRIVACY_POLICY,
+        communityGuidelines: DEFAULT_COMMUNITY_GUIDELINES,
+      },
       system: {
         dbStatus: 'Healthy',
         dbLatencyMs,

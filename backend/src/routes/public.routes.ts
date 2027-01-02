@@ -1,6 +1,8 @@
 import { Router, Request, Response } from 'express';
 import prisma from '../prisma';
 import { createSmtpTransporter, isSmtpConfigured } from '../utils/mailer';
+import { getCachedAppConfig } from '../services/configCache';
+import { resolveLegalContent } from '../utils/defaultLegalContent';
 
 const router = Router();
 
@@ -293,6 +295,24 @@ router.post('/contact', async (req: Request, res: Response) => {
       success: true,
       enquiryId: saved.id,
       message: 'Message received! Our team will get back to you soon.',
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// GET /api/public/legal — serves live Terms & Conditions, Privacy Policy & Community Guidelines
+router.get('/legal', async (_req: Request, res: Response) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const cfg = await getCachedAppConfig();
+    const resolved = resolveLegalContent(cfg.platform);
+    return res.json({
+      success: true,
+      legal: {
+        ...resolved,
+        updatedAt: cfg.platform.updatedAt || new Date().toISOString(),
+      },
     });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });

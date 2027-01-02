@@ -29,6 +29,10 @@ import {
   MessageSquare,
   Upload,
   RotateCcw,
+  ArrowUp,
+  ArrowDown,
+  Eye,
+  Edit3,
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { adminStyles, statusColors } from './adminStyles';
@@ -1294,128 +1298,466 @@ export const AdminStaffView: React.FC<{
 // ============================================================================
 // 13B. LEGAL & POLICIES (Dedicated Terms, Privacy Policy & Community Guidelines)
 // ============================================================================
+interface LegalSectionCard {
+  id: string;
+  heading: string;
+  body: string;
+}
+
+function parseLegalSectionsClient(raw: string): LegalSectionCard[] {
+  const text = String(raw || '').replace(/\r\n/g, '\n').trim();
+  if (!text) return [];
+  const parts = text.split(/\n(?=##\s+)/);
+  const out: LegalSectionCard[] = [];
+  parts.forEach((part, idx) => {
+    const trimmed = part.trim();
+    if (!trimmed) return;
+    if (trimmed.startsWith('## ')) {
+      const nl = trimmed.indexOf('\n');
+      if (nl === -1) {
+        out.push({ id: `sec_${idx}_${Date.now()}`, heading: trimmed.slice(3).trim(), body: '' });
+      } else {
+        out.push({
+          id: `sec_${idx}_${Date.now()}`,
+          heading: trimmed.slice(3, nl).trim(),
+          body: trimmed.slice(nl + 1).trim(),
+        });
+      }
+    } else {
+      out.push({ id: `sec_${idx}_${Date.now()}`, heading: 'Overview', body: trimmed });
+    }
+  });
+  return out;
+}
+
+function serializeLegalSections(sections: LegalSectionCard[]): string {
+  return sections
+    .map((s) => {
+      const h = s.heading.trim() || 'Untitled Section';
+      const b = s.body.trim();
+      return b ? `## ${h}\n${b}` : `## ${h}`;
+    })
+    .join('\n\n');
+}
+
 export const LegalPoliciesView: React.FC = () => {
   const [tab, setTab] = useState<'terms' | 'privacy' | 'guidelines'>('terms');
-  const [termsText, setTermsText] = useState('');
-  const [privacyText, setPrivacyText] = useState('');
-  const [guidelinesText, setGuidelinesText] = useState('');
+  const [mode, setMode] = useState<'edit' | 'preview'>('edit');
+  const [termsSections, setTermsSections] = useState<LegalSectionCard[]>([]);
+  const [privacySections, setPrivacySections] = useState<LegalSectionCard[]>([]);
+  const [guidelinesSections, setGuidelinesSections] = useState<LegalSectionCard[]>([]);
+  const [defaultsMap, setDefaultsMap] = useState<{
+    terms: string;
+    privacy: string;
+    guidelines: string;
+  }>({ terms: '', privacy: '', guidelines: '' });
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const loadPolicies = async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await adminApi.getSettings();
+      const s = res?.settings || {};
+      const d = res?.defaults || {};
+      setDefaultsMap({
+        terms: d.termsOfServiceContent || '',
+        privacy: d.privacyPolicyContent || '',
+        guidelines: d.communityGuidelines || '',
+      });
+      const termsRaw = (s.termsOfServiceContent || '').trim() || d.termsOfServiceContent || '';
+      const privacyRaw = (s.privacyPolicyContent || '').trim() || d.privacyPolicyContent || '';
+      const guidelinesRaw = (s.communityGuidelines || '').trim() || d.communityGuidelines || '';
+      setTermsSections(parseLegalSectionsClient(termsRaw));
+      setPrivacySections(parseLegalSectionsClient(privacyRaw));
+      setGuidelinesSections(parseLegalSectionsClient(guidelinesRaw));
+      setUpdatedAt(s.updatedAt || null);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.message || 'Failed to load legal documents.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    adminApi
-      .getSettings()
-      .then((res) => {
-        const s = res?.settings;
-        if (s) {
-          setTermsText(s.termsOfServiceContent || '');
-          setPrivacyText(s.privacyPolicyContent || '');
-          setGuidelinesText(s.communityGuidelines || '');
-          setUpdatedAt(s.updatedAt || null);
-        }
-      })
-      .catch(() => {});
+    void loadPolicies();
   }, []);
 
+  const activeSections =
+    tab === 'terms' ? termsSections : tab === 'privacy' ? privacySections : guidelinesSections;
+  const setActiveSections = (updater: (prev: LegalSectionCard[]) => LegalSectionCard[]) => {
+    if (tab === 'terms') setTermsSections(updater);
+    else if (tab === 'privacy') setPrivacySections(updater);
+    else setGuidelinesSections(updater);
+  };
+
   const handleSave = async () => {
+    setSaving(true);
+    setErrorMsg('');
+    setSavedMsg('');
     try {
       await adminApi.updateSettings({
-        termsOfServiceContent: termsText,
-        privacyPolicyContent: privacyText,
-        communityGuidelines: guidelinesText,
+        termsOfServiceContent: serializeLegalSections(termsSections),
+        privacyPolicyContent: serializeLegalSections(privacySections),
+        communityGuidelines: serializeLegalSections(guidelinesSections),
       });
       setUpdatedAt(new Date().toISOString());
-      setSavedMsg('Saved! Public /terms & /privacy pages updated live.');
-    } catch {
-      setSavedMsg('Failed to save policies.');
+      setSavedMsg('Published live! Website (/terms, /privacy) & mobile app Settings updated immediately.');
+      setTimeout(() => setSavedMsg(''), 4000);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.message || 'Failed to save policies.');
+    } finally {
+      setSaving(false);
     }
-    setTimeout(() => setSavedMsg(''), 3000);
+  };
+
+  const handleResetDefault = () => {
+    const raw = defaultsMap[tab];
+    if (!raw) return;
+    setActiveSections(() => parseLegalSectionsClient(raw));
+    setSavedMsg('Default template loaded into editor — click "Save & Publish" to apply live.');
+    setTimeout(() => setSavedMsg(''), 3500);
+  };
+
+  const handleAddSection = () => {
+    setActiveSections((prev) => [
+      ...prev,
+      { id: `sec_new_${Date.now()}`, heading: 'New Section Title', body: '' },
+    ]);
+  };
+
+  const handleMoveSection = (index: number, delta: -1 | 1) => {
+    setActiveSections((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      const temp = copy[index];
+      copy[index] = copy[target];
+      copy[target] = temp;
+      return copy;
+    });
+  };
+
+  const handleRemoveSection = (index: number) => {
+    setActiveSections((prev) => prev.filter((_, i) => i !== index));
   };
 
   const openPublicPage = (path: string) => {
+    const url = `https://besides.co.in${path}`;
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      window.open(`https://besides.co.in${path}`, '_blank', 'noopener,noreferrer');
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else {
+      void Linking.openURL(url);
     }
   };
+
+  const tabMeta =
+    tab === 'terms'
+      ? {
+          title: 'Terms & Conditions',
+          where: 'Shown on Website Footer (/terms) and Mobile App → Settings → Terms & Conditions.',
+        }
+      : tab === 'privacy'
+        ? {
+            title: 'Privacy Policy',
+            where: 'Shown on Website Footer (/privacy) and Mobile App → Settings → Privacy Policy.',
+          }
+        : {
+            title: 'Community Guidelines',
+            where: 'Shown inside Mobile App → Settings → Community Guidelines.',
+          };
 
   return (
     <View>
       <View style={adminStyles.sectionHeader}>
-        <View style={{ flex: 1, minWidth: 200 }}>
-          <Text style={adminStyles.sectionTitle}>Legal & Policies</Text>
+        <View style={{ flex: 1, minWidth: 220 }}>
+          <Text style={adminStyles.sectionTitle}>Legal &amp; Policies</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Edit Terms & Conditions, Privacy Policy, and Community Guidelines. Served live on besides.co.in & in-app.
+            Easily edit each policy section-by-section. Updates go live on the website and mobile app immediately.
           </Text>
         </View>
         <View style={adminStyles.actionRow}>
           <TouchableOpacity style={adminStyles.smallBtn} onPress={() => openPublicPage('/terms')}>
-            <Globe size={13} color={darkPalette.accentCyan} />
-            <Text style={adminStyles.smallBtnText}>View /terms</Text>
+            <ExternalLink size={13} color={darkPalette.accentCyan} />
+            <Text style={adminStyles.smallBtnText}>Open /terms</Text>
           </TouchableOpacity>
           <TouchableOpacity style={adminStyles.smallBtn} onPress={() => openPublicPage('/privacy')}>
-            <Globe size={13} color={darkPalette.accentCyan} />
-            <Text style={adminStyles.smallBtnText}>View /privacy</Text>
+            <ExternalLink size={13} color={darkPalette.accentCyan} />
+            <Text style={adminStyles.smallBtnText}>Open /privacy</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={adminStyles.primarySmallBtn} onPress={handleSave}>
-            <CheckCircle2 size={14} color="#FFFFFF" />
-            <Text style={adminStyles.smallBtnText}>Save & Publish</Text>
+          <TouchableOpacity
+            disabled={saving}
+            style={[adminStyles.primarySmallBtn, saving && { opacity: 0.7 }]}
+            onPress={() => void handleSave()}
+          >
+            {saving ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <CheckCircle2 size={14} color="#FFFFFF" />
+            )}
+            <Text style={adminStyles.smallBtnText}>{saving ? 'Publishing...' : 'Save & Publish'}</Text>
           </TouchableOpacity>
         </View>
       </View>
 
       {savedMsg ? (
-        <View style={{ backgroundColor: 'rgba(16,185,129,0.16)', borderRadius: 10, padding: 10, marginBottom: 14 }}>
+        <View
+          style={{
+            backgroundColor: 'rgba(16,185,129,0.16)',
+            borderColor: 'rgba(16,185,129,0.35)',
+            borderWidth: 1,
+            borderRadius: 10,
+            padding: 11,
+            marginBottom: 14,
+          }}
+        >
           <Text style={{ color: '#6EE7B7', fontSize: 12.5, fontWeight: '700' }}>{savedMsg}</Text>
         </View>
       ) : null}
 
+      {errorMsg ? (
+        <View
+          style={{
+            backgroundColor: 'rgba(239,68,68,0.14)',
+            borderColor: 'rgba(239,68,68,0.38)',
+            borderWidth: 1,
+            borderRadius: 10,
+            padding: 11,
+            marginBottom: 14,
+          }}
+        >
+          <Text style={{ color: '#FCA5A5', fontSize: 12.5, fontWeight: '700' }}>{errorMsg}</Text>
+        </View>
+      ) : null}
+
+      {/* Document Tabs */}
       <View style={adminStyles.filterBar}>
         {([
-          { id: 'terms', label: 'Terms & Conditions' },
-          { id: 'privacy', label: 'Privacy Policy' },
-          { id: 'guidelines', label: 'Community Guidelines' },
+          { id: 'terms', label: `Terms & Conditions (${termsSections.length})` },
+          { id: 'privacy', label: `Privacy Policy (${privacySections.length})` },
+          { id: 'guidelines', label: `Community Guidelines (${guidelinesSections.length})` },
         ] as const).map((t) => (
           <TouchableOpacity
             key={t.id}
             onPress={() => setTab(t.id)}
             style={[adminStyles.chipBtn, tab === t.id && adminStyles.chipBtnActive]}
           >
-            <Text style={[adminStyles.chipText, tab === t.id && adminStyles.chipTextActive]}>{t.label}</Text>
+            <Text style={[adminStyles.chipText, tab === t.id && adminStyles.chipTextActive]}>
+              {t.label}
+            </Text>
           </TouchableOpacity>
         ))}
       </View>
 
+      {/* Info Banner + Mode Toggle */}
       <View style={adminStyles.panelCard}>
-        <Text style={adminStyles.panelTitle}>
-          {tab === 'terms'
-            ? 'Terms & Conditions (https://besides.co.in/terms)'
-            : tab === 'privacy'
-              ? 'Privacy Policy (https://besides.co.in/privacy)'
-              : 'Community Guidelines (In-App)'}
-        </Text>
-        <Text style={adminStyles.panelSubtitle}>
-          {updatedAt
-            ? `Last saved: ${new Date(updatedAt).toLocaleString()}`
-            : 'Changes immediately update both the website legal pages and mobile app.'}
-        </Text>
-
-        <TextInput
-          style={[adminStyles.textInputBox, { minHeight: 280, textAlignVertical: 'top', lineHeight: 22 }]}
-          multiline
-          placeholder={
-            tab === 'terms'
-              ? 'Write your full Terms & Conditions here...'
-              : tab === 'privacy'
-                ? 'Write your full Privacy Policy here...'
-                : 'Write your Community Guidelines here...'
-          }
-          placeholderTextColor={darkPalette.textMuted}
-          value={tab === 'terms' ? termsText : tab === 'privacy' ? privacyText : guidelinesText}
-          onChangeText={
-            tab === 'terms' ? setTermsText : tab === 'privacy' ? setPrivacyText : setGuidelinesText
-          }
-        />
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 220 }}>
+            <Text style={adminStyles.panelTitle}>{tabMeta.title}</Text>
+            <Text style={[adminStyles.panelSubtitle, { marginBottom: 0 }]}>
+              {tabMeta.where}
+              {updatedAt ? `  •  Last saved: ${new Date(updatedAt).toLocaleString()}` : ''}
+            </Text>
+          </View>
+          <View style={adminStyles.actionRow}>
+            <TouchableOpacity
+              style={[adminStyles.chipBtn, mode === 'edit' && adminStyles.chipBtnActive]}
+              onPress={() => setMode('edit')}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <Edit3 size={12} color={mode === 'edit' ? '#FFFFFF' : darkPalette.textSecondary} />
+                <Text style={[adminStyles.chipText, mode === 'edit' && adminStyles.chipTextActive]}>
+                  Edit Sections
+                </Text>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[adminStyles.chipBtn, mode === 'preview' && adminStyles.chipBtnActive]}
+              onPress={() => setMode('preview')}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <Eye size={12} color={mode === 'preview' ? '#FFFFFF' : darkPalette.textSecondary} />
+                <Text style={[adminStyles.chipText, mode === 'preview' && adminStyles.chipTextActive]}>
+                  Live Preview
+                </Text>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity style={adminStyles.smallBtn} onPress={handleResetDefault}>
+              <RotateCcw size={12} color="#FFFFFF" />
+              <Text style={adminStyles.smallBtnText}>Load Default</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </View>
+
+      {loading ? (
+        <View style={[adminStyles.panelCard, { alignItems: 'center', paddingVertical: 36 }]}>
+          <ActivityIndicator size="small" color={darkPalette.primary} />
+          <Text style={{ color: darkPalette.textSecondary, fontSize: 13, marginTop: 10 }}>
+            Loading legal documents...
+          </Text>
+        </View>
+      ) : mode === 'edit' ? (
+        <View>
+          {activeSections.map((sec, idx) => (
+            <View key={sec.id} style={adminStyles.panelCard}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: 8,
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                <View style={[adminStyles.badge, { backgroundColor: 'rgba(224, 40, 125, 0.16)' }]}>
+                  <Text style={[adminStyles.badgeText, { color: '#F472B6' }]}>
+                    Section {idx + 1}
+                  </Text>
+                </View>
+                <View style={adminStyles.actionRow}>
+                  <TouchableOpacity
+                    disabled={idx === 0}
+                    style={[adminStyles.smallBtn, idx === 0 && { opacity: 0.4 }]}
+                    onPress={() => handleMoveSection(idx, -1)}
+                  >
+                    <ArrowUp size={12} color="#FFFFFF" />
+                    <Text style={adminStyles.smallBtnText}>Up</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    disabled={idx === activeSections.length - 1}
+                    style={[
+                      adminStyles.smallBtn,
+                      idx === activeSections.length - 1 && { opacity: 0.4 },
+                    ]}
+                    onPress={() => handleMoveSection(idx, 1)}
+                  >
+                    <ArrowDown size={12} color="#FFFFFF" />
+                    <Text style={adminStyles.smallBtnText}>Down</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      adminStyles.smallBtn,
+                      {
+                        backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                        borderColor: 'rgba(239, 68, 68, 0.35)',
+                      },
+                    ]}
+                    onPress={() => handleRemoveSection(idx)}
+                  >
+                    <Trash2 size={12} color="#F87171" />
+                    <Text style={[adminStyles.smallBtnText, { color: '#F87171' }]}>Remove</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <Text style={[adminStyles.inputLabel, { marginTop: 4 }]}>Section Heading</Text>
+              <TextInput
+                style={adminStyles.textInputBox}
+                value={sec.heading}
+                onChangeText={(txt) =>
+                  setActiveSections((prev) =>
+                    prev.map((item, i) => (i === idx ? { ...item, heading: txt } : item))
+                  )
+                }
+                placeholder="e.g. Acceptance of Terms"
+                placeholderTextColor={darkPalette.textMuted}
+              />
+
+              <Text style={adminStyles.inputLabel}>
+                Section Content (start a line with &ldquo;- &rdquo; for bullet points)
+              </Text>
+              <TextInput
+                style={[
+                  adminStyles.textInputBox,
+                  { minHeight: 112, textAlignVertical: 'top', lineHeight: 21 },
+                ]}
+                multiline
+                value={sec.body}
+                onChangeText={(txt) =>
+                  setActiveSections((prev) =>
+                    prev.map((item, i) => (i === idx ? { ...item, body: txt } : item))
+                  )
+                }
+                placeholder="Write clear, easy-to-read paragraphs or bullet points..."
+                placeholderTextColor={darkPalette.textMuted}
+              />
+            </View>
+          ))}
+
+          <TouchableOpacity
+            style={[
+              adminStyles.panelCard,
+              {
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexDirection: 'row',
+                gap: 8,
+                borderStyle: 'dashed',
+                borderColor: darkPalette.primary,
+                backgroundColor: 'rgba(224, 40, 125, 0.08)',
+              },
+            ]}
+            onPress={handleAddSection}
+          >
+            <Plus size={16} color={darkPalette.primary} />
+            <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' }}>
+              Add New Section
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={adminStyles.panelCard}>
+          {activeSections.map((sec, idx) => (
+            <View
+              key={sec.id}
+              style={{
+                paddingVertical: 14,
+                borderBottomWidth: idx === activeSections.length - 1 ? 0 : 1,
+                borderBottomColor: 'rgba(255,255,255,0.08)',
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginBottom: 8 }}>
+                {idx + 1}. {sec.heading}
+              </Text>
+              {sec.body
+                .split('\n')
+                .map((l) => l.trim())
+                .filter(Boolean)
+                .map((line, li) => {
+                  const isBullet = /^[-•]\s+/.test(line);
+                  return (
+                    <Text
+                      key={li}
+                      style={{
+                        color: '#CBD5E1',
+                        fontSize: 13.5,
+                        lineHeight: 21,
+                        marginBottom: 5,
+                        paddingLeft: isBullet ? 12 : 0,
+                      }}
+                    >
+                      {isBullet ? `•  ${line.replace(/^[-•]\s+/, '')}` : line}
+                    </Text>
+                  );
+                })}
+            </View>
+          ))}
+        </View>
+      )}
     </View>
   );
 };

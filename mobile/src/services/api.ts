@@ -1106,4 +1106,20 @@ export const recordVideoShare = async (videoId: string): Promise<number | null> 
   }
 };
 
+export interface PublicLegalPayload {
+  terms: string;
+  privacy: string;
+  guidelines: string;
+  updatedAt?: string;
+}
+
+export const fetchPublicLegal = async (): Promise<PublicLegalPayload | null> => {
+  try {
+    const res = await api.get('/public/legal', { params: { _t: Date.now() } });
+    return res.data?.legal || null;
+  } catch {
+    return null;
+  }
+};
+
 export default api;
