@@ -84,35 +84,37 @@
         </div>
 
         <div class="hero-visual">
-          <div class="phone-frame tilt" aria-label="Besides app video feed preview">
-            <div class="phone-notch"></div>
-            <div class="phone-screen screen-reels">
-              <div class="reel-top-tabs">
-                <span>Following</span>
-                <span class="active-tab">For You</span>
-              </div>
-              <div class="reel-center-art">
-                <div class="play-bubble">
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="#FFFFFF"><path d="M8 5.14v13.72a1 1 0 001.5.86l11-6.86a1 1 0 000-1.72l-11-6.86A1 1 0 008 5.14z"/></svg>
-                </div>
-                <span style="font-size:12px;font-weight:700;opacity:0.9;">Moments Happening Nearby</span>
-              </div>
-              <div class="reel-bottom-meta">
-                <div>
-                  <div class="reel-author">
-                    <div class="mini-avatar">B</div>
-                    <div>
-                      <div style="font-size:12.5px;font-weight:800;">@besides_creator</div>
-                      <div style="font-size:10px;opacity:0.8;">Original Audio &bull; 320m away</div>
-                    </div>
-                  </div>
-                </div>
-                <div class="reel-reply-card">
-                  <span class="reel-reply-badge">1/4</span>
-                  <span>Reply</span>
-                </div>
-              </div>
-            </div>
+          <div class="hero-video-card" aria-label="Besides brand showcase video">
+            <video
+              id="heroVideo"
+              class="hero-video"
+              autoplay
+              muted
+              loop
+              playsinline
+              preload="metadata"
+              poster="/site/assets/hero-poster.jpg"
+            >
+              <source src="/site/assets/hero-video.mp4" type="video/mp4" />
+            </video>
+            <button
+              type="button"
+              id="heroSoundToggle"
+              class="hero-sound-btn"
+              aria-label="Unmute video"
+              aria-pressed="false"
+            >
+              <svg id="heroSoundIconMuted" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+                <path d="M23 9l-6 6M17 9l6 6"/>
+              </svg>
+              <svg id="heroSoundIconOn" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;">
+                <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+                <path d="M15.54 8.46a5 5 0 010 7.07"/>
+                <path d="M19.07 4.93a10 10 0 010 14.14"/>
+              </svg>
+              <span id="heroSoundLabel">Sound Off</span>
+            </button>
           </div>
         </div>
       </div>

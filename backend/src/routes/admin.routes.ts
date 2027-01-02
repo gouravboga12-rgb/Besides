@@ -2742,6 +2742,56 @@ router.put('/website', requireAdmin, async (req: Request, res: Response) => {
   }
 });
 
+router.post('/website/hero-video', requireAdmin, upload.single('video'), async (req: Request, res: Response) => {
+  try {
+    const file = req.file;
+    if (!file) {
+      return res.status(400).json({ success: false, message: 'No video file uploaded' });
+    }
+    const mime = (file.mimetype || '').toLowerCase();
+    const isVideo = mime.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(file.originalname || '');
+    if (!isVideo) {
+      return res.status(400).json({ success: false, message: 'Only video files (.mp4, .webm, .mov) are allowed' });
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      return res.status(400).json({ success: false, message: 'Hero video must be 50 MB or smaller' });
+    }
+
+    const existing = await prisma.websiteSection.findUnique({ where: { sectionKey: 'hero' } });
+    const prevUrl = existing?.imageUrl || '';
+
+    const videoUrl = await uploadFileToStorage(file, 'website');
+
+    // Clean up previous S3 hero video if it was uploaded under website/
+    if (prevUrl && prevUrl !== videoUrl && prevUrl.includes('/website/')) {
+      deleteFromS3ByUrl(prevUrl).catch((err) => {
+        console.warn('Old hero video S3 cleanup failed:', err?.message || err);
+      });
+    }
+
+    const saved = await prisma.websiteSection.upsert({
+      where: { sectionKey: 'hero' },
+      update: { imageUrl: videoUrl },
+      create: {
+        sectionKey: 'hero',
+        title: 'Share Real Moments, Right Around You.',
+        subtitle:
+          'Discover nearby video moments, reply with video comments, share voice bios, and chat instantly.',
+        bodyText:
+          'Discover nearby video moments, reply with video comments, share voice bios, and chat instantly.',
+        ctaLabel: 'Besides 2.0',
+        imageUrl: videoUrl,
+        isActive: true,
+      },
+    });
+
+    await logAdminAction(req, 'WEBSITE_HERO_VIDEO_UPDATED', 'WebsiteSection', saved.id, videoUrl);
+    return res.json({ success: true, videoUrl, section: saved });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 router.patch('/website/enquiries/:id', requireAdmin, async (req: Request, res: Response) => {
   try {
     const id = String(req.params.id);

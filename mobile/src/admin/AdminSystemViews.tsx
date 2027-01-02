@@ -27,6 +27,8 @@ import {
   Mail,
   Smartphone,
   MessageSquare,
+  Upload,
+  RotateCcw,
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { adminStyles, statusColors } from './adminStyles';
@@ -392,6 +394,9 @@ export const WebsiteManagementView: React.FC = () => {
   const [heroSubtitle, setHeroSubtitle] = useState(
     'Discover nearby video moments, reply with video comments, share voice bios, and chat instantly.'
   );
+  const [heroVideoUrl, setHeroVideoUrl] = useState('/site/assets/hero-video.mp4');
+  const [uploadingHeroVideo, setUploadingHeroVideo] = useState(false);
+  const [heroVideoNotice, setHeroVideoNotice] = useState('');
 
   const [playStoreUrl, setPlayStoreUrl] = useState('');
   const [playStoreComingSoon, setPlayStoreComingSoon] = useState(true);
@@ -442,6 +447,7 @@ export const WebsiteManagementView: React.FC = () => {
         if (hero.title) setHeroTitle(hero.title);
         if (hero.subtitle) setHeroSubtitle(hero.subtitle);
         else if (hero.bodyText && hero.bodyText !== hero.title) setHeroSubtitle(hero.bodyText);
+        if (hero.imageUrl && String(hero.imageUrl).trim()) setHeroVideoUrl(String(hero.imageUrl).trim());
       }
 
       if (stores) {
@@ -517,6 +523,7 @@ export const WebsiteManagementView: React.FC = () => {
           subtitle: heroSubtitle.trim(),
           bodyText: heroSubtitle.trim() || heroTitle.trim(),
           ctaLabel: heroBadge.trim() || 'Besides 2.0',
+          imageUrl: heroVideoUrl.trim() || '/site/assets/hero-video.mp4',
         }),
         adminApi.saveWebsiteSection({
           sectionKey: 'stores',
@@ -679,6 +686,82 @@ export const WebsiteManagementView: React.FC = () => {
           placeholder="Discover nearby video moments..."
           placeholderTextColor="#64748B"
         />
+
+        <Text style={adminStyles.inputLabel}>Hero Showcase Video URL (.mp4 / .webm)</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={heroVideoUrl}
+          onChangeText={setHeroVideoUrl}
+          placeholder="/site/assets/hero-video.mp4"
+          placeholderTextColor="#64748B"
+          autoCapitalize="none"
+        />
+        <Text style={{ color: '#94A3B8', fontSize: 11.5, marginTop: 6, marginBottom: 10 }}>
+          Auto-plays muted on loop in the Home page hero (/site/). Upload a new MP4 (max 50 MB) or paste any direct video URL.
+        </Text>
+        <View style={adminStyles.actionRow}>
+          <TouchableOpacity
+            disabled={uploadingHeroVideo}
+            style={[adminStyles.primarySmallBtn, uploadingHeroVideo && { opacity: 0.7 }]}
+            onPress={() => {
+              if (Platform.OS !== 'web' || typeof document === 'undefined') {
+                setHeroVideoNotice('Upload a new video from the Desktop Web Admin Panel (/admin), or paste a direct video URL above.');
+                return;
+              }
+              const input = document.createElement('input');
+              input.type = 'file';
+              input.accept = 'video/mp4,video/webm,video/quicktime';
+              input.onchange = async () => {
+                const file = input.files?.[0];
+                if (!file) return;
+                if (file.size > 50 * 1024 * 1024) {
+                  setErrorMsg('Hero video must be 50 MB or smaller.');
+                  return;
+                }
+                setUploadingHeroVideo(true);
+                setErrorMsg('');
+                setHeroVideoNotice('');
+                try {
+                  const res = await adminApi.uploadWebsiteHeroVideo(file);
+                  if (res?.videoUrl) {
+                    setHeroVideoUrl(res.videoUrl);
+                    setHeroVideoNotice('Hero video uploaded and published live!');
+                    setTimeout(() => setHeroVideoNotice(''), 3500);
+                  }
+                } catch (err: any) {
+                  setErrorMsg(err?.response?.data?.message || 'Failed to upload hero video.');
+                } finally {
+                  setUploadingHeroVideo(false);
+                }
+              };
+              input.click();
+            }}
+          >
+            {uploadingHeroVideo ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Upload size={14} color="#FFFFFF" />
+            )}
+            <Text style={adminStyles.smallBtnText}>
+              {uploadingHeroVideo ? 'Uploading Video...' : 'Upload New Video (.mp4)'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={adminStyles.smallBtn}
+            onPress={() => {
+              setHeroVideoUrl('/site/assets/hero-video.mp4');
+              setHeroVideoNotice('Reset to default video — click "Publish Changes" to apply.');
+            }}
+          >
+            <RotateCcw size={13} color="#FFFFFF" />
+            <Text style={adminStyles.smallBtnText}>Reset to Default</Text>
+          </TouchableOpacity>
+        </View>
+        {heroVideoNotice ? (
+          <Text style={{ color: '#34D399', fontSize: 12, fontWeight: '600', marginTop: 8 }}>
+            {heroVideoNotice}
+          </Text>
+        ) : null}
       </View>
 
       {/* 2. App Download Links */}

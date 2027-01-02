@@ -882,6 +882,19 @@ export const adminApi = {
     const res = await api.put('/admin/website', data, { headers: adminHeaders() });
     return res.data;
   },
+  uploadWebsiteHeroVideo: async (file: File | { uri: string; name: string; type: string }) => {
+    const formData = new FormData();
+    if (typeof File !== 'undefined' && file instanceof File) {
+      formData.append('video', file, file.name || `hero_${Date.now()}.mp4`);
+    } else {
+      formData.append('video', file as any);
+    }
+    const res = await api.post('/admin/website/hero-video', formData, {
+      headers: adminHeaders(),
+      timeout: 180000,
+    });
+    return res.data;
+  },
   updateWebsiteEnquiry: async (id: string, data: { status?: string; adminNote?: string }) => {
     const res = await api.patch(`/admin/website/enquiries/${id}`, data, { headers: adminHeaders() });
     return res.data;

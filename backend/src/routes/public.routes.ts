@@ -10,6 +10,7 @@ const DEFAULT_WEBSITE = {
     title: 'Share Real Moments, Right Around You.',
     subtitle:
       'Discover nearby video moments, reply with video comments, share voice bios, and chat instantly.',
+    videoUrl: '/site/assets/hero-video.mp4',
   },
   stores: {
     playStoreUrl: '',
@@ -117,6 +118,9 @@ router.get('/website', async (_req: Request, res: Response) => {
         String(heroRow.bodyText).trim() !== String(heroRow.title || '').trim()
           ? String(heroRow.bodyText).trim()
           : DEFAULT_WEBSITE.hero.subtitle),
+      videoUrl:
+        (heroRow?.imageUrl && String(heroRow.imageUrl).trim()) ||
+        DEFAULT_WEBSITE.hero.videoUrl,
     };
 
     const stores = storesJson

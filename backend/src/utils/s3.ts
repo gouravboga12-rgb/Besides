@@ -181,7 +181,7 @@ export const validateChatMedia = (
  */
 export const uploadFileToStorage = async (
   file: Express.Multer.File,
-  folder: 'videos' | 'thumbnails' | 'avatars' | 'stories' | 'voice' | 'chat' = 'videos'
+  folder: 'videos' | 'thumbnails' | 'avatars' | 'stories' | 'voice' | 'chat' | 'website' = 'videos'
 ): Promise<string> => {
   const ext = path.extname(file.originalname) || '.bin';
   const key = `${folder}/${uuidv4()}${ext}`;

@@ -106,6 +106,18 @@
       document.querySelectorAll('[data-cms="hero.subtitle"]').forEach((el) => {
         if (hero.subtitle) el.textContent = hero.subtitle;
       });
+      if (hero.videoUrl && heroVideo) {
+        const nextUrl = String(hero.videoUrl).trim();
+        const sourceEl = heroVideo.querySelector('source');
+        const currentUrl = sourceEl?.getAttribute('src') || heroVideo.getAttribute('src') || '';
+        if (nextUrl && nextUrl !== currentUrl) {
+          if (sourceEl) sourceEl.setAttribute('src', nextUrl);
+          else heroVideo.setAttribute('src', nextUrl);
+          heroVideo.removeAttribute('poster');
+          heroVideo.load();
+          heroVideo.play().catch(() => {});
+        }
+      }
     }
 
     // Store & web app links
@@ -261,6 +273,31 @@
           submitBtn.textContent = 'Send Message';
         }
       }
+    });
+  }
+
+  // Hero video sound toggle
+  const heroVideo = document.getElementById('heroVideo');
+  const heroSoundToggle = document.getElementById('heroSoundToggle');
+  const heroSoundIconMuted = document.getElementById('heroSoundIconMuted');
+  const heroSoundIconOn = document.getElementById('heroSoundIconOn');
+  const heroSoundLabel = document.getElementById('heroSoundLabel');
+  if (heroVideo && heroSoundToggle) {
+    const syncSoundUi = () => {
+      const muted = heroVideo.muted;
+      heroSoundToggle.setAttribute('aria-pressed', muted ? 'false' : 'true');
+      heroSoundToggle.setAttribute('aria-label', muted ? 'Unmute video' : 'Mute video');
+      if (heroSoundIconMuted) heroSoundIconMuted.style.display = muted ? '' : 'none';
+      if (heroSoundIconOn) heroSoundIconOn.style.display = muted ? 'none' : '';
+      if (heroSoundLabel) heroSoundLabel.textContent = muted ? 'Sound Off' : 'Sound On';
+    };
+    syncSoundUi();
+    heroSoundToggle.addEventListener('click', () => {
+      heroVideo.muted = !heroVideo.muted;
+      if (!heroVideo.muted) {
+        heroVideo.play().catch(() => {});
+      }
+      syncSoundUi();
     });
   }
 
