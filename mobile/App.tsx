@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  Alert,
   AppState,
   BackHandler,
   View,
@@ -12,6 +13,7 @@ import {
   ToastAndroid,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Updates from 'expo-updates';
 import { Bell, X } from 'lucide-react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from './src/theme/ThemeContext';
@@ -127,6 +129,30 @@ const MainNavigator: React.FC = () => {
   const [createInitialMusic, setCreateInitialMusic] = useState<any | null>(null);
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
   const [followRefreshKey, setFollowRefreshKey] = useState(0);
+
+  // Silent startup OTA check matching Sri Ram Engineering pattern
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    (async () => {
+      try {
+        if (!Updates.isEnabled) return;
+        const res = await Updates.checkForUpdateAsync();
+        if (res.isAvailable) {
+          await Updates.fetchUpdateAsync();
+          Alert.alert(
+            'App Update Ready',
+            'A new Over-The-Air update has been downloaded. Reload now to apply the latest fixes?',
+            [
+              { text: 'Later', style: 'cancel' },
+              { text: 'Reload Now', onPress: () => void Updates.reloadAsync() },
+            ]
+          );
+        }
+      } catch {
+        // Ignore offline/dev check errors silently on startup
+      }
+    })();
+  }, []);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const hasAutoCheckedLocRef = useRef(false);
   const isDirectProfileUrlRef = useRef(

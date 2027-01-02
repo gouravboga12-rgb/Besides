@@ -1089,18 +1089,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         setSelectedVideoForComments(null);
         return true;
       }
-      if (isVideoCommentsOpen) {
-        setIsVideoCommentsOpen(false);
-        setIsPaused(false);
-        return true;
-      }
       if (isDeckMode) {
-        if (deckSource === 'comments') {
+        if (deckSource === 'comments' && isVideoCommentsOpen) {
+          setIsDeckMode(false);
+        } else if (deckSource === 'comments') {
           handleCloseDeckToComments();
         } else {
           setIsDeckMode(false);
           setIsPaused(false);
         }
+        return true;
+      }
+      if (isVideoCommentsOpen) {
+        setIsVideoCommentsOpen(false);
+        setIsPaused(false);
         return true;
       }
       return false;
@@ -3344,70 +3346,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         />
       )}
 
-      {/* 3. 3D STACKED CARD DECK OVERLAY (Cards physically stacked on top of each other) */}
-      {isDeckMode && (
-        <View style={styles.deckModeOverlay}>
-          {/* Semi-transparent Dimmer: tapping outside resumes the current Reel */}
-          <TouchableOpacity
-            style={styles.deckBackdropDimmer}
-            onPress={() => {
-              setIsDeckMode(false);
-              setIsVideoCommentsOpen(false);
-              setIsPaused(false);
-            }}
-            activeOpacity={1}
-          />
-
-          {/* Interactive Stacked Cards Area */}
-          <View style={styles.deckCarouselWrapper} {...panResponder.panHandlers}>
-            <View style={styles.stackedDeckContainer}>
-              {renderStackedCards()}
-            </View>
-          </View>
-
-          {/* Bottom Deck Indicator Pill (Directly below the main Deck Card) */}
-          <TouchableOpacity
-            style={styles.deckResumeIndicator}
-            onPress={() => {
-              if (deckSource === 'comments') {
-                setIsDeckMode(false);
-                setIsVideoCommentsOpen(false);
-                setIsPaused(false);
-              } else {
-                handleSelectReelFromDeck(deckActiveIndex);
-              }
-            }}
-            activeOpacity={0.85}
-          >
-            <View style={styles.deckIndicatorRow}>
-              <Text style={{ fontWeight: '900', color: '#FFFFFF', fontSize: 12 }}>
-                {`${deckActiveIndex + 1}/${Math.max(1, activeDeckList.length)}`}
-              </Text>
-              <Text style={styles.deckResumeDot}> • </Text>
-              <Undo2 size={12} color="#CBD5E1" style={{ marginRight: 4 }} />
-              <Text style={styles.deckResumeText} numberOfLines={1}>
-                {`Tap the Reel to resume • ${Math.floor(deckElapsedSec / 60)}:${String(deckElapsedSec % 60).padStart(2, '0')}`}
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          {/* Mini preview deck inside Deck Mode Overlay beside resume pill */}
-          {!selectedVideoForReply && !isVideoCommentsOpen && !selectedVideoForComments && (
-            renderMiniPreviewDeck()
-          )}
-        </View>
-      )}
-
-      {/* 5. VIDEO COMMENTS 3-COLUMN MODAL */}
+      {/* 5. VIDEO COMMENTS 3-COLUMN MODAL (stays visibly behind card deck when a reply is opened) */}
       <VideoCommentsModal
         visible={isVideoCommentsOpen}
         parentVideo={videos[currentIndex]}
         replies={currentVideoReplies}
         currentUserId={authUser?.id}
         currentViewingIndex={isDeckMode ? deckActiveIndex : -1}
-        onClose={() => setIsVideoCommentsOpen(false)}
-        onSelectReply={(index) => {
+        onClose={() => {
           setIsVideoCommentsOpen(false);
+          setIsPaused(false);
+        }}
+        onSelectReply={(index) => {
           handleOpenDeckFromComments(index);
         }}
         onOpenRecordReply={() => {
@@ -3454,6 +3404,62 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           }
         }}
       />
+
+      {/* 3. 3D STACKED CARD DECK OVERLAY (renders above VideoCommentsModal so drawer stays behind) */}
+      {isDeckMode && (
+        <View style={styles.deckModeOverlay}>
+          {/* Semi-transparent Dimmer: tapping outside returns to drawer if open, else resumes Reel */}
+          <TouchableOpacity
+            style={styles.deckBackdropDimmer}
+            onPress={() => {
+              setIsDeckMode(false);
+              if (!isVideoCommentsOpen) {
+                setIsPaused(false);
+              }
+            }}
+            activeOpacity={1}
+          />
+
+          {/* Interactive Stacked Cards Area */}
+          <View style={styles.deckCarouselWrapper} {...panResponder.panHandlers}>
+            <View style={styles.stackedDeckContainer}>
+              {renderStackedCards()}
+            </View>
+          </View>
+
+          {/* Bottom Deck Indicator Pill (Directly below the main Deck Card) */}
+          <TouchableOpacity
+            style={styles.deckResumeIndicator}
+            onPress={() => {
+              if (deckSource === 'comments') {
+                setIsDeckMode(false);
+                if (!isVideoCommentsOpen) {
+                  setIsPaused(false);
+                }
+              } else {
+                handleSelectReelFromDeck(deckActiveIndex);
+              }
+            }}
+            activeOpacity={0.85}
+          >
+            <View style={styles.deckIndicatorRow}>
+              <Text style={{ fontWeight: '900', color: '#FFFFFF', fontSize: 12 }}>
+                {`${deckActiveIndex + 1}/${Math.max(1, activeDeckList.length)}`}
+              </Text>
+              <Text style={styles.deckResumeDot}> • </Text>
+              <Undo2 size={12} color="#CBD5E1" style={{ marginRight: 4 }} />
+              <Text style={styles.deckResumeText} numberOfLines={1}>
+                {`Tap the Reel to resume • ${Math.floor(deckElapsedSec / 60)}:${String(deckElapsedSec % 60).padStart(2, '0')}`}
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* Mini preview deck inside Deck Mode Overlay beside resume pill */}
+          {!selectedVideoForReply && !isVideoCommentsOpen && !selectedVideoForComments && (
+            renderMiniPreviewDeck()
+          )}
+        </View>
+      )}
 
       {/* 6. NEW VIDEO REPLY MODAL */}
       {selectedVideoForReply && (
@@ -4673,7 +4679,7 @@ const styles = StyleSheet.create({
   deckModeOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'transparent',
-    zIndex: 150,
+    zIndex: 200,
     justifyContent: 'flex-start',
     paddingTop: Platform.OS === 'ios' ? 62 : 46,
     paddingBottom: 70,

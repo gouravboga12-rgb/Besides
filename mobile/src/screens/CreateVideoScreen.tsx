@@ -90,6 +90,28 @@ const TEXT_GRADIENTS: [string, string][] = [
   ['#1E1B4B', '#312E81'],
 ];
 
+const isCanvasMostlyBlack = (ctx: CanvasRenderingContext2D, w: number, h: number): boolean => {
+  try {
+    const sampleW = Math.min(32, Math.max(8, w));
+    const sampleH = Math.min(32, Math.max(8, h));
+    const tmp = document.createElement('canvas');
+    tmp.width = sampleW;
+    tmp.height = sampleH;
+    const tctx = tmp.getContext('2d');
+    if (!tctx) return false;
+    tctx.drawImage(ctx.canvas, 0, 0, sampleW, sampleH);
+    const data = tctx.getImageData(0, 0, sampleW, sampleH).data;
+    let totalLum = 0;
+    const pixels = sampleW * sampleH;
+    for (let i = 0; i < data.length; i += 4) {
+      totalLum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    }
+    return totalLum / pixels < 12;
+  } catch {
+    return false;
+  }
+};
+
 const captureVideoMetaAndThumb = (
   videoUrl: string
 ): Promise<{ blob: Blob | null; duration: number; width: number; height: number }> => {
@@ -103,6 +125,7 @@ const captureVideoMetaAndThumb = (
     vid.playsInline = true;
     vid.preload = 'auto';
     let settled = false;
+    let triedSecondSeek = false;
 
     const finish = (blob: Blob | null, dur: number, w: number, h: number) => {
       if (settled) return;
@@ -116,16 +139,27 @@ const captureVideoMetaAndThumb = (
       });
     };
 
-    const timer = setTimeout(() => finish(null, 15, 720, 1280), 4000);
+    const timer = setTimeout(() => finish(null, 15, 720, 1280), 5000);
 
-    vid.onloadedmetadata = () => {
+    const seekFirst = () => {
       try {
-        vid.currentTime = vid.duration && Number.isFinite(vid.duration) ? Math.min(0.5, vid.duration / 3) : 0;
+        const dur = vid.duration && Number.isFinite(vid.duration) ? vid.duration : 15;
+        vid.currentTime = Math.min(1.2, Math.max(0.4, dur * 0.25));
       } catch {}
     };
 
+    vid.onloadedmetadata = seekFirst;
+
     vid.onseeked = () => {
       try {
+        if (vid.readyState < 2) {
+          setTimeout(() => {
+            if (!settled) {
+              try { vid.currentTime = vid.currentTime; } catch {}
+            }
+          }, 120);
+          return;
+        }
         const w = vid.videoWidth || 720;
         const h = vid.videoHeight || 1280;
         const canvas = document.createElement('canvas');
@@ -138,6 +172,18 @@ const captureVideoMetaAndThumb = (
           return;
         }
         ctx.drawImage(vid, 0, 0, w, h);
+        if (isCanvasMostlyBlack(ctx, w, h)) {
+          if (!triedSecondSeek) {
+            triedSecondSeek = true;
+            const dur = vid.duration && Number.isFinite(vid.duration) ? vid.duration : 15;
+            vid.currentTime = Math.max(0.2, Math.min(dur - 0.2, dur * 0.55));
+            return;
+          }
+          clearTimeout(timer);
+          // Skip uploading a solid-black frame so backend FFmpeg extracts a real one
+          finish(null, vid.duration, w, h);
+          return;
+        }
         canvas.toBlob(
           (blob) => {
             clearTimeout(timer);
@@ -184,7 +230,7 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
+  const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('environment');
   const [cameraPreviewReady, setCameraPreviewReady] = useState(false);
   const previewStreamRef = useRef<MediaStream | null>(null);
   const [studioDuration, setStudioDuration] = useState<'3m' | '60s' | '15s' | 'PHOTO' | 'TEXT'>('15s');

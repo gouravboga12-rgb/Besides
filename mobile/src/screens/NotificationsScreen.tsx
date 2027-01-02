@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Animated,
   PanResponder,
   View,
@@ -10,6 +12,7 @@ import {
   Platform,
   Image,
 } from 'react-native';
+import * as Updates from 'expo-updates';
 import {
   acceptFollowRequestApi,
   deleteNotification,
@@ -32,6 +35,7 @@ import {
   CheckCircle2,
   Trash2,
   X,
+  RefreshCw,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 
@@ -158,6 +162,45 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   const [filterTab, setFilterTab] = useState<'all' | 'requests' | 'mentions'>('all');
   const [notifications, setNotifications] = useState<any[]>([]);
   const [followRequests, setFollowRequests] = useState<any[]>([]);
+  const [checkingOta, setCheckingOta] = useState(false);
+
+  const handleCheckOtaUpdate = async () => {
+    if (checkingOta) return;
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.location) {
+        window.location.reload();
+      }
+      return;
+    }
+    try {
+      if (!Updates.isEnabled) {
+        Alert.alert(
+          'OTA Not Active in This Build',
+          'Over-The-Air updates only run on the installed release APK.'
+        );
+        return;
+      }
+      setCheckingOta(true);
+      const res = await Updates.checkForUpdateAsync();
+      if (res.isAvailable) {
+        await Updates.fetchUpdateAsync();
+        Alert.alert(
+          'App Update Ready',
+          'A new Over-The-Air update has been downloaded. Reload now to apply it?',
+          [
+            { text: 'Later', style: 'cancel' },
+            { text: 'Reload Now', onPress: () => void Updates.reloadAsync() },
+          ]
+        );
+      } else {
+        Alert.alert('App Up to Date', 'You already have the latest Over-The-Air update.');
+      }
+    } catch (err: any) {
+      Alert.alert('Update Check Failed', err?.message || 'Could not check for updates.');
+    } finally {
+      setCheckingOta(false);
+    }
+  };
 
   const loadAll = () => {
     fetchNotifications()
@@ -256,6 +299,56 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
             <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Mark all read</Text>
           </TouchableOpacity>
         )}
+      </View>
+
+      {/* 1.5. UPDATE APP BANNER (Sri Ram Engineering OTA Pattern) */}
+      <View
+        style={{
+          marginHorizontal: 16,
+          marginTop: 10,
+          marginBottom: 4,
+          paddingHorizontal: 14,
+          paddingVertical: 11,
+          borderRadius: 14,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : colors.card,
+          borderWidth: 1,
+          borderColor: isDark ? 'rgba(255,255,255,0.12)' : colors.cardBorder,
+        }}
+      >
+        <View style={{ flex: 1, paddingRight: 10 }}>
+          <Text style={{ color: isDark ? '#FFFFFF' : colors.text, fontSize: 13.5, fontWeight: '800' }}>
+            Besides App Update
+          </Text>
+          <Text style={{ color: isDark ? '#94A3B8' : colors.textSecondary, fontSize: 11.5, marginTop: 1 }}>
+            v1.1.0 • Check for latest features &amp; fixes
+          </Text>
+        </View>
+        <TouchableOpacity
+          onPress={() => void handleCheckOtaUpdate()}
+          disabled={checkingOta}
+          activeOpacity={0.85}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 13,
+            paddingVertical: 8,
+            borderRadius: 12,
+            backgroundColor: colors.primary,
+          }}
+        >
+          {checkingOta ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <RefreshCw size={13} color="#FFFFFF" strokeWidth={2.5} />
+          )}
+          <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>
+            {checkingOta ? 'Checking...' : 'Update App'}
+          </Text>
+        </TouchableOpacity>
       </View>
 
       {/* 2. FILTER PILLS (All • Requests • Mentions) in Besides Brand Colors */}

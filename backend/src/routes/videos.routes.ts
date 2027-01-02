@@ -595,6 +595,7 @@ router.post('/publish', authenticateToken, async (req: AuthenticatedRequest, res
           targetId: video.id,
           sourceUrl: resolvedVideoUrl,
           needsThumbnail: !video.thumbnailUrl,
+          thumbnailOnly: isClientCompressed && !video.thumbnailUrl,
         });
       });
     }
@@ -1319,6 +1320,7 @@ router.post(
             targetId: created.videoReply.id,
             sourceUrl: videoUrl,
             needsThumbnail: !thumbnailUrl,
+            thumbnailOnly: isReplyCompressed && !thumbnailUrl,
           });
         });
       }

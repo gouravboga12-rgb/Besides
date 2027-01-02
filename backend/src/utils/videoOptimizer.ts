@@ -13,6 +13,7 @@ interface OptimizeJob {
   targetId: string;
   sourceUrl: string;
   needsThumbnail?: boolean;
+  thumbnailOnly?: boolean;
 }
 
 const queue: OptimizeJob[] = [];
@@ -47,6 +48,60 @@ async function processNextJob() {
     const buf = Buffer.from(await resp.arrayBuffer());
     if (buf.length < 1024) throw new Error('Video too small');
     fs.writeFileSync(inPath, buf);
+
+    const extractSmartThumbnail = async (videoPath: string): Promise<string | undefined> => {
+      try {
+        // Use FFmpeg's thumbnail filter to pick the most representative non-black frame
+        await execFileAsync(
+          'ffmpeg',
+          [
+            '-y',
+            '-i',
+            videoPath,
+            '-vf',
+            "thumbnail,scale='min(480,iw)':-2",
+            '-frames:v',
+            '1',
+            '-q:v',
+            '4',
+            thumbPath,
+          ],
+          { timeout: 25_000 }
+        );
+        if (fs.existsSync(thumbPath) && fs.statSync(thumbPath).size > 512) {
+          const thumbBuf = fs.readFileSync(thumbPath);
+          return await uploadFileToStorage(
+            {
+              buffer: thumbBuf,
+              originalname: `thumb_${job.targetId}.jpg`,
+              mimetype: 'image/jpeg',
+            } as Express.Multer.File,
+            'thumbnails'
+          );
+        }
+      } catch {
+        // Non-fatal if thumbnail extraction fails
+      }
+      return undefined;
+    };
+
+    if (job.thumbnailOnly) {
+      const generatedThumbUrl = await extractSmartThumbnail(inPath);
+      if (generatedThumbUrl) {
+        if (job.targetType === 'video') {
+          await prisma.video.update({
+            where: { id: job.targetId },
+            data: { thumbnailUrl: generatedThumbUrl },
+          });
+        } else {
+          await prisma.videoReply.update({
+            where: { id: job.targetId },
+            data: { thumbnailUrl: generatedThumbUrl },
+          });
+        }
+      }
+      return;
+    }
 
     // Transcode to universal 720p H.264 MP4 with +faststart (moov atom at front for instant start)
     await execFileAsync(
@@ -86,29 +141,9 @@ async function processNextJob() {
       'videos'
     );
 
-    let generatedThumbUrl: string | undefined;
-    if (job.needsThumbnail) {
-      try {
-        await execFileAsync(
-          'ffmpeg',
-          ['-y', '-ss', '00:00:00.400', '-i', outPath, '-vframes', '1', '-q:v', '4', thumbPath],
-          { timeout: 15_000 }
-        );
-        if (fs.existsSync(thumbPath)) {
-          const thumbBuf = fs.readFileSync(thumbPath);
-          generatedThumbUrl = await uploadFileToStorage(
-            {
-              buffer: thumbBuf,
-              originalname: `thumb_${job.targetId}.jpg`,
-              mimetype: 'image/jpeg',
-            } as Express.Multer.File,
-            'thumbnails'
-          );
-        }
-      } catch {
-        // Non-fatal if thumbnail extraction fails
-      }
-    }
+    const generatedThumbUrl = job.needsThumbnail
+      ? await extractSmartThumbnail(outPath)
+      : undefined;
 
     if (job.targetType === 'video') {
       await prisma.video.update({

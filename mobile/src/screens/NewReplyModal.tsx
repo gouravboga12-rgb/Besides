@@ -46,6 +46,28 @@ interface NewReplyModalProps {
   onReplyPosted?: (replyData: any, nextCommentCount?: number) => void;
 }
 
+const isCanvasMostlyBlack = (ctx: CanvasRenderingContext2D, w: number, h: number): boolean => {
+  try {
+    const sampleW = Math.min(32, Math.max(8, w));
+    const sampleH = Math.min(32, Math.max(8, h));
+    const tmp = document.createElement('canvas');
+    tmp.width = sampleW;
+    tmp.height = sampleH;
+    const tctx = tmp.getContext('2d');
+    if (!tctx) return false;
+    tctx.drawImage(ctx.canvas, 0, 0, sampleW, sampleH);
+    const data = tctx.getImageData(0, 0, sampleW, sampleH).data;
+    let totalLum = 0;
+    const pixels = sampleW * sampleH;
+    for (let i = 0; i < data.length; i += 4) {
+      totalLum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    }
+    return totalLum / pixels < 12;
+  } catch {
+    return false;
+  }
+};
+
 const captureCanvasFrameFromUrl = (videoUrl: string): Promise<{ blob: Blob | null; duration: number }> => {
   if (typeof document === 'undefined') {
     return Promise.resolve({ blob: null, duration: 5 });
@@ -57,6 +79,7 @@ const captureCanvasFrameFromUrl = (videoUrl: string): Promise<{ blob: Blob | nul
     vid.playsInline = true;
     vid.preload = 'auto';
     let settled = false;
+    let triedSecondSeek = false;
 
     const finish = (blob: Blob | null, dur: number) => {
       if (settled) return;
@@ -65,10 +88,11 @@ const captureCanvasFrameFromUrl = (videoUrl: string): Promise<{ blob: Blob | nul
       resolve({ blob, duration: dur > 0 && Number.isFinite(dur) ? dur : 5 });
     };
 
-    const timer = setTimeout(() => finish(null, 5), 3500);
+    const timer = setTimeout(() => finish(null, 5), 5000);
 
     vid.onloadedmetadata = () => {
-      const targetTime = vid.duration && Number.isFinite(vid.duration) ? Math.min(0.4, vid.duration / 3) : 0;
+      const dur = vid.duration && Number.isFinite(vid.duration) ? vid.duration : 5;
+      const targetTime = Math.min(1.2, Math.max(0.4, dur * 0.25));
       try {
         vid.currentTime = targetTime;
       } catch {
@@ -78,6 +102,14 @@ const captureCanvasFrameFromUrl = (videoUrl: string): Promise<{ blob: Blob | nul
 
     vid.onseeked = () => {
       try {
+        if (vid.readyState < 2) {
+          setTimeout(() => {
+            if (!settled) {
+              try { vid.currentTime = vid.currentTime; } catch {}
+            }
+          }, 120);
+          return;
+        }
         const w = vid.videoWidth || 480;
         const h = vid.videoHeight || 640;
         const canvas = document.createElement('canvas');
@@ -90,6 +122,18 @@ const captureCanvasFrameFromUrl = (videoUrl: string): Promise<{ blob: Blob | nul
           return;
         }
         ctx.drawImage(vid, 0, 0, w, h);
+        if (isCanvasMostlyBlack(ctx, w, h)) {
+          if (!triedSecondSeek) {
+            triedSecondSeek = true;
+            const dur = vid.duration && Number.isFinite(vid.duration) ? vid.duration : 5;
+            vid.currentTime = Math.max(0.2, Math.min(dur - 0.2, dur * 0.55));
+            return;
+          }
+          clearTimeout(timer);
+          // Skip uploading a solid-black frame so backend FFmpeg extracts a real one
+          finish(null, vid.duration);
+          return;
+        }
         canvas.toBlob(
           (blob) => {
             clearTimeout(timer);
@@ -137,7 +181,7 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
   const [replyZoom, setReplyZoom] = useState<1 | 1.5 | 2>(1);
   const [replyTimer, setReplyTimer] = useState<0 | 3 | 10>(0);
   const [replyCountdown, setReplyCountdown] = useState<number | null>(null);
-  const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
+  const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('environment');
   const [replyPreviewReady, setReplyPreviewReady] = useState(false);
   const replyPreviewStreamRef = useRef<MediaStream | null>(null);
   const nativeCameraRef = useRef<CameraView | null>(null);
