@@ -1414,15 +1414,55 @@ router.patch('/staff/:id', requireAdmin, async (req: Request, res: Response) => 
   }
 });
 
+router.delete('/staff/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const id = String(req.params.id);
+    const existing = await prisma.adminUser.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Staff member not found' });
+    }
+    if (existing.role === 'SUPER_ADMIN') {
+      return res.status(400).json({ success: false, message: 'Cannot delete Super Admin account' });
+    }
+    await prisma.adminUser.delete({ where: { id } });
+    await logAdminAction(req, 'STAFF_DELETED', 'AdminUser', id, `${existing.email} (${existing.role})`);
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 router.get('/audit-logs', requireAdmin, async (req: Request, res: Response) => {
   try {
     noStore(res);
-    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 50));
-    const logs = await prisma.adminAuditLog.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-    });
-    return res.json({ success: true, logs });
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit as string) || 100));
+    const [logs, total] = await Promise.all([
+      prisma.adminAuditLog.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+      }),
+      prisma.adminAuditLog.count(),
+    ]);
+    return res.json({ success: true, logs, total });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.delete('/audit-logs/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const id = String(req.params.id);
+    await prisma.adminAuditLog.delete({ where: { id } });
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(error?.code === 'P2025' ? 404 : 500).json({ success: false, message: error.message });
+  }
+});
+
+router.delete('/audit-logs', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    const result = await prisma.adminAuditLog.deleteMany({});
+    return res.json({ success: true, deletedCount: result.count });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });
   }

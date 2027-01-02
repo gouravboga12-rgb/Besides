@@ -38,6 +38,8 @@ import {
   Play,
   X,
   User,
+  Search,
+  Clock,
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { adminStyles, statusColors } from './adminStyles';
@@ -1593,6 +1595,136 @@ export const WebsiteManagementView: React.FC = () => {
 // ============================================================================
 // 13. ADMIN & SUPPORT STAFF MANAGEMENT
 // ============================================================================
+type AuditCategory =
+  | 'Moderation'
+  | 'Users'
+  | 'Content'
+  | 'Maps & Settings'
+  | 'Website & Legal'
+  | 'Staff';
+
+const ROLE_DESCRIPTIONS: Record<'Sub-Admin' | 'Moderator' | 'Support Staff', string> = {
+  'Sub-Admin': 'Technical Admin — manages platform config, maps, music, and system operations.',
+  Moderator: 'Content Moderator — reviews reports, videos, replies, voice bios, and avatars.',
+  'Support Staff': 'Support Executive — helps users, handles enquiries, and views profiles.',
+};
+
+function formatStaffRole(role?: string | null): string {
+  switch (String(role || '').toUpperCase()) {
+    case 'SUPER_ADMIN':
+      return 'Super Admin';
+    case 'TECHNICAL_ADMIN':
+    case 'SUB-ADMIN':
+      return 'Sub-Admin';
+    case 'CONTENT_MODERATOR':
+    case 'MODERATOR':
+      return 'Moderator';
+    case 'SUPPORT_EXECUTIVE':
+    case 'SUPPORT STAFF':
+      return 'Support Staff';
+    default:
+      return role || 'Staff';
+  }
+}
+
+function titleCaseAction(raw: string): string {
+  return String(raw || 'Action')
+    .replace(/_/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+const TARGET_TYPE_LABELS: Record<string, string> = {
+  AdminNotificationCampaign: 'Notification Campaign',
+  MapsRadiusOption: 'Map Radius',
+  MapsConfig: 'Maps Settings',
+  UserProfile: 'User Profile',
+  User: 'User Account',
+  Video: 'Video Reel',
+  VideoReply: 'Video Reply',
+  Comment: 'Comment',
+  Report: 'Safety Report',
+  WebsiteSection: 'Website CMS',
+  ContactEnquiry: 'Contact Enquiry',
+  AdminUser: 'Staff Account',
+  PlatformSetting: 'Platform Settings',
+  BannedKeyword: 'Banned Keyword',
+};
+
+function classifyAuditLog(
+  actionRaw: string,
+  targetTypeRaw?: string
+): {
+  label: string;
+  category: AuditCategory;
+  tone: 'danger' | 'warning' | 'info' | 'success';
+  targetLabel: string;
+} {
+  const action = String(actionRaw || '').toUpperCase();
+  const targetLabel =
+    (targetTypeRaw && TARGET_TYPE_LABELS[targetTypeRaw]) ||
+    targetTypeRaw ||
+    'System';
+
+  const exactMap: Record<
+    string,
+    { label: string; category: AuditCategory; tone: 'danger' | 'warning' | 'info' | 'success' }
+  > = {
+    NOTIFICATIONS_CLEARED: { label: 'Cleared Notifications', category: 'Content', tone: 'danger' },
+    NOTIFICATION_SENT: { label: 'Sent Notification', category: 'Content', tone: 'success' },
+    NOTIFICATION_DELETED: { label: 'Deleted Notification', category: 'Content', tone: 'danger' },
+    MAPS_RADIUS_DELETED: { label: 'Deleted Map Radius', category: 'Maps & Settings', tone: 'danger' },
+    MAPS_RADIUS_ADDED: { label: 'Added Map Radius', category: 'Maps & Settings', tone: 'success' },
+    MAPS_CONFIG_UPDATED: { label: 'Updated Maps Config', category: 'Maps & Settings', tone: 'info' },
+    AVATAR_RESET: { label: 'Reset User Avatar', category: 'Moderation', tone: 'warning' },
+    WEBSITE_SECTION_UPDATED: { label: 'Updated Website Section', category: 'Website & Legal', tone: 'info' },
+    WEBSITE_HERO_VIDEO_UPDATED: { label: 'Updated Hero Video', category: 'Website & Legal', tone: 'info' },
+    WEBSITE_ENQUIRY_UPDATED: { label: 'Updated Contact Enquiry', category: 'Website & Legal', tone: 'info' },
+    WEBSITE_ENQUIRY_DELETED: { label: 'Deleted Contact Enquiry', category: 'Website & Legal', tone: 'danger' },
+    STAFF_CREATED: { label: 'Added Staff Member', category: 'Staff', tone: 'success' },
+    STAFF_UPDATED: { label: 'Updated Staff Member', category: 'Staff', tone: 'info' },
+    STAFF_DELETED: { label: 'Removed Staff Member', category: 'Staff', tone: 'danger' },
+    SETTINGS_UPDATED: { label: 'Updated Platform Settings', category: 'Maps & Settings', tone: 'info' },
+    USER_SUSPENDED: { label: 'Suspended User', category: 'Users', tone: 'warning' },
+    USER_BANNED: { label: 'Banned User', category: 'Users', tone: 'danger' },
+    USER_RESTORED: { label: 'Restored User', category: 'Users', tone: 'success' },
+    VIDEO_DELETED: { label: 'Deleted Video Reel', category: 'Moderation', tone: 'danger' },
+    REPLY_DELETED: { label: 'Deleted Video Reply', category: 'Moderation', tone: 'danger' },
+    REPORT_RESOLVED: { label: 'Resolved Report', category: 'Moderation', tone: 'success' },
+  };
+
+  if (exactMap[action]) {
+    return { ...exactMap[action], targetLabel };
+  }
+
+  let category: AuditCategory = 'Maps & Settings';
+  if (action.includes('STAFF') || action.includes('ADMIN')) category = 'Staff';
+  else if (action.includes('WEBSITE') || action.includes('LEGAL') || action.includes('POLICY')) category = 'Website & Legal';
+  else if (action.includes('AVATAR') || action.includes('REPORT') || action.includes('KEYWORD') || action.includes('MOD')) category = 'Moderation';
+  else if (action.includes('USER')) category = 'Users';
+  else if (action.includes('VIDEO') || action.includes('REPLY') || action.includes('COMMENT') || action.includes('NOTIFICATION') || action.includes('MUSIC')) category = 'Content';
+
+  let tone: 'danger' | 'warning' | 'info' | 'success' = 'info';
+  if (action.includes('DELETE') || action.includes('CLEAR') || action.includes('BAN') || action.includes('REMOVE')) tone = 'danger';
+  else if (action.includes('RESET') || action.includes('SUSPEND') || action.includes('WARN') || action.includes('RESTRICT')) tone = 'warning';
+  else if (action.includes('ADD') || action.includes('CREATE') || action.includes('SEND') || action.includes('RESTORE') || action.includes('APPROVE')) tone = 'success';
+
+  return { label: titleCaseAction(action), category, tone, targetLabel };
+}
+
+function getToneColors(tone: 'danger' | 'warning' | 'info' | 'success') {
+  switch (tone) {
+    case 'danger':
+      return { bg: 'rgba(239, 68, 68, 0.16)', text: '#F87171', border: 'rgba(239, 68, 68, 0.32)' };
+    case 'warning':
+      return { bg: 'rgba(245, 158, 11, 0.16)', text: '#FBBF24', border: 'rgba(245, 158, 11, 0.32)' };
+    case 'success':
+      return { bg: 'rgba(16, 185, 129, 0.16)', text: '#34D399', border: 'rgba(16, 185, 129, 0.32)' };
+    default:
+      return { bg: 'rgba(56, 189, 248, 0.15)', text: '#38BDF8', border: 'rgba(56, 189, 248, 0.32)' };
+  }
+}
+
 export const AdminStaffView: React.FC<{
   staff: AdminStaffMember[];
   auditLogs: AdminAuditLog[];
@@ -1605,20 +1737,43 @@ export const AdminStaffView: React.FC<{
   const [role, setRole] = useState<AdminStaffMember['role']>('Moderator');
   const [liveStaff, setLiveStaff] = useState<any[] | null>(null);
   const [liveAuditLogs, setLiveAuditLogs] = useState<any[] | null>(null);
+  const [creatingStaff, setCreatingStaff] = useState(false);
+  const [loadingLogs, setLoadingLogs] = useState(false);
+  const [busyStaffId, setBusyStaffId] = useState<string | null>(null);
+  const [busyLogId, setBusyLogId] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  // Structured Audit Log filters
+  const [logSearch, setLogSearch] = useState('');
+  const [logCategory, setLogCategory] = useState<'All' | AuditCategory>('All');
+  const [logDateRange, setLogDateRange] = useState<'all' | 'today' | '7d' | '30d'>('all');
+
+  const showNotice = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(''), 3500);
+  };
 
   const loadStaffAndLogs = async () => {
+    setLoadingLogs(true);
     try {
       const [sRows, lRows] = await Promise.all([
         adminApi.getStaff(),
-        adminApi.getAuditLogs(40),
+        adminApi.getAuditLogs(100),
       ]);
       if (Array.isArray(sRows)) setLiveStaff(sRows);
       if (Array.isArray(lRows)) setLiveAuditLogs(lRows);
-    } catch {}
+    } catch {
+      setErrorMsg('Failed to refresh staff and audit logs.');
+    } finally {
+      setLoadingLogs(false);
+    }
   };
 
   useEffect(() => {
-    loadStaffAndLogs();
+    void loadStaffAndLogs();
   }, []);
 
   const roleMap: Record<string, string> = {
@@ -1627,20 +1782,92 @@ export const AdminStaffView: React.FC<{
     'Support Staff': 'SUPPORT_EXECUTIVE',
   };
 
+  const allLogs = liveAuditLogs !== null ? liveAuditLogs : auditLogs;
+  const filteredLogs = allLogs.filter((log: any) => {
+    const meta = classifyAuditLog(log.action, log.targetType);
+    if (logCategory !== 'All' && meta.category !== logCategory) return false;
+    if (logDateRange !== 'all' && log.createdAt) {
+      const ts = new Date(log.createdAt).getTime();
+      const now = Date.now();
+      const msLimit =
+        logDateRange === 'today'
+          ? 24 * 60 * 60 * 1000
+          : logDateRange === '7d'
+            ? 7 * 24 * 60 * 60 * 1000
+            : 30 * 24 * 60 * 60 * 1000;
+      if (now - ts > msLimit) return false;
+    }
+    const q = logSearch.trim().toLowerCase();
+    if (q) {
+      const hay = [
+        meta.label,
+        meta.category,
+        meta.targetLabel,
+        log.action,
+        log.actorEmail || log.actor,
+        log.actorRole || log.role,
+        log.targetType,
+        log.targetId || log.target,
+        log.details,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
   return (
     <View>
       <View style={adminStyles.sectionHeader}>
-        <View>
-          <Text style={adminStyles.sectionTitle}>Admin & Support Staff Management</Text>
+        <View style={{ flex: 1, minWidth: 220 }}>
+          <Text style={adminStyles.sectionTitle}>Admin &amp; Support Staff Management</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Manage Super Admin, Sub-Admins, Moderators, Support Staff & Audit Logs
+            Manage Sub-Admins, Moderators, Support Staff &amp; review structured Admin Activity &amp; Audit Logs
           </Text>
         </View>
+        <TouchableOpacity style={adminStyles.smallBtn} onPress={() => void loadStaffAndLogs()}>
+          <RefreshCw size={13} color="#FFFFFF" />
+          <Text style={adminStyles.smallBtnText}>{loadingLogs ? 'Refreshing...' : 'Refresh'}</Text>
+        </TouchableOpacity>
       </View>
 
+      {notice ? (
+        <View
+          style={{
+            backgroundColor: 'rgba(16,185,129,0.16)',
+            borderColor: 'rgba(16,185,129,0.35)',
+            borderWidth: 1,
+            borderRadius: 10,
+            padding: 11,
+            marginBottom: 14,
+          }}
+        >
+          <Text style={{ color: '#6EE7B7', fontSize: 12.5, fontWeight: '700' }}>{notice}</Text>
+        </View>
+      ) : null}
+
+      {errorMsg ? (
+        <View
+          style={{
+            backgroundColor: 'rgba(239,68,68,0.14)',
+            borderColor: 'rgba(239,68,68,0.38)',
+            borderWidth: 1,
+            borderRadius: 10,
+            padding: 11,
+            marginBottom: 14,
+          }}
+        >
+          <Text style={{ color: '#FCA5A5', fontSize: 12.5, fontWeight: '700' }}>{errorMsg}</Text>
+        </View>
+      ) : null}
+
+      {/* 1. Create Staff Account */}
       <View style={adminStyles.panelCard}>
         <Text style={adminStyles.panelTitle}>Create Sub-Admin / Moderation Staff Account</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 }}>
+        <Text style={adminStyles.panelSubtitle}>{ROLE_DESCRIPTIONS[role]}</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 }}>
           <TextInput
             style={[adminStyles.textInputBox, { flex: 1, minWidth: 160 }]}
             placeholder="Full name"
@@ -1665,9 +1892,15 @@ export const AdminStaffView: React.FC<{
             secureTextEntry
           />
           <TouchableOpacity
-            style={adminStyles.primarySmallBtn}
+            disabled={creatingStaff}
+            style={[adminStyles.primarySmallBtn, creatingStaff && { opacity: 0.7 }]}
             onPress={async () => {
-              if (!name.trim() || !email.trim()) return;
+              setErrorMsg('');
+              if (!name.trim() || !email.trim()) {
+                setErrorMsg('Please enter both full name and email address.');
+                return;
+              }
+              setCreatingStaff(true);
               try {
                 await adminApi.createStaff({
                   fullName: name.trim(),
@@ -1675,16 +1908,25 @@ export const AdminStaffView: React.FC<{
                   password: password.trim() || 'Beside@2026',
                   role: roleMap[role] || 'CONTENT_MODERATOR',
                 });
+                onAddStaff(name.trim(), email.trim().toLowerCase(), role);
+                setName('');
+                setEmail('');
+                setPassword('');
+                showNotice('Staff member added successfully.');
                 await loadStaffAndLogs();
-              } catch {}
-              onAddStaff(name.trim(), email.trim().toLowerCase(), role);
-              setName('');
-              setEmail('');
-              setPassword('');
+              } catch (err: any) {
+                setErrorMsg(err?.response?.data?.message || 'Failed to add staff member.');
+              } finally {
+                setCreatingStaff(false);
+              }
             }}
           >
-            <UserPlus size={14} color="#FFFFFF" />
-            <Text style={adminStyles.smallBtnText}>Add Staff</Text>
+            {creatingStaff ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <UserPlus size={14} color="#FFFFFF" />
+            )}
+            <Text style={adminStyles.smallBtnText}>{creatingStaff ? 'Adding...' : 'Add Staff'}</Text>
           </TouchableOpacity>
         </View>
 
@@ -1701,46 +1943,87 @@ export const AdminStaffView: React.FC<{
         </View>
       </View>
 
+      {/* 2. Active Admin & Moderation Team */}
       <View style={adminStyles.panelCard}>
-        <Text style={adminStyles.panelTitle}>Active Admin & Moderation Team</Text>
+        <Text style={adminStyles.panelTitle}>
+          Active Admin &amp; Moderation Team ({(liveStaff !== null ? liveStaff : staff).length})
+        </Text>
         {(liveStaff !== null ? liveStaff : staff).map((m: any) => {
-          const displayRole = m.role || 'Moderator';
+          const displayRole = formatStaffRole(m.role);
+          const isSuperAdmin =
+            String(m.role || '').toUpperCase() === 'SUPER_ADMIN' || displayRole === 'Super Admin';
           const isActive = m.isActive !== undefined ? Boolean(m.isActive) : m.status === 'active';
           const statusKey = isActive ? 'active' : 'suspended';
           const st = statusColors[statusKey] || statusColors.active;
+          const busy = busyStaffId === m.id;
           return (
             <View key={m.id} style={adminStyles.rowItem}>
-              <View style={{ flex: 1, minWidth: 180, maxWidth: '100%' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ flex: 1, minWidth: 200, maxWidth: '100%' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                   <Shield size={14} color={darkPalette.primaryLight} />
                   <Text style={adminStyles.itemTitle}>{m.fullName || m.name}</Text>
-                  <Text style={{ color: darkPalette.accentCyan, fontSize: 11.5, fontWeight: '700' }}>{displayRole}</Text>
+                  <View style={[adminStyles.badge, { backgroundColor: 'rgba(56, 189, 248, 0.14)' }]}>
+                    <Text style={[adminStyles.badgeText, { color: darkPalette.accentCyan, fontSize: 10 }]}>
+                      {displayRole}
+                    </Text>
+                  </View>
                 </View>
                 <Text style={adminStyles.itemSub}>
-                  {m.email} • Last login: {m.lastLoginAt ? new Date(m.lastLoginAt).toLocaleDateString() : (m.lastLogin || 'Never')}
+                  {m.email} • Last login:{' '}
+                  {m.lastLoginAt
+                    ? new Date(m.lastLoginAt).toLocaleString()
+                    : m.lastLogin || 'Never'}
                 </Text>
-                {Array.isArray(m.permissions) && (
-                  <Text style={{ color: darkPalette.textMuted, fontSize: 11, marginTop: 2 }}>
-                    Permissions: {m.permissions.join(', ')}
-                  </Text>
-                )}
               </View>
               <View style={adminStyles.actionRow}>
                 <View style={[adminStyles.badge, { backgroundColor: st.bg }]}>
                   <Text style={[adminStyles.badgeText, { color: st.text }]}>{statusKey}</Text>
                 </View>
-                {displayRole !== 'SUPER_ADMIN' && displayRole !== 'Super Admin' && (
-                  <Switch
-                    value={isActive}
-                    onValueChange={async () => {
-                      try {
-                        await adminApi.updateStaff(m.id, { isActive: !isActive });
-                        await loadStaffAndLogs();
-                      } catch {}
-                      onToggleStaff(m.id);
-                    }}
-                    trackColor={{ true: darkPalette.primary, false: '#334155' }}
-                  />
+                {!isSuperAdmin && (
+                  <>
+                    <Switch
+                      disabled={busy}
+                      value={isActive}
+                      onValueChange={async () => {
+                        setBusyStaffId(m.id);
+                        try {
+                          await adminApi.updateStaff(m.id, { isActive: !isActive });
+                          onToggleStaff(m.id);
+                          await loadStaffAndLogs();
+                        } catch (err: any) {
+                          setErrorMsg(err?.response?.data?.message || 'Failed to update staff status.');
+                        } finally {
+                          setBusyStaffId(null);
+                        }
+                      }}
+                      trackColor={{ true: darkPalette.primary, false: '#334155' }}
+                    />
+                    <TouchableOpacity
+                      disabled={busy}
+                      style={[
+                        adminStyles.smallBtn,
+                        {
+                          backgroundColor: 'rgba(239,68,68,0.14)',
+                          borderColor: 'rgba(239,68,68,0.35)',
+                        },
+                      ]}
+                      onPress={async () => {
+                        setBusyStaffId(m.id);
+                        try {
+                          await adminApi.deleteStaff(m.id);
+                          showNotice(`Removed ${m.email}.`);
+                          await loadStaffAndLogs();
+                        } catch (err: any) {
+                          setErrorMsg(err?.response?.data?.message || 'Failed to remove staff member.');
+                        } finally {
+                          setBusyStaffId(null);
+                        }
+                      }}
+                    >
+                      <Trash2 size={12} color="#F87171" />
+                      <Text style={[adminStyles.smallBtnText, { color: '#F87171' }]}>Remove</Text>
+                    </TouchableOpacity>
+                  </>
                 )}
               </View>
             </View>
@@ -1748,19 +2031,359 @@ export const AdminStaffView: React.FC<{
         })}
       </View>
 
+      {/* 3. Structured Admin Activity & Audit Logs */}
       <View style={adminStyles.panelCard}>
-        <Text style={adminStyles.panelTitle}>Admin Activity & Audit Logs</Text>
-        {(liveAuditLogs !== null ? liveAuditLogs : auditLogs).map((log: any) => (
-          <View key={log.id} style={adminStyles.rowItem}>
-            <Text style={adminStyles.itemTitle}>
-              {log.actorEmail || log.actor} ({log.actorRole || log.role}) — {log.action}
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            marginBottom: 6,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <Text style={[adminStyles.panelTitle, { marginBottom: 0 }]}>
+              Admin Activity &amp; Audit Logs
             </Text>
-            <Text style={adminStyles.itemSub}>
-              Target: {log.targetType ? `${log.targetType}${log.targetId ? ` (${log.targetId})` : ''}` : log.target} •{' '}
-              {log.createdAt ? new Date(log.createdAt).toLocaleString() : log.timestamp}
+            <View style={[adminStyles.badge, { backgroundColor: 'rgba(224,40,125,0.16)' }]}>
+              <Text style={[adminStyles.badgeText, { color: '#F472B6' }]}>
+                {filteredLogs.length} / {allLogs.length}
+              </Text>
+            </View>
+          </View>
+          <View style={adminStyles.actionRow}>
+            <TouchableOpacity style={adminStyles.smallBtn} onPress={() => void loadStaffAndLogs()}>
+              <RefreshCw size={12} color="#FFFFFF" />
+              <Text style={adminStyles.smallBtnText}>Refresh</Text>
+            </TouchableOpacity>
+            {allLogs.length > 0 && (
+              <TouchableOpacity
+                style={[
+                  adminStyles.smallBtn,
+                  {
+                    backgroundColor: 'rgba(239,68,68,0.16)',
+                    borderColor: 'rgba(239,68,68,0.42)',
+                  },
+                ]}
+                onPress={() => setConfirmClearAll(true)}
+              >
+                <Trash2 size={12} color="#F87171" />
+                <Text style={[adminStyles.smallBtnText, { color: '#F87171' }]}>Clear All</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+        <Text style={adminStyles.panelSubtitle}>
+          Structured history of every admin action — filter by category, date, or keyword, delete single rows, or clear all logs.
+        </Text>
+
+        {/* Clear All Inline Confirmation */}
+        {confirmClearAll ? (
+          <View
+            style={{
+              backgroundColor: 'rgba(239,68,68,0.14)',
+              borderColor: 'rgba(239,68,68,0.4)',
+              borderWidth: 1,
+              borderRadius: 12,
+              padding: 12,
+              marginBottom: 14,
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <Text style={{ color: '#FCA5A5', fontSize: 13, fontWeight: '700', flex: 1, minWidth: 200 }}>
+              Permanently clear all {allLogs.length} audit log{allLogs.length === 1 ? '' : 's'}? This cannot be undone.
+            </Text>
+            <View style={adminStyles.actionRow}>
+              <TouchableOpacity
+                disabled={clearingAll}
+                style={adminStyles.smallBtn}
+                onPress={() => setConfirmClearAll(false)}
+              >
+                <Text style={adminStyles.smallBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={clearingAll}
+                style={[adminStyles.primarySmallBtn, { backgroundColor: '#EF4444' }]}
+                onPress={async () => {
+                  setClearingAll(true);
+                  setErrorMsg('');
+                  try {
+                    const res = await adminApi.clearAllAuditLogs();
+                    setLiveAuditLogs([]);
+                    setConfirmClearAll(false);
+                    showNotice(
+                      `Cleared ${res?.deletedCount ?? allLogs.length} audit log entries.`
+                    );
+                  } catch (err: any) {
+                    setErrorMsg(err?.response?.data?.message || 'Failed to clear audit logs.');
+                    setConfirmClearAll(false);
+                  } finally {
+                    setClearingAll(false);
+                  }
+                }}
+              >
+                {clearingAll ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Trash2 size={12} color="#FFFFFF" />
+                )}
+                <Text style={adminStyles.smallBtnText}>
+                  {clearingAll ? 'Clearing...' : 'Confirm Clear All'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
+
+        {/* Search + Date Filters */}
+        <View style={adminStyles.filterBar}>
+          <View style={adminStyles.searchBox}>
+            <Search size={14} color={darkPalette.textMuted} />
+            <TextInput
+              style={adminStyles.searchInput}
+              placeholder="Search action, admin email, target, or ID..."
+              placeholderTextColor={darkPalette.textMuted}
+              value={logSearch}
+              onChangeText={setLogSearch}
+            />
+            {logSearch ? (
+              <TouchableOpacity onPress={() => setLogSearch('')}>
+                <X size={14} color={darkPalette.textMuted} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+          <View style={adminStyles.actionRow}>
+            {([
+              { id: 'all', label: 'All Time' },
+              { id: 'today', label: 'Today' },
+              { id: '7d', label: '7 Days' },
+              { id: '30d', label: '30 Days' },
+            ] as const).map((d) => (
+              <TouchableOpacity
+                key={d.id}
+                onPress={() => setLogDateRange(d.id)}
+                style={[adminStyles.chipBtn, logDateRange === d.id && adminStyles.chipBtnActive]}
+              >
+                <Text
+                  style={[
+                    adminStyles.chipText,
+                    logDateRange === d.id && adminStyles.chipTextActive,
+                  ]}
+                >
+                  {d.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+
+        {/* Category Filter Chips */}
+        <View style={[adminStyles.actionRow, { marginBottom: 14 }]}>
+          {([
+            'All',
+            'Moderation',
+            'Users',
+            'Content',
+            'Maps & Settings',
+            'Website & Legal',
+            'Staff',
+          ] as const).map((cat) => (
+            <TouchableOpacity
+              key={cat}
+              onPress={() => setLogCategory(cat)}
+              style={[adminStyles.chipBtn, logCategory === cat && adminStyles.chipBtnActive]}
+            >
+              <Text
+                style={[
+                  adminStyles.chipText,
+                  logCategory === cat && adminStyles.chipTextActive,
+                ]}
+              >
+                {cat}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {/* Structured Table Header */}
+        {filteredLogs.length > 0 && (
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              paddingVertical: 8,
+              paddingHorizontal: 10,
+              borderRadius: 10,
+              backgroundColor: 'rgba(255,255,255,0.05)',
+              marginBottom: 6,
+              gap: 10,
+            }}
+          >
+            <Text style={{ flex: 1.35, minWidth: 150, color: darkPalette.textMuted, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' }}>
+              Action &amp; Category
+            </Text>
+            <Text style={{ flex: 1.15, minWidth: 140, color: darkPalette.textMuted, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' }}>
+              Performed By
+            </Text>
+            <Text style={{ flex: 1.3, minWidth: 150, color: darkPalette.textMuted, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' }}>
+              Target &amp; Details
+            </Text>
+            <Text style={{ width: 135, color: darkPalette.textMuted, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' }}>
+              Date &amp; Time
+            </Text>
+            <Text style={{ width: 38, color: darkPalette.textMuted, fontSize: 11, fontWeight: '800', textAlign: 'center', textTransform: 'uppercase' }}>
+              Del
             </Text>
           </View>
-        ))}
+        )}
+
+        {/* Structured Rows */}
+        {filteredLogs.length === 0 ? (
+          <View
+            style={{
+              paddingVertical: 32,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 12,
+              backgroundColor: 'rgba(255,255,255,0.03)',
+            }}
+          >
+            <Clock size={22} color={darkPalette.textMuted} style={{ marginBottom: 8 }} />
+            <Text style={{ color: '#CBD5E1', fontSize: 13.5, fontWeight: '700' }}>
+              {allLogs.length === 0 ? 'Audit log history is clear' : 'No logs match your filters'}
+            </Text>
+            <Text style={{ color: darkPalette.textMuted, fontSize: 12, marginTop: 4 }}>
+              {allLogs.length === 0
+                ? 'New admin actions will appear here automatically.'
+                : 'Try changing the search text, category, or date filter.'}
+            </Text>
+          </View>
+        ) : (
+          filteredLogs.map((log: any) => {
+            const meta = classifyAuditLog(log.action, log.targetType);
+            const tone = getToneColors(meta.tone);
+            const dt = log.createdAt ? new Date(log.createdAt) : null;
+            const dateStr = dt ? dt.toLocaleDateString() : (log.timestamp || '—');
+            const timeStr = dt ? dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+            const shortTargetId =
+              log.targetId && String(log.targetId).length > 18
+                ? `${String(log.targetId).slice(0, 12)}…${String(log.targetId).slice(-4)}`
+                : log.targetId;
+            const busy = busyLogId === log.id;
+
+            return (
+              <View
+                key={log.id}
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingVertical: 11,
+                  paddingHorizontal: 10,
+                  borderBottomWidth: 1,
+                  borderBottomColor: 'rgba(255,255,255,0.06)',
+                }}
+              >
+                {/* Action & Category */}
+                <View style={{ flex: 1.35, minWidth: 150, gap: 4 }}>
+                  <View
+                    style={{
+                      alignSelf: 'flex-start',
+                      paddingHorizontal: 9,
+                      paddingVertical: 4,
+                      borderRadius: 8,
+                      backgroundColor: tone.bg,
+                      borderWidth: 1,
+                      borderColor: tone.border,
+                    }}
+                  >
+                    <Text style={{ color: tone.text, fontSize: 11.5, fontWeight: '800' }}>
+                      {meta.label}
+                    </Text>
+                  </View>
+                  <Text style={{ color: darkPalette.textMuted, fontSize: 11, fontWeight: '600' }}>
+                    {meta.category} • {log.action}
+                  </Text>
+                </View>
+
+                {/* Performed By */}
+                <View style={{ flex: 1.15, minWidth: 140, gap: 3 }}>
+                  <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }} numberOfLines={1}>
+                    {log.actorEmail || log.actor || 'admin@besides.app'}
+                  </Text>
+                  <Text style={{ color: darkPalette.accentCyan, fontSize: 11, fontWeight: '700' }}>
+                    {formatStaffRole(log.actorRole || log.role)}
+                  </Text>
+                </View>
+
+                {/* Target & Details */}
+                <View style={{ flex: 1.3, minWidth: 150, gap: 2 }}>
+                  <Text style={{ color: '#E2E8F0', fontSize: 12.5, fontWeight: '700' }} numberOfLines={1}>
+                    {meta.targetLabel}
+                  </Text>
+                  <Text style={{ color: darkPalette.textSecondary, fontSize: 11.5 }} numberOfLines={2}>
+                    {log.details
+                      ? log.details
+                      : shortTargetId
+                        ? `ID: ${shortTargetId}`
+                        : log.target || '—'}
+                  </Text>
+                </View>
+
+                {/* Date & Time */}
+                <View style={{ width: 135 }}>
+                  <Text style={{ color: '#E2E8F0', fontSize: 12, fontWeight: '700' }}>{dateStr}</Text>
+                  {timeStr ? (
+                    <Text style={{ color: darkPalette.textMuted, fontSize: 11, marginTop: 1 }}>
+                      {timeStr}
+                    </Text>
+                  ) : null}
+                </View>
+
+                {/* Single Row Delete */}
+                <TouchableOpacity
+                  disabled={busy}
+                  onPress={async () => {
+                    setBusyLogId(log.id);
+                    try {
+                      await adminApi.deleteAuditLog(log.id);
+                      setLiveAuditLogs((prev) =>
+                        (prev !== null ? prev : allLogs).filter((item: any) => item.id !== log.id)
+                      );
+                    } catch {
+                      setErrorMsg('Failed to delete audit log entry.');
+                    } finally {
+                      setBusyLogId(null);
+                    }
+                  }}
+                  style={{
+                    width: 34,
+                    height: 32,
+                    borderRadius: 8,
+                    backgroundColor: 'rgba(239,68,68,0.12)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(239,68,68,0.28)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {busy ? (
+                    <ActivityIndicator size="small" color="#F87171" />
+                  ) : (
+                    <Trash2 size={13} color="#F87171" />
+                  )}
+                </TouchableOpacity>
+              </View>
+            );
+          })
+        )}
       </View>
     </View>
   );

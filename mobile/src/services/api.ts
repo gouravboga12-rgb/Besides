@@ -744,9 +744,21 @@ export const adminApi = {
     const res = await api.patch(`/admin/staff/${id}`, data, { headers: adminHeaders() });
     return res.data;
   },
-  getAuditLogs: async (limit = 50) => {
+  deleteStaff: async (id: string) => {
+    const res = await api.delete(`/admin/staff/${id}`, { headers: adminHeaders() });
+    return res.data;
+  },
+  getAuditLogs: async (limit = 100) => {
     const res = await api.get('/admin/audit-logs', { headers: adminHeaders(), params: { limit, _t: Date.now() } });
     return res.data?.logs || [];
+  },
+  deleteAuditLog: async (id: string) => {
+    const res = await api.delete(`/admin/audit-logs/${id}`, { headers: adminHeaders() });
+    return res.data;
+  },
+  clearAllAuditLogs: async () => {
+    const res = await api.delete('/admin/audit-logs', { headers: adminHeaders() });
+    return res.data;
   },
   getReplies: async () => {
     const res = await api.get('/admin/replies', { headers: adminHeaders(), params: { _t: Date.now() } });
