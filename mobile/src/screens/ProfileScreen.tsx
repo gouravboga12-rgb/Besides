@@ -15,6 +15,7 @@ import {
   Platform,
   Animated,
   PanResponder,
+  Pressable,
 } from 'react-native';
 import { MobileModal } from '../components/MobileModal';
 import {
@@ -32,6 +33,7 @@ import {
   X,
   Check,
   ChevronLeft,
+  ChevronRight,
   MessageCircle,
   Lock,
   Trash2,
@@ -2339,75 +2341,237 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       <MobileModal
         visible={showOtherMenu}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setShowOtherMenu(false)}
       >
-        <TouchableOpacity
-          style={[styles.modalBackdrop, { justifyContent: 'flex-end' }]}
-          activeOpacity={1}
-          onPress={() => setShowOtherMenu(false)}
-        >
+        <View style={styles.actionSheetOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFillObject}
+            onPress={() => setShowOtherMenu(false)}
+          />
           <View
-            style={{
-              backgroundColor: isDark ? '#181226' : '#FFFFFF',
-              borderTopLeftRadius: 20,
-              borderTopRightRadius: 20,
-              borderWidth: 1,
-              borderColor: isDark ? 'rgba(255,255,255,0.1)' : colors.cardBorder,
-              padding: 18,
-              paddingBottom: 28,
-            }}
+            style={[
+              styles.actionSheetContainer,
+              {
+                backgroundColor: isDark ? '#161129' : '#FFFFFF',
+                borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0',
+                shadowOpacity: isDark ? 0.45 : 0.12,
+              },
+            ]}
           >
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <Text style={{ color: colors.text, fontSize: 16, fontWeight: '800' }}>
-                @{profileData.username}
-              </Text>
-              <TouchableOpacity onPress={() => setShowOtherMenu(false)}>
-                <X size={20} color={colors.textSecondary} />
+            {/* Drag Handle Pill */}
+            <View
+              style={{
+                width: 40,
+                height: 4,
+                borderRadius: 2,
+                backgroundColor: isDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1',
+                alignSelf: 'center',
+                marginBottom: 14,
+              }}
+            />
+
+            {/* Identity Header Row */}
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: isDark ? 'rgba(255,255,255,0.09)' : '#E2E8F0',
+                paddingBottom: 14,
+                marginBottom: 8,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 12 }}>
+                {profileData.avatarUrl ? (
+                  <Image
+                    source={{ uri: profileData.avatarUrl }}
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 19,
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0',
+                      marginRight: 11,
+                    }}
+                  />
+                ) : (
+                  <View
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 19,
+                      backgroundColor: isDark ? 'rgba(224, 40, 125, 0.22)' : '#F1F5F9',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginRight: 11,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: isDark ? '#FFFFFF' : colors.text,
+                        fontSize: 15,
+                        fontWeight: '800',
+                      }}
+                    >
+                      {(profileData.fullName || profileData.username || '?').charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                )}
+                <View style={{ flex: 1 }}>
+                  <Text
+                    numberOfLines={1}
+                    style={{ color: colors.text, fontSize: 15, fontWeight: '800' }}
+                  >
+                    {profileData.fullName || profileData.username}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{ color: colors.textSecondary, fontSize: 12.5, marginTop: 1 }}
+                  >
+                    @{profileData.username}
+                  </Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                onPress={() => setShowOtherMenu(false)}
+                activeOpacity={0.75}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 16,
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <X size={17} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
+            {/* Share Profile Row */}
             <TouchableOpacity
+              activeOpacity={0.72}
               onPress={() => {
                 setShowOtherMenu(false);
                 void handleShareProfile();
               }}
               style={{
+                width: '100%',
                 flexDirection: 'row',
                 alignItems: 'center',
-                paddingVertical: 14,
-                borderBottomWidth: 0.5,
-                borderBottomColor: colors.cardBorder,
+                paddingVertical: 12,
+                paddingHorizontal: 6,
+                borderRadius: 14,
               }}
             >
-              <Share2 size={18} color={colors.text} style={{ marginRight: 12 }} />
-              <Text style={{ color: colors.text, fontSize: 14.5, fontWeight: '600' }}>Share Profile</Text>
+              <View
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginRight: 12,
+                }}
+              >
+                <Share2 size={18} color={colors.text} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>
+                  Share Profile
+                </Text>
+                <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 1 }}>
+                  Send or copy link to @{profileData.username}
+                </Text>
+              </View>
+              <ChevronRight size={18} color={colors.textSecondary} />
             </TouchableOpacity>
 
+            <View
+              style={{
+                height: StyleSheet.hairlineWidth,
+                backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : '#F1F5F9',
+                marginVertical: 2,
+                marginHorizontal: 6,
+              }}
+            />
+
+            {/* Block User Row */}
             <TouchableOpacity
+              activeOpacity={0.72}
               onPress={() => {
                 setShowOtherMenu(false);
                 setShowBlockConfirm(true);
               }}
               style={{
+                width: '100%',
                 flexDirection: 'row',
                 alignItems: 'center',
-                paddingVertical: 14,
+                paddingVertical: 12,
+                paddingHorizontal: 6,
+                borderRadius: 14,
               }}
             >
-              <Ban size={18} color="#EF4444" style={{ marginRight: 12 }} />
-              <Text style={{ color: '#EF4444', fontSize: 14.5, fontWeight: '700' }}>
-                Block @{profileData.username}
+              <View
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginRight: 12,
+                }}
+              >
+                <Ban size={18} color="#EF4444" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: '#EF4444', fontSize: 15, fontWeight: '700' }}>
+                  Block @{profileData.username}
+                </Text>
+                <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 1 }}>
+                  Hide profile, moments &amp; messages
+                </Text>
+              </View>
+              <ChevronRight size={18} color="#EF4444" style={{ opacity: 0.7 }} />
+            </TouchableOpacity>
+
+            {/* Full-Width Cancel Button */}
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => setShowOtherMenu(false)}
+              style={{
+                width: '100%',
+                marginTop: 14,
+                height: 46,
+                borderRadius: 14,
+                backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text
+                style={{
+                  color: isDark ? '#E2E8F0' : colors.text,
+                  fontSize: 14.5,
+                  fontWeight: '700',
+                }}
+              >
+                Cancel
               </Text>
             </TouchableOpacity>
           </View>
-        </TouchableOpacity>
+        </View>
       </MobileModal>
 
       {/* Block User Confirmation Modal */}
       <MobileModal
         visible={showBlockConfirm}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => !blockingUser && setShowBlockConfirm(false)}
       >
@@ -2418,13 +2582,33 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               !isDark && { backgroundColor: '#FFFFFF', borderColor: colors.cardBorder },
             ]}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <Ban size={18} color="#EF4444" />
-              <Text style={[styles.modalTitle, { color: colors.text }]}>
+            <View style={{ alignItems: 'center', marginBottom: 12 }}>
+              <View
+                style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 24,
+                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: 10,
+                }}
+              >
+                <Ban size={22} color="#EF4444" />
+              </View>
+              <Text style={[styles.modalTitle, { color: colors.text, textAlign: 'center' }]}>
                 Block @{profileData.username}?
               </Text>
             </View>
-            <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 16 }}>
+            <Text
+              style={{
+                color: colors.textSecondary,
+                fontSize: 13,
+                lineHeight: 19,
+                textAlign: 'center',
+                marginBottom: 18,
+              }}
+            >
               They won&apos;t be able to find your profile, view your Reels or replies, or message you on Besides. Any follows between you will be removed. You can unblock them anytime in Settings → Blocked Accounts.
             </Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -2433,10 +2617,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 disabled={blockingUser}
                 style={{
                   flex: 1,
-                  paddingVertical: 11,
+                  height: 44,
                   borderRadius: 12,
                   backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
                   alignItems: 'center',
+                  justifyContent: 'center',
                 }}
               >
                 <Text style={{ color: isDark ? '#E2E8F0' : colors.text, fontWeight: '700' }}>Cancel</Text>
@@ -2463,10 +2648,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 }}
                 style={{
                   flex: 1,
-                  paddingVertical: 11,
+                  height: 44,
                   borderRadius: 12,
                   backgroundColor: '#EF4444',
                   alignItems: 'center',
+                  justifyContent: 'center',
                 }}
               >
                 {blockingUser ? (
@@ -3063,6 +3249,26 @@ const styles = StyleSheet.create({
   },
 
   // 7. MODAL
+  actionSheetOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    justifyContent: 'flex-end',
+    alignItems: 'stretch',
+    paddingHorizontal: 0,
+  },
+  actionSheetContainer: {
+    width: '100%',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    paddingTop: 10,
+    paddingHorizontal: 16,
+    paddingBottom: Platform.OS === 'ios' ? 34 : 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowRadius: 14,
+    elevation: 18,
+  },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.75)',
