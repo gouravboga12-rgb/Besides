@@ -249,6 +249,8 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
   const chunksRef = useRef<Blob[]>([]);
   const liveVideoRef = useRef<any>(null);
   const nativeCameraRef = useRef<CameraView | null>(null);
+  const nativeRecordingActiveRef = useRef(false);
+  const nativeStoppingRef = useRef(false);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [micPermission, requestMicPermission] = useMicrophonePermissions();
   const [nativeCameraReady, setNativeCameraReady] = useState(false);
@@ -512,16 +514,26 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     streamRef.current = null;
   };
 
+  // Clean up any active native recording if the user exits mid-recording
+  useEffect(() => {
+    return () => {
+      if (Platform.OS !== 'web' && nativeRecordingActiveRef.current) {
+        try {
+          nativeCameraRef.current?.stopRecording();
+        } catch {}
+        nativeRecordingActiveRef.current = false;
+        nativeStoppingRef.current = false;
+      }
+    };
+  }, []);
+
   const handleStartRecord = async () => {
     setCameraError(null);
-    if (isRecording) {
-      stopWebcam();
-      setIsRecording(false);
-      return;
-    }
 
     if (Platform.OS !== 'web') {
-      if (isRecording) {
+      if (nativeRecordingActiveRef.current || isRecording) {
+        if (nativeStoppingRef.current) return;
+        nativeStoppingRef.current = true;
         if (timerRef.current) clearInterval(timerRef.current);
         stopMusicPreviewAudio();
         try {
@@ -544,6 +556,8 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
 
       if (nativeCameraRef.current && nativeCameraReady) {
         const maxDurationSec = studioDuration === '3m' ? 180 : studioDuration === '60s' ? 60 : 15;
+        nativeRecordingActiveRef.current = true;
+        nativeStoppingRef.current = false;
         secondsRef.current = 0;
         setRecordSeconds(0);
         setIsRecording(true);
@@ -571,10 +585,20 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
             setTrimEnd(dur);
           }
         } catch (err: any) {
-          setCameraError(err?.message || 'Unable to record video on this device.');
+          const msg = String(err?.message || '');
+          if (/already in progress/i.test(msg)) {
+            try {
+              nativeCameraRef.current?.stopRecording();
+            } catch {}
+            setCameraError('Stopped previous recording — tap record again.');
+          } else {
+            setCameraError(msg || 'Unable to record video on this device.');
+          }
         } finally {
           if (timerRef.current) clearInterval(timerRef.current);
           stopMusicPreviewAudio();
+          nativeRecordingActiveRef.current = false;
+          nativeStoppingRef.current = false;
           setIsRecording(false);
         }
         return;
@@ -597,6 +621,12 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
         setDurationSec(dur);
         setTrimEnd(dur);
       }
+      return;
+    }
+
+    if (isRecording) {
+      stopWebcam();
+      setIsRecording(false);
       return;
     }
 
@@ -835,10 +865,6 @@ export const CreateVideoScreen: React.FC<CreateVideoScreenProps> = ({
     if (!ctx) return;
     if (activeCssFilter !== 'none') {
       ctx.filter = activeCssFilter;
-    }
-    if (cameraFacing === 'user') {
-      ctx.translate(w, 0);
-      ctx.scale(-1, 1);
     }
     ctx.drawImage(vid, 0, 0, w, h);
     canvas.toBlob(

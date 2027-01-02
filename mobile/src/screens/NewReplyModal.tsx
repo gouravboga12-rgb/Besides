@@ -185,6 +185,8 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
   const [replyPreviewReady, setReplyPreviewReady] = useState(false);
   const replyPreviewStreamRef = useRef<MediaStream | null>(null);
   const nativeCameraRef = useRef<CameraView | null>(null);
+  const nativeRecordingActiveRef = useRef(false);
+  const nativeStoppingRef = useRef(false);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [micPermission, requestMicPermission] = useMicrophonePermissions();
   const [nativeCameraReady, setNativeCameraReady] = useState(false);
@@ -385,9 +387,23 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
 
   useEffect(() => {
     if (!visible) {
+      if (Platform.OS !== 'web' && nativeRecordingActiveRef.current) {
+        try {
+          nativeCameraRef.current?.stopRecording();
+        } catch {}
+        nativeRecordingActiveRef.current = false;
+        nativeStoppingRef.current = false;
+      }
       resetState();
     }
     return () => {
+      if (Platform.OS !== 'web' && nativeRecordingActiveRef.current) {
+        try {
+          nativeCameraRef.current?.stopRecording();
+        } catch {}
+        nativeRecordingActiveRef.current = false;
+        nativeStoppingRef.current = false;
+      }
       stopCameraStream();
     };
   }, [visible]);
@@ -395,6 +411,8 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
   const stopRecording = () => {
     if (timerRef.current) clearInterval(timerRef.current);
     if (Platform.OS !== 'web') {
+      if (nativeStoppingRef.current) return;
+      nativeStoppingRef.current = true;
       try {
         nativeCameraRef.current?.stopRecording();
       } catch {}
@@ -435,6 +453,10 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
 
   const handleStartRecording = async () => {
     setErrorMessage('');
+    if (Platform.OS !== 'web' && (nativeRecordingActiveRef.current || isRecording)) {
+      stopRecording();
+      return;
+    }
     if (isRecording) {
       stopRecording();
       return;
@@ -454,6 +476,8 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
         }
 
         if (nativeCameraRef.current && nativeCameraReady) {
+          nativeRecordingActiveRef.current = true;
+          nativeStoppingRef.current = false;
           secondsRef.current = 0;
           setRecordSeconds(0);
           setHasRecordedMedia(false);
@@ -484,8 +508,20 @@ export const NewReplyModal: React.FC<NewReplyModalProps> = ({
               setVideoDurationSec(Math.min(60, Math.max(1, secondsRef.current || 3)));
               setHasRecordedMedia(true);
             }
+          } catch (err: any) {
+            const msg = String(err?.message || '');
+            if (/already in progress/i.test(msg)) {
+              try {
+                nativeCameraRef.current?.stopRecording();
+              } catch {}
+              setErrorMessage('Stopped previous recording — tap record again.');
+            } else {
+              setErrorMessage(msg || 'Unable to record video reply.');
+            }
           } finally {
             if (timerRef.current) clearInterval(timerRef.current);
+            nativeRecordingActiveRef.current = false;
+            nativeStoppingRef.current = false;
             setIsRecording(false);
           }
           return;
