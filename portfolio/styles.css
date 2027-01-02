@@ -196,9 +196,12 @@ button, input, textarea { font-family: inherit; }
 /* ==================== HERO & PAGE HEADERS ==================== */
 .hero {
   position: relative;
-  background: radial-gradient(circle at 80% 20%, rgba(124, 58, 237, 0.32), transparent 46%),
-              radial-gradient(circle at 18% 75%, rgba(224, 40, 125, 0.24), transparent 45%),
-              var(--dark);
+  background:
+    radial-gradient(circle at 80% 20%, rgba(124, 58, 237, 0.28), transparent 46%),
+    radial-gradient(circle at 18% 75%, rgba(224, 40, 125, 0.22), transparent 45%),
+    linear-gradient(90deg, rgba(11, 7, 24, 0.88) 0%, rgba(11, 7, 24, 0.62) 55%, rgba(11, 7, 24, 0.45) 100%),
+    url('/site/assets/hero-bg.jpg') center/cover no-repeat,
+    var(--dark);
   color: #FFFFFF;
   padding: 72px 0 84px;
   overflow: hidden;
@@ -251,9 +254,12 @@ button, input, textarea { font-family: inherit; }
 }
 
 .page-hero {
-  background: radial-gradient(circle at 82% 25%, rgba(124, 58, 237, 0.28), transparent 45%),
-              radial-gradient(circle at 12% 85%, rgba(224, 40, 125, 0.22), transparent 45%),
-              var(--dark);
+  background:
+    radial-gradient(circle at 82% 25%, rgba(124, 58, 237, 0.26), transparent 45%),
+    radial-gradient(circle at 12% 85%, rgba(224, 40, 125, 0.2), transparent 45%),
+    linear-gradient(180deg, rgba(11, 7, 24, 0.8) 0%, rgba(11, 7, 24, 0.86) 100%),
+    url('/site/assets/hero-bg.jpg') center/cover no-repeat,
+    var(--dark);
   color: #FFFFFF;
   padding: 62px 0 64px;
   text-align: center;
@@ -810,13 +816,21 @@ button, input, textarea { font-family: inherit; }
 
 .shot-card.hidden { display: none; }
 
+.shot-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .shot-card .phone-frame {
-  width: 205px;
-  height: 412px;
-  border-width: 5px;
+  width: 215px;
+  height: 382px;
+  border-width: 6px;
   border-radius: 30px;
   margin-bottom: 14px;
-  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.18);
+  background: #0B0718;
 }
 
 .shot-card h3 {
@@ -1066,9 +1080,12 @@ button, input, textarea { font-family: inherit; }
 
 /* ==================== CTA BANNER ==================== */
 .cta-banner {
-  background: radial-gradient(circle at 85% 20%, rgba(224, 40, 125, 0.35), transparent 50%),
-              radial-gradient(circle at 10% 80%, rgba(124, 58, 237, 0.35), transparent 50%),
-              var(--dark);
+  background:
+    radial-gradient(circle at 85% 20%, rgba(224, 40, 125, 0.32), transparent 50%),
+    radial-gradient(circle at 10% 80%, rgba(124, 58, 237, 0.32), transparent 50%),
+    linear-gradient(135deg, rgba(11, 7, 24, 0.84) 0%, rgba(11, 7, 24, 0.72) 100%),
+    url('/site/assets/hero-bg.jpg') center/cover no-repeat,
+    var(--dark);
   color: #FFFFFF;
   border-radius: var(--radius-lg);
   padding: 52px 36px;
