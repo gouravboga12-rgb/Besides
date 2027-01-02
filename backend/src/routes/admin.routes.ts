@@ -2707,19 +2707,23 @@ router.get('/website', requireAdmin, async (_req: Request, res: Response) => {
 
 router.put('/website', requireAdmin, async (req: Request, res: Response) => {
   try {
-    const { sectionKey, title, subtitle, bodyText, ctaLabel, ctaUrl } = req.body;
-    if (!sectionKey || !title || !bodyText) {
+    const { sectionKey, title, subtitle, bodyText, ctaLabel, ctaUrl, imageUrl, isActive } = req.body;
+    if (!sectionKey || !title || bodyText === undefined) {
       return res.status(400).json({ success: false, message: 'sectionKey, title, and bodyText are required' });
     }
+    const updateData: Record<string, any> = {
+      title: String(title),
+      bodyText: String(bodyText),
+    };
+    if (subtitle !== undefined) updateData.subtitle = subtitle ? String(subtitle) : null;
+    if (ctaLabel !== undefined) updateData.ctaLabel = ctaLabel ? String(ctaLabel) : null;
+    if (ctaUrl !== undefined) updateData.ctaUrl = ctaUrl ? String(ctaUrl) : null;
+    if (imageUrl !== undefined) updateData.imageUrl = imageUrl ? String(imageUrl) : null;
+    if (typeof isActive === 'boolean') updateData.isActive = isActive;
+
     const saved = await prisma.websiteSection.upsert({
       where: { sectionKey: String(sectionKey) },
-      update: {
-        title: String(title),
-        subtitle: subtitle ? String(subtitle) : null,
-        bodyText: String(bodyText),
-        ctaLabel: ctaLabel ? String(ctaLabel) : null,
-        ctaUrl: ctaUrl ? String(ctaUrl) : null,
-      },
+      update: updateData,
       create: {
         sectionKey: String(sectionKey),
         title: String(title),
@@ -2727,12 +2731,51 @@ router.put('/website', requireAdmin, async (req: Request, res: Response) => {
         bodyText: String(bodyText),
         ctaLabel: ctaLabel ? String(ctaLabel) : null,
         ctaUrl: ctaUrl ? String(ctaUrl) : null,
+        imageUrl: imageUrl ? String(imageUrl) : null,
+        isActive: typeof isActive === 'boolean' ? isActive : true,
       },
     });
     await logAdminAction(req, 'WEBSITE_SECTION_UPDATED', 'WebsiteSection', saved.id, saved.sectionKey);
     return res.json({ success: true, section: saved });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.patch('/website/enquiries/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const id = String(req.params.id);
+    const { status, adminNote } = req.body || {};
+    const allowedStatuses = ['open', 'in_progress', 'resolved'];
+    const updateData: Record<string, any> = {};
+    if (status !== undefined) {
+      if (!allowedStatuses.includes(String(status))) {
+        return res.status(400).json({ success: false, message: 'Invalid enquiry status' });
+      }
+      updateData.status = String(status);
+    }
+    if (adminNote !== undefined) {
+      updateData.adminNote = adminNote ? String(adminNote) : null;
+    }
+    const updated = await prisma.contactEnquiry.update({
+      where: { id },
+      data: updateData,
+    });
+    await logAdminAction(req, 'WEBSITE_ENQUIRY_UPDATED', 'ContactEnquiry', updated.id, updated.status);
+    return res.json({ success: true, enquiry: updated });
+  } catch (error: any) {
+    return res.status(error?.code === 'P2025' ? 404 : 500).json({ success: false, message: error.message });
+  }
+});
+
+router.delete('/website/enquiries/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const id = String(req.params.id);
+    await prisma.contactEnquiry.delete({ where: { id } });
+    await logAdminAction(req, 'WEBSITE_ENQUIRY_DELETED', 'ContactEnquiry', id, id);
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(error?.code === 'P2025' ? 404 : 500).json({ success: false, message: error.message });
   }
 });
 

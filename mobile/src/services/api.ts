@@ -876,8 +876,18 @@ export const adminApi = {
     bodyText: string;
     ctaLabel?: string;
     ctaUrl?: string;
+    imageUrl?: string;
+    isActive?: boolean;
   }) => {
     const res = await api.put('/admin/website', data, { headers: adminHeaders() });
+    return res.data;
+  },
+  updateWebsiteEnquiry: async (id: string, data: { status?: string; adminNote?: string }) => {
+    const res = await api.patch(`/admin/website/enquiries/${id}`, data, { headers: adminHeaders() });
+    return res.data;
+  },
+  deleteWebsiteEnquiry: async (id: string) => {
+    const res = await api.delete(`/admin/website/enquiries/${id}`, { headers: adminHeaders() });
     return res.data;
   },
   getAdminMusicTracks: async () => {

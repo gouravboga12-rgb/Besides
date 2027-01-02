@@ -20,6 +20,7 @@ import adminRoutes from './routes/admin.routes';
 import notificationsRoutes from './routes/notifications.routes';
 import followRequestsRoutes from './routes/followRequests.routes';
 import eventsRoutes from './routes/events.routes';
+import publicRoutes from './routes/public.routes';
 import { setupSocketHandlers } from './sockets/chat.socket';
 import { backfillMissingUsernames } from './utils/backfillUsernames';
 import { ensureDemoCreators } from './utils/ensureDemoCreators';
@@ -180,7 +181,7 @@ app.get('/api/app/config', async (_req, res) => {
 app.use('/api', async (req, res, next) => {
   try {
     const p = req.path || '';
-    if (p.startsWith('/admin') || p === '/health' || p === '/app/config') {
+    if (p.startsWith('/admin') || p.startsWith('/public') || p === '/health' || p === '/app/config') {
       return next();
     }
     const cfg = await getCachedAppConfig();
@@ -214,6 +215,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/follow-requests', followRequestsRoutes);
 app.use('/api/events', eventsRoutes);
+app.use('/api/public', publicRoutes);
 
 // Setup WebSockets & expose online user set to REST routes
 const { onlineUserIds } = setupSocketHandlers(io);

@@ -6,6 +6,8 @@ import {
   TextInput,
   Switch,
   Platform,
+  Linking,
+  ActivityIndicator,
 } from 'react-native';
 import {
   Download,
@@ -19,6 +21,12 @@ import {
   Wifi,
   CheckCircle2,
   Plus,
+  ExternalLink,
+  RefreshCw,
+  Trash2,
+  Mail,
+  Smartphone,
+  MessageSquare,
 } from 'lucide-react-native';
 import { darkPalette } from '../theme/colors';
 import { adminStyles, statusColors } from './adminStyles';
@@ -366,79 +374,659 @@ export const AnalyticsView: React.FC = () => {
 // ============================================================================
 // 12. WEBSITE MANAGEMENT
 // ============================================================================
+function safeCmsJson(raw?: string | null): Record<string, any> | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export const WebsiteManagementView: React.FC = () => {
-  const [heroTitle, setHeroTitle] = useState('Share Real Moments. Discover People Beside You.');
-  const [aboutUs, setAboutUs] = useState(
-    'Besides is a next-generation social video and 300m nearby discovery platform built for authentic moments, Voice Bios, and real-time connections.'
+  const [heroBadge, setHeroBadge] = useState('Besides 2.0');
+  const [heroTitle, setHeroTitle] = useState('Share Real Moments, Right Around You.');
+  const [heroSubtitle, setHeroSubtitle] = useState(
+    'Discover nearby video moments, reply with video comments, share voice bios, and chat instantly.'
   );
-  const [contactEmail, setContactEmail] = useState('support@besides.app');
-  const [playStoreUrl, setPlayStoreUrl] = useState('https://play.google.com/store/apps/details?id=com.besides.app');
-  const [appStoreUrl, setAppStoreUrl] = useState('https://apps.apple.com/app/besides/id000000000');
+
+  const [playStoreUrl, setPlayStoreUrl] = useState('');
+  const [playStoreComingSoon, setPlayStoreComingSoon] = useState(true);
+  const [appStoreUrl, setAppStoreUrl] = useState('');
+  const [appStoreComingSoon, setAppStoreComingSoon] = useState(true);
+  const [directApkUrl, setDirectApkUrl] = useState(
+    'https://expo.dev/artifacts/eas/k0kmrnju-OVxyiBp1jOxgFe0W3DPmy4WVYO33mb9SyI.apk'
+  );
+  const [webAppUrl, setWebAppUrl] = useState('https://besides.co.in');
+
+  const [aboutTitle, setAboutTitle] = useState('Built for Real-World Connections');
+  const [aboutUs, setAboutUs] = useState(
+    'Besides is a next-generation social video and nearby discovery platform built for authentic moments, video replies, voice bios, and real-time connections.'
+  );
+  const [aboutHighlights, setAboutHighlights] = useState(
+    'Nearby Discovery, Video Replies, Voice Bios, Real-Time Chat'
+  );
+
+  const [contactEmail, setContactEmail] = useState('besidesapp@gmail.com');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactLocation, setContactLocation] = useState('Dubai, UAE & Hyderabad, India');
+  const [supportHours, setSupportHours] = useState('Mon–Sat, 9:00 AM – 7:00 PM IST');
+  const [instagramUrl, setInstagramUrl] = useState('');
+  const [twitterUrl, setTwitterUrl] = useState('');
+  const [youtubeUrl, setYoutubeUrl] = useState('');
+  const [linkedinUrl, setLinkedinUrl] = useState('');
+
+  const [enquiries, setEnquiries] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [busyEnquiryId, setBusyEnquiryId] = useState<string | null>(null);
+
+  const loadWebsiteCms = async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await adminApi.getWebsiteCms();
+      const secs = Array.isArray(res?.sections) ? res.sections : [];
+      const hero = secs.find((s: any) => s.sectionKey === 'hero');
+      const about = secs.find((s: any) => s.sectionKey === 'about');
+      const stores = secs.find((s: any) => s.sectionKey === 'stores');
+      const contact = secs.find((s: any) => s.sectionKey === 'contact');
+
+      if (hero) {
+        if (hero.ctaLabel) setHeroBadge(hero.ctaLabel);
+        if (hero.title) setHeroTitle(hero.title);
+        if (hero.subtitle) setHeroSubtitle(hero.subtitle);
+        else if (hero.bodyText && hero.bodyText !== hero.title) setHeroSubtitle(hero.bodyText);
+      }
+
+      if (stores) {
+        const parsed = safeCmsJson(stores.bodyText);
+        if (parsed) {
+          setPlayStoreUrl(typeof parsed.playStoreUrl === 'string' ? parsed.playStoreUrl : '');
+          setPlayStoreComingSoon(Boolean(parsed.playStoreComingSoon));
+          setAppStoreUrl(typeof parsed.appStoreUrl === 'string' ? parsed.appStoreUrl : '');
+          setAppStoreComingSoon(Boolean(parsed.appStoreComingSoon));
+          if (typeof parsed.directApkUrl === 'string') setDirectApkUrl(parsed.directApkUrl);
+          if (typeof parsed.webAppUrl === 'string' && parsed.webAppUrl.trim()) {
+            setWebAppUrl(parsed.webAppUrl);
+          }
+        } else {
+          if (stores.ctaLabel) setPlayStoreUrl(stores.ctaLabel);
+          if (stores.ctaUrl) setAppStoreUrl(stores.ctaUrl);
+          setPlayStoreComingSoon(!stores.ctaLabel || /id000000000/.test(String(stores.ctaLabel)));
+          setAppStoreComingSoon(!stores.ctaUrl || /id000000000/.test(String(stores.ctaUrl)));
+        }
+      }
+
+      if (about) {
+        if (about.title && about.title !== 'About Us') setAboutTitle(about.title);
+        if (about.bodyText) setAboutUs(about.bodyText);
+        if (about.ctaLabel) setAboutHighlights(about.ctaLabel);
+      }
+
+      if (contact) {
+        const parsed = safeCmsJson(contact.bodyText);
+        if (parsed) {
+          if (typeof parsed.email === 'string' && parsed.email.trim()) setContactEmail(parsed.email);
+          setContactPhone(typeof parsed.phone === 'string' ? parsed.phone : '');
+          if (typeof parsed.location === 'string' && parsed.location.trim()) setContactLocation(parsed.location);
+          if (typeof parsed.supportHours === 'string' && parsed.supportHours.trim()) setSupportHours(parsed.supportHours);
+          setInstagramUrl(typeof parsed.instagramUrl === 'string' ? parsed.instagramUrl : '');
+          setTwitterUrl(typeof parsed.twitterUrl === 'string' ? parsed.twitterUrl : '');
+          setYoutubeUrl(typeof parsed.youtubeUrl === 'string' ? parsed.youtubeUrl : '');
+          setLinkedinUrl(typeof parsed.linkedinUrl === 'string' ? parsed.linkedinUrl : '');
+        }
+      } else if (about?.subtitle) {
+        setContactEmail(about.subtitle);
+      }
+
+      if (Array.isArray(res?.enquiries)) setEnquiries(res.enquiries);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.message || 'Failed to load website settings.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    adminApi
-      .getWebsiteCms()
-      .then((res) => {
-        const secs = Array.isArray(res?.sections) ? res.sections : [];
-        const hero = secs.find((s: any) => s.sectionKey === 'hero');
-        const about = secs.find((s: any) => s.sectionKey === 'about');
-        const stores = secs.find((s: any) => s.sectionKey === 'stores');
-        if (hero?.title) setHeroTitle(hero.title);
-        if (about?.bodyText) setAboutUs(about.bodyText);
-        if (stores?.ctaLabel) setPlayStoreUrl(stores.ctaLabel);
-        if (stores?.ctaUrl) setAppStoreUrl(stores.ctaUrl);
-      })
-      .catch(() => {});
+    void loadWebsiteCms();
   }, []);
 
+  const handleOpenLiveSite = () => {
+    const url = 'https://besides.co.in/site';
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else {
+      void Linking.openURL(url);
+    }
+  };
+
   const handleSave = async () => {
+    setSaving(true);
+    setErrorMsg('');
     try {
       await Promise.all([
-        adminApi.saveWebsiteSection({ sectionKey: 'hero', title: heroTitle, bodyText: heroTitle }),
-        adminApi.saveWebsiteSection({ sectionKey: 'about', title: 'About Us', bodyText: aboutUs, subtitle: contactEmail }),
-        adminApi.saveWebsiteSection({ sectionKey: 'stores', title: 'Download Besides', bodyText: 'App Store & Play Store', ctaLabel: playStoreUrl, ctaUrl: appStoreUrl }),
+        adminApi.saveWebsiteSection({
+          sectionKey: 'hero',
+          title: heroTitle.trim() || 'Share Real Moments, Right Around You.',
+          subtitle: heroSubtitle.trim(),
+          bodyText: heroSubtitle.trim() || heroTitle.trim(),
+          ctaLabel: heroBadge.trim() || 'Besides 2.0',
+        }),
+        adminApi.saveWebsiteSection({
+          sectionKey: 'stores',
+          title: 'Download Besides',
+          subtitle: 'Google Play, App Store & Direct APK',
+          bodyText: JSON.stringify({
+            playStoreUrl: playStoreUrl.trim(),
+            playStoreComingSoon,
+            appStoreUrl: appStoreUrl.trim(),
+            appStoreComingSoon,
+            directApkUrl: directApkUrl.trim(),
+            webAppUrl: webAppUrl.trim() || 'https://besides.co.in',
+          }),
+          ctaLabel: playStoreUrl.trim(),
+          ctaUrl: appStoreUrl.trim(),
+        }),
+        adminApi.saveWebsiteSection({
+          sectionKey: 'about',
+          title: aboutTitle.trim() || 'Built for Real-World Connections',
+          subtitle: contactEmail.trim() || 'besidesapp@gmail.com',
+          bodyText: aboutUs.trim(),
+          ctaLabel: aboutHighlights.trim(),
+        }),
+        adminApi.saveWebsiteSection({
+          sectionKey: 'contact',
+          title: 'Contact & Social Links',
+          subtitle: contactEmail.trim() || 'besidesapp@gmail.com',
+          bodyText: JSON.stringify({
+            email: contactEmail.trim() || 'besidesapp@gmail.com',
+            phone: contactPhone.trim(),
+            location: contactLocation.trim(),
+            supportHours: supportHours.trim(),
+            instagramUrl: instagramUrl.trim(),
+            twitterUrl: twitterUrl.trim(),
+            youtubeUrl: youtubeUrl.trim(),
+            linkedinUrl: linkedinUrl.trim(),
+          }),
+        }),
       ]);
       setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
-    } catch {}
+      setTimeout(() => setSaved(false), 2600);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.message || 'Could not publish website changes.');
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const handleEnquiryStatus = async (id: string, status: 'open' | 'in_progress' | 'resolved') => {
+    setBusyEnquiryId(id);
+    try {
+      const res = await adminApi.updateWebsiteEnquiry(id, { status });
+      if (res?.enquiry) {
+        setEnquiries((prev) => prev.map((e) => (e.id === id ? res.enquiry : e)));
+      }
+    } catch {
+      setErrorMsg('Failed to update enquiry status.');
+    } finally {
+      setBusyEnquiryId(null);
+    }
+  };
+
+  const handleDeleteEnquiry = async (id: string) => {
+    setBusyEnquiryId(id);
+    try {
+      await adminApi.deleteWebsiteEnquiry(id);
+      setEnquiries((prev) => prev.filter((e) => e.id !== id));
+    } catch {
+      setErrorMsg('Failed to delete enquiry.');
+    } finally {
+      setBusyEnquiryId(null);
+    }
+  };
+
+  const openEnquiryCount = enquiries.filter((e) => e.status === 'open').length;
 
   return (
     <View>
       <View style={adminStyles.sectionHeader}>
-        <View>
+        <View style={{ flex: 1, minWidth: 220 }}>
           <Text style={adminStyles.sectionTitle}>Website Management</Text>
           <Text style={adminStyles.sectionSubtitle}>
-            Manage homepage content, features, About Us, contact info & App Store / Play Store links
+            Edit your multi-page Portfolio Website (besides.co.in/site) — changes publish live immediately.
           </Text>
         </View>
-        <TouchableOpacity style={adminStyles.primarySmallBtn} onPress={handleSave}>
-          <Globe size={14} color="#FFFFFF" />
-          <Text style={adminStyles.smallBtnText}>{saved ? 'Website Updated!' : 'Publish Changes'}</Text>
-        </TouchableOpacity>
+        <View style={adminStyles.actionRow}>
+          <TouchableOpacity style={adminStyles.smallBtn} onPress={handleOpenLiveSite}>
+            <ExternalLink size={14} color="#FFFFFF" />
+            <Text style={adminStyles.smallBtnText}>Open Live Website</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              adminStyles.primarySmallBtn,
+              saved && { backgroundColor: '#10B981' },
+              saving && { opacity: 0.75 },
+            ]}
+            onPress={handleSave}
+            disabled={saving}
+          >
+            {saving ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : saved ? (
+              <CheckCircle2 size={14} color="#FFFFFF" />
+            ) : (
+              <Globe size={14} color="#FFFFFF" />
+            )}
+            <Text style={adminStyles.smallBtnText}>
+              {saving ? 'Publishing...' : saved ? 'Website Updated!' : 'Publish Changes'}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
-      <View style={adminStyles.panelCard}>
-        <Text style={adminStyles.inputLabel}>Homepage Hero Headline</Text>
-        <TextInput style={adminStyles.textInputBox} value={heroTitle} onChangeText={setHeroTitle} />
+      {errorMsg ? (
+        <View
+          style={{
+            backgroundColor: 'rgba(239, 68, 68, 0.14)',
+            borderColor: 'rgba(239, 68, 68, 0.4)',
+            borderWidth: 1,
+            borderRadius: 12,
+            padding: 12,
+            marginBottom: 14,
+          }}
+        >
+          <Text style={{ color: '#FCA5A5', fontSize: 12.5, fontWeight: '600' }}>{errorMsg}</Text>
+        </View>
+      ) : null}
 
-        <Text style={adminStyles.inputLabel}>About Us Section</Text>
+      {/* 1. Home Hero Section */}
+      <View style={adminStyles.panelCard}>
+        <Text style={adminStyles.panelTitle}>1. Home Hero Section</Text>
+        <Text style={adminStyles.panelSubtitle}>
+          Shown at the top of the Home page (/site/). Keep the headline short and punchy.
+        </Text>
+
+        <Text style={adminStyles.inputLabel}>Hero Badge Label</Text>
         <TextInput
-          style={[adminStyles.textInputBox, { minHeight: 80 }]}
+          style={adminStyles.textInputBox}
+          value={heroBadge}
+          onChangeText={setHeroBadge}
+          placeholder="Besides 2.0"
+          placeholderTextColor="#64748B"
+        />
+
+        <Text style={adminStyles.inputLabel}>Homepage Hero Headline</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={heroTitle}
+          onChangeText={setHeroTitle}
+          placeholder="Share Real Moments, Right Around You."
+          placeholderTextColor="#64748B"
+        />
+
+        <Text style={adminStyles.inputLabel}>Homepage Hero Subtitle</Text>
+        <TextInput
+          style={[adminStyles.textInputBox, { minHeight: 68, textAlignVertical: 'top' }]}
+          value={heroSubtitle}
+          onChangeText={setHeroSubtitle}
+          multiline
+          placeholder="Discover nearby video moments..."
+          placeholderTextColor="#64748B"
+        />
+      </View>
+
+      {/* 2. App Download Links */}
+      <View style={adminStyles.panelCard}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <Smartphone size={16} color={darkPalette.primary} />
+          <Text style={[adminStyles.panelTitle, { marginBottom: 0 }]}>2. App Download Links</Text>
+        </View>
+        <Text style={adminStyles.panelSubtitle}>
+          Update Play Store, App Store, Direct APK & Web App buttons across all 5 portfolio pages.
+        </Text>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginTop: 6,
+            marginBottom: 4,
+          }}
+        >
+          <Text style={[adminStyles.inputLabel, { marginTop: 0, marginBottom: 0 }]}>
+            Google Play Store — Mark as &ldquo;Coming Soon&rdquo;
+          </Text>
+          <Switch
+            value={playStoreComingSoon}
+            onValueChange={setPlayStoreComingSoon}
+            trackColor={{ false: '#334155', true: darkPalette.primary }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={playStoreUrl}
+          onChangeText={setPlayStoreUrl}
+          placeholder="https://play.google.com/store/apps/details?id=com.besides.app"
+          placeholderTextColor="#64748B"
+          autoCapitalize="none"
+        />
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginTop: 14,
+            marginBottom: 4,
+          }}
+        >
+          <Text style={[adminStyles.inputLabel, { marginTop: 0, marginBottom: 0 }]}>
+            Apple App Store — Mark as &ldquo;Coming Soon&rdquo;
+          </Text>
+          <Switch
+            value={appStoreComingSoon}
+            onValueChange={setAppStoreComingSoon}
+            trackColor={{ false: '#334155', true: darkPalette.primary }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={appStoreUrl}
+          onChangeText={setAppStoreUrl}
+          placeholder="https://apps.apple.com/app/besides/id..."
+          placeholderTextColor="#64748B"
+          autoCapitalize="none"
+        />
+
+        <Text style={adminStyles.inputLabel}>Direct Android .APK Download URL (optional)</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={directApkUrl}
+          onChangeText={setDirectApkUrl}
+          placeholder="https://expo.dev/artifacts/eas/..."
+          placeholderTextColor="#64748B"
+          autoCapitalize="none"
+        />
+
+        <Text style={adminStyles.inputLabel}>Open Web App URL</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={webAppUrl}
+          onChangeText={setWebAppUrl}
+          placeholder="https://besides.co.in"
+          placeholderTextColor="#64748B"
+          autoCapitalize="none"
+        />
+      </View>
+
+      {/* 3. About Section */}
+      <View style={adminStyles.panelCard}>
+        <Text style={adminStyles.panelTitle}>3. About Section (/site/about)</Text>
+        <Text style={adminStyles.panelSubtitle}>
+          Tell visitors what Besides is about and highlight what makes the platform stand out.
+        </Text>
+
+        <Text style={adminStyles.inputLabel}>About Section Title</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={aboutTitle}
+          onChangeText={setAboutTitle}
+          placeholder="Built for Real-World Connections"
+          placeholderTextColor="#64748B"
+        />
+
+        <Text style={adminStyles.inputLabel}>About Us Story / Mission</Text>
+        <TextInput
+          style={[adminStyles.textInputBox, { minHeight: 96, textAlignVertical: 'top' }]}
           value={aboutUs}
           onChangeText={setAboutUs}
           multiline
+          placeholder="Tell your story..."
+          placeholderTextColor="#64748B"
         />
 
+        <Text style={adminStyles.inputLabel}>Highlight Chips (comma-separated)</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={aboutHighlights}
+          onChangeText={setAboutHighlights}
+          placeholder="Nearby Discovery, Video Replies, Voice Bios, Real-Time Chat"
+          placeholderTextColor="#64748B"
+        />
+      </View>
+
+      {/* 4. Contact & Social Details */}
+      <View style={adminStyles.panelCard}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <Mail size={16} color={darkPalette.primary} />
+          <Text style={[adminStyles.panelTitle, { marginBottom: 0 }]}>
+            4. Contact & Social Details (/site/contact)
+          </Text>
+        </View>
+        <Text style={adminStyles.panelSubtitle}>
+          Displayed on the Contact page & footer. New form messages are also emailed to this address.
+        </Text>
+
         <Text style={adminStyles.inputLabel}>Official Contact Email</Text>
-        <TextInput style={adminStyles.textInputBox} value={contactEmail} onChangeText={setContactEmail} />
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={contactEmail}
+          onChangeText={setContactEmail}
+          placeholder="besidesapp@gmail.com"
+          placeholderTextColor="#64748B"
+          autoCapitalize="none"
+          keyboardType="email-address"
+        />
 
-        <Text style={adminStyles.inputLabel}>Google Play Download Link</Text>
-        <TextInput style={adminStyles.textInputBox} value={playStoreUrl} onChangeText={setPlayStoreUrl} />
+        <Text style={adminStyles.inputLabel}>Support Phone Number (optional)</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={contactPhone}
+          onChangeText={setContactPhone}
+          placeholder="+91 98765 43210"
+          placeholderTextColor="#64748B"
+        />
 
-        <Text style={adminStyles.inputLabel}>Apple App Store Download Link</Text>
-        <TextInput style={adminStyles.textInputBox} value={appStoreUrl} onChangeText={setAppStoreUrl} />
+        <Text style={adminStyles.inputLabel}>Location / City</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={contactLocation}
+          onChangeText={setContactLocation}
+          placeholder="Dubai, UAE & Hyderabad, India"
+          placeholderTextColor="#64748B"
+        />
+
+        <Text style={adminStyles.inputLabel}>Support Hours</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={supportHours}
+          onChangeText={setSupportHours}
+          placeholder="Mon–Sat, 9:00 AM – 7:00 PM IST"
+          placeholderTextColor="#64748B"
+        />
+
+        <Text style={adminStyles.inputLabel}>Instagram URL (optional)</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={instagramUrl}
+          onChangeText={setInstagramUrl}
+          placeholder="https://instagram.com/besidesapp"
+          placeholderTextColor="#64748B"
+          autoCapitalize="none"
+        />
+
+        <Text style={adminStyles.inputLabel}>X / Twitter URL (optional)</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={twitterUrl}
+          onChangeText={setTwitterUrl}
+          placeholder="https://x.com/besidesapp"
+          placeholderTextColor="#64748B"
+          autoCapitalize="none"
+        />
+
+        <Text style={adminStyles.inputLabel}>YouTube URL (optional)</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={youtubeUrl}
+          onChangeText={setYoutubeUrl}
+          placeholder="https://youtube.com/@besidesapp"
+          placeholderTextColor="#64748B"
+          autoCapitalize="none"
+        />
+
+        <Text style={adminStyles.inputLabel}>LinkedIn URL (optional)</Text>
+        <TextInput
+          style={adminStyles.textInputBox}
+          value={linkedinUrl}
+          onChangeText={setLinkedinUrl}
+          placeholder="https://linkedin.com/company/besides"
+          placeholderTextColor="#64748B"
+          autoCapitalize="none"
+        />
+      </View>
+
+      {/* 5. Contact Enquiries Inbox */}
+      <View style={adminStyles.panelCard}>
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            marginBottom: 8,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <MessageSquare size={16} color={darkPalette.primary} />
+            <Text style={[adminStyles.panelTitle, { marginBottom: 0 }]}>
+              5. Contact Enquiries Inbox ({enquiries.length})
+            </Text>
+            {openEnquiryCount > 0 && (
+              <View style={[adminStyles.badge, { backgroundColor: statusColors.open.bg }]}>
+                <Text style={[adminStyles.badgeText, { color: statusColors.open.text }]}>
+                  {openEnquiryCount} Open
+                </Text>
+              </View>
+            )}
+          </View>
+          <TouchableOpacity style={adminStyles.smallBtn} onPress={() => void loadWebsiteCms()}>
+            <RefreshCw size={13} color="#FFFFFF" />
+            <Text style={adminStyles.smallBtnText}>{loading ? 'Refreshing...' : 'Refresh'}</Text>
+          </TouchableOpacity>
+        </View>
+        <Text style={adminStyles.panelSubtitle}>
+          Messages submitted by visitors through the Portfolio Website Contact form.
+        </Text>
+
+        {enquiries.length === 0 ? (
+          <View
+            style={{
+              paddingVertical: 28,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 12,
+              backgroundColor: 'rgba(255,255,255,0.03)',
+            }}
+          >
+            <Text style={{ color: darkPalette.textSecondary, fontSize: 13 }}>
+              No enquiries yet. Messages from /site/contact will appear here.
+            </Text>
+          </View>
+        ) : (
+          enquiries.map((item) => {
+            const st = item.status || 'open';
+            const colorCfg =
+              st === 'resolved'
+                ? statusColors.resolved
+                : st === 'in_progress'
+                  ? statusColors.pending
+                  : statusColors.open;
+            const dateStr = item.createdAt
+              ? new Date(item.createdAt).toLocaleString()
+              : '';
+            const busy = busyEnquiryId === item.id;
+            return (
+              <View key={item.id} style={adminStyles.rowItem}>
+                <View style={{ flex: 1, minWidth: 220 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <Text style={adminStyles.itemTitle}>{item.subject || 'Website Enquiry'}</Text>
+                    <View style={[adminStyles.badge, { backgroundColor: colorCfg.bg }]}>
+                      <Text style={[adminStyles.badgeText, { color: colorCfg.text }]}>
+                        {st === 'in_progress' ? 'In Progress' : st}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={adminStyles.itemSub}>
+                    From {item.name} ({item.email}){dateStr ? ` • ${dateStr}` : ''}
+                  </Text>
+                  <Text
+                    style={{
+                      color: '#E2E8F0',
+                      fontSize: 13,
+                      lineHeight: 19,
+                      marginTop: 8,
+                    }}
+                  >
+                    {item.message}
+                  </Text>
+                </View>
+
+                <View style={adminStyles.actionRow}>
+                  {(['open', 'in_progress', 'resolved'] as const).map((nextSt) => (
+                    <TouchableOpacity
+                      key={nextSt}
+                      disabled={busy || st === nextSt}
+                      style={[
+                        adminStyles.chipBtn,
+                        st === nextSt && adminStyles.chipBtnActive,
+                        (busy || st === nextSt) && { opacity: st === nextSt ? 1 : 0.5 },
+                      ]}
+                      onPress={() => void handleEnquiryStatus(item.id, nextSt)}
+                    >
+                      <Text
+                        style={[
+                          adminStyles.chipText,
+                          st === nextSt && adminStyles.chipTextActive,
+                        ]}
+                      >
+                        {nextSt === 'open'
+                          ? 'Open'
+                          : nextSt === 'in_progress'
+                            ? 'In Progress'
+                            : 'Resolved'}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                  <TouchableOpacity
+                    disabled={busy}
+                    style={[
+                      adminStyles.smallBtn,
+                      {
+                        backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                        borderColor: 'rgba(239, 68, 68, 0.35)',
+                      },
+                    ]}
+                    onPress={() => void handleDeleteEnquiry(item.id)}
+                  >
+                    <Trash2 size={13} color="#F87171" />
+                    <Text style={[adminStyles.smallBtnText, { color: '#F87171' }]}>Delete</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            );
+          })
+        )}
       </View>
     </View>
   );

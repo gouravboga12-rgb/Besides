@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Besides — Share Real Moments, Right Around You</title>
+  <meta name="description" content="Discover nearby video moments, reply with video comments, share voice bios, and chat instantly on Besides." />
+  <link rel="icon" type="image/png" href="/site/assets/logo.png" />
+  <link rel="stylesheet" href="/site/styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="/site/">
+        <img class="brand-logo" src="/site/assets/logo.png" alt="Besides logo" />
+        <span>Besides</span>
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a class="nav-link active" href="/site/">Home</a>
+        <a class="nav-link" href="/site/features">Features</a>
+        <a class="nav-link" href="/site/screenshots">Screenshots</a>
+        <a class="nav-link" href="/site/about">About</a>
+        <a class="nav-link" href="/site/contact">Contact</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn-primary" data-store="webapp" href="https://besides.co.in" target="_blank" rel="noopener noreferrer">Open Web App</a>
+        <button class="menu-toggle" id="menuToggle" aria-label="Toggle menu" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="mobile-drawer" id="mobileDrawer">
+      <a class="nav-link active" href="/site/">Home</a>
+      <a class="nav-link" href="/site/features">Features</a>
+      <a class="nav-link" href="/site/screenshots">Screenshots</a>
+      <a class="nav-link" href="/site/about">About</a>
+      <a class="nav-link" href="/site/contact">Contact</a>
+      <a class="btn-primary" data-store="webapp" href="https://besides.co.in" target="_blank" rel="noopener noreferrer">Open Web App</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="pill-badge">
+            <span class="pill-dot"></span>
+            <span data-cms="hero.badge">Besides 2.0</span>
+          </div>
+          <h1 data-cms="hero.title">Share Real Moments, Right Around You.</h1>
+          <p class="lead" data-cms="hero.subtitle">
+            Discover nearby video moments, reply with video comments, share voice bios, and chat instantly.
+          </p>
+          <div class="store-row">
+            <a class="store-btn" data-store="play" href="#" aria-label="Get it on Google Play">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M3.6 2.4c-.3.3-.5.8-.5 1.4v16.4c0 .6.2 1.1.5 1.4l.1.1 9.2-9.2v-.2L3.7 2.3l-.1.1z" fill="#32BBFF"/>
+                <path d="M16 15.6l-3.1-3.1v-.2L16 9.2l.1.1 3.6 2.1c1 .6 1 1.6 0 2.1l-3.6 2.1-.1 0z" fill="#FFCA28"/>
+                <path d="M16.1 15.6L12.9 12.4 3.6 21.6c.3.4.9.4 1.6.1l10.9-6.1z" fill="#FF5252"/>
+                <path d="M16.1 9.2L5.2 3.1c-.7-.4-1.3-.3-1.6.1l9.3 9.2 3.2-3.2z" fill="#4CAF50"/>
+              </svg>
+              <span class="store-meta">
+                <span class="store-kicker">Coming soon on</span>
+                <span class="store-name">Google Play</span>
+              </span>
+            </a>
+
+            <a class="store-btn" data-store="apple" href="#" aria-label="Download on the App Store">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M16.36 12.7c-.02-2.06 1.68-3.05 1.76-3.1-.96-1.4-2.46-1.6-2.99-1.62-1.27-.13-2.48.75-3.13.75-.64 0-1.64-.73-2.7-.71-1.39.02-2.67.81-3.39 2.06-1.44 2.5-.37 6.2 1.04 8.23.69 1 1.51 2.12 2.59 2.08 1.04-.04 1.43-.67 2.69-.67 1.25 0 1.61.67 2.7.65 1.12-.02 1.83-1.01 2.51-2.01.79-1.16 1.12-2.28 1.14-2.34-.03-.01-2.2-.85-2.22-3.32zM14.3 6.66c.57-.69.96-1.66.85-2.62-.83.03-1.83.55-2.42 1.24-.53.61-.99 1.59-.87 2.53.92.07 1.87-.47 2.44-1.15z"/>
+              </svg>
+              <span class="store-meta">
+                <span class="store-kicker">Coming soon on</span>
+                <span class="store-name">App Store</span>
+              </span>
+            </a>
+          </div>
+          <div>
+            <a class="apk-link" data-store="apk" href="https://expo.dev/artifacts/eas/k0kmrnju-OVxyiBp1jOxgFe0W3DPmy4WVYO33mb9SyI.apk" target="_blank" rel="noopener noreferrer">
+              Download direct Android .APK (v1.1.0) &rarr;
+            </a>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="phone-frame tilt" aria-label="Besides app video feed preview">
+            <div class="phone-notch"></div>
+            <div class="phone-screen screen-reels">
+              <div class="reel-top-tabs">
+                <span>Following</span>
+                <span class="active-tab">For You</span>
+              </div>
+              <div class="reel-center-art">
+                <div class="play-bubble">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="#FFFFFF"><path d="M8 5.14v13.72a1 1 0 001.5.86l11-6.86a1 1 0 000-1.72l-11-6.86A1 1 0 008 5.14z"/></svg>
+                </div>
+                <span style="font-size:12px;font-weight:700;opacity:0.9;">Moments Happening Nearby</span>
+              </div>
+              <div class="reel-bottom-meta">
+                <div>
+                  <div class="reel-author">
+                    <div class="mini-avatar">B</div>
+                    <div>
+                      <div style="font-size:12.5px;font-weight:800;">@besides_creator</div>
+                      <div style="font-size:10px;opacity:0.8;">Original Audio &bull; 320m away</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="reel-reply-card">
+                  <span class="reel-reply-badge">1/4</span>
+                  <span>Reply</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Key Features Highlights -->
+    <section class="section white">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">Key Features</span>
+          <h2>Designed for Authentic Real-World Connections</h2>
+          <p>Explore what makes Besides faster, closer, and more expressive than ordinary feeds.</p>
+        </div>
+        <div class="grid-4">
+          <article class="card">
+            <div class="icon-box">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 1118 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            </div>
+            <h3>Nearby Discovery Map</h3>
+            <p>Browse real video moments posted within customizable distances around your neighborhood.</p>
+          </article>
+          <article class="card">
+            <div class="icon-box violet">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M22 7l-6 4 6 4V7z"/></svg>
+            </div>
+            <h3>Video Comments</h3>
+            <p>Respond face-to-face with stacked video reply threads right on top of any moment.</p>
+          </article>
+          <article class="card">
+            <div class="icon-box cyan">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2a3 3 0 00-3 3v7a3 3 0 006 0V5a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2M12 19v3"/></svg>
+            </div>
+            <h3>Voice Bios &amp; Profiles</h3>
+            <p>Record your own voice bio so visitors hear your vibe the moment they open your profile.</p>
+          </article>
+          <article class="card">
+            <div class="icon-box emerald">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg>
+            </div>
+            <h3>Instant Chats &amp; Privacy</h3>
+            <p>Real-time messaging, mutual block controls, audience management, and fast media uploads.</p>
+          </article>
+        </div>
+        <div style="text-align:center;margin-top:34px;">
+          <a class="btn-secondary" href="/site/features">Explore All Features &rarr;</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Screenshots Teaser -->
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">App Preview</span>
+          <h2>See Besides in Action</h2>
+          <p>Clean, modern mobile screens built for Android, iOS, and the web.</p>
+        </div>
+        <div class="grid-3">
+          <div class="shot-card" onclick="location.href='/site/screenshots'">
+            <div class="phone-frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen screen-reels">
+                <div class="reel-top-tabs"><span>Following</span><span class="active-tab">For You</span></div>
+                <div class="reel-center-art"><div class="play-bubble"><svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg></div></div>
+                <div class="reel-bottom-meta">
+                  <div class="reel-author"><div class="mini-avatar">A</div><div style="font-size:11px;font-weight:700;">@alex</div></div>
+                  <div class="reel-reply-card" style="width:48px;height:62px;"><span class="reel-reply-badge">1/2</span></div>
+                </div>
+              </div>
+            </div>
+            <h3>Home Reels Feed</h3>
+            <p>Vertical video moments with stacked replies</p>
+          </div>
+          <div class="shot-card" onclick="location.href='/site/screenshots'">
+            <div class="phone-frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen screen-map">
+                <div style="text-align:center;padding-top:6px;"><span class="mock-chip">Within 500 Meters</span></div>
+                <div class="map-radar">
+                  <div class="map-pin p1">M</div>
+                  <div class="map-pin p2">Z</div>
+                  <div class="map-pin p3">S</div>
+                  <div class="map-pin center">You</div>
+                </div>
+                <div style="background:#fff;border-radius:12px;padding:10px;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+                  <strong style="font-size:11.5px;">3 Creators Nearby</strong>
+                </div>
+              </div>
+            </div>
+            <h3>Explore Nearby Map</h3>
+            <p>Switch discovery radius dynamically</p>
+          </div>
+          <div class="shot-card" onclick="location.href='/site/screenshots'">
+            <div class="phone-frame">
+              <div class="phone-notch"></div>
+              <div class="phone-screen screen-profile">
+                <div style="display:flex;align-items:center;gap:10px;padding-top:8px;">
+                  <div class="mini-avatar" style="width:44px;height:44px;font-size:16px;">Y</div>
+                  <div>
+                    <div style="font-weight:800;font-size:13px;">Younus</div>
+                    <div style="font-size:10.5px;color:#64748B;">@khann</div>
+                  </div>
+                </div>
+                <div class="voice-wave" style="margin:12px 0;justify-content:center;">
+                  <span style="height:8px"></span><span style="height:14px"></span><span style="height:18px"></span><span style="height:10px"></span><span style="height:16px"></span><span style="height:9px"></span><span style="height:15px"></span>
+                  <strong style="font-size:10px;color:#E0287D;margin-left:6px;">Voice Bio</strong>
+                </div>
+                <div class="mini-grid" style="margin-top:0;flex:1;">
+                  <div class="mini-tile"></div><div class="mini-tile t2"></div><div class="mini-tile t3"></div>
+                  <div class="mini-tile t3"></div><div class="mini-tile"></div><div class="mini-tile t2"></div>
+                </div>
+              </div>
+            </div>
+            <h3>Profile &amp; Voice Bio</h3>
+            <p>Hear profiles come alive with voice intros</p>
+          </div>
+        </div>
+        <div style="text-align:center;margin-top:32px;">
+          <a class="btn-secondary" href="/site/screenshots">View Full Gallery &rarr;</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom CTA -->
+    <section class="section white">
+      <div class="container">
+        <div class="cta-banner">
+          <h2>Ready to Discover What&rsquo;s Beside You?</h2>
+          <p>Download Besides on mobile or jump straight into the web app from any browser.</p>
+          <div class="store-row">
+            <a class="store-btn" data-store="play" href="#"><span class="store-meta"><span class="store-kicker">Coming soon on</span><span class="store-name">Google Play</span></span></a>
+            <a class="store-btn" data-store="apple" href="#"><span class="store-meta"><span class="store-kicker">Coming soon on</span><span class="store-name">App Store</span></span></a>
+            <a class="btn-primary" data-store="webapp" href="https://besides.co.in" target="_blank" rel="noopener noreferrer" style="padding:14px 22px;">Open Web App</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a class="brand" href="/site/">
+            <img class="brand-logo" src="/site/assets/logo-white.png" alt="Besides logo" style="object-fit:contain;box-shadow:none;" />
+            <span>Besides</span>
+          </a>
+          <p style="font-size:14px;color:#94A3B8;max-width:300px;margin:8px 0 0;">
+            Authentic short-form video moments, voice bios, and real-time nearby connections.
+          </p>
+          <div class="social-row" data-cms-list="contact.socials" style="display:none;"></div>
+        </div>
+        <div>
+          <h4>Pages</h4>
+          <div class="footer-links">
+            <a href="/site/">Home</a>
+            <a href="/site/features">Features</a>
+            <a href="/site/screenshots">Screenshots</a>
+            <a href="/site/about">About</a>
+            <a href="/site/contact">Contact</a>
+          </div>
+        </div>
+        <div>
+          <h4>Legal</h4>
+          <div class="footer-links">
+            <a href="/privacy">Privacy Policy</a>
+            <a href="/terms">Terms of Service</a>
+            <a data-store="webapp" href="https://besides.co.in">Web App</a>
+          </div>
+        </div>
+        <div>
+          <h4>Contact</h4>
+          <div class="footer-links">
+            <a data-cms="contact.email" href="mailto:besidesapp@gmail.com">besidesapp@gmail.com</a>
+            <span data-cms="contact.location" style="color:#94A3B8;">Dubai, UAE &amp; Hyderabad, India</span>
+            <span data-cms="contact.supportHours" style="color:#94A3B8;">Mon–Sat, 9:00 AM – 7:00 PM IST</span>
+          </div>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>&copy; <span id="year">2027</span> Besides. All rights reserved.</span>
+        <span>Built for real-world moments.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/site/app.js"></script>
+</body>
+</html>
